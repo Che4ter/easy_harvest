@@ -97,32 +97,52 @@ async fn an_open_form_is_named_before_a_typed_field() {
 #[tokio::test]
 async fn saving_what_is_typed_in_the_settings_ends_the_wait() {
     use SettingsMsg as S;
+    let set = Message::Settings;
+    let team = Message::Team;
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().display().to_string();
     let saves = [
-        (vec![S::HolidaysChanged("12".into())], vec![S::SaveProfile]),
         (
-            vec![S::WebAddressChanged("aperture.harvestapp.com".into())],
-            vec![S::SaveWebAddress],
+            vec![set(S::HolidaysChanged("12".into()))],
+            set(S::SaveProfile),
+        ),
+        (vec![set(S::DataDirChanged(folder))], set(S::SaveDataDir)),
+        (
+            vec![set(S::WebAddressChanged("aperture.harvestapp.com".into()))],
+            set(S::SaveWebAddress),
         ),
         (
             vec![
-                S::CarryoverYearChanged("2025".into()),
-                S::CarryoverHolidayChanged("3".into()),
-                S::CarryoverOvertimeChanged("1".into()),
+                set(S::CarryoverYearChanged("2025".into())),
+                set(S::CarryoverHolidayChanged("3".into())),
+                set(S::CarryoverOvertimeChanged("1".into())),
             ],
-            vec![S::CarryoverSave],
+            set(S::CarryoverSave),
+        ),
+        (
+            vec![
+                team(TeamMsg::NameChanged("Chell".into())),
+                team(TeamMsg::HarvestIdChanged("7".into())),
+            ],
+            team(TeamMsg::AddMember),
+        ),
+        (
+            vec![team(TeamMsg::FirstWorkDayInputChanged(
+                9,
+                "01.07.2025".into(),
+            ))],
+            team(TeamMsg::FirstWorkDaySave(9)),
         ),
     ];
     for (typed, save) in saves {
         let dir = tempfile::tempdir().unwrap();
         let mut app = on_settings(dir.path());
         for msg in typed {
-            send(&mut app, Message::Settings(msg));
+            send(&mut app, msg);
         }
         download(&mut app);
         assert!(!app.is_installing());
-        for msg in save {
-            send(&mut app, Message::Settings(msg));
-        }
+        send(&mut app, save);
         assert!(app.is_installing(), "{:?}", app.settings_form);
     }
 }
