@@ -6,8 +6,9 @@ use super::super::harvest_stub::{
 use super::super::pensum::tests::{HISTORY, d, json, old_folder, read, started_on, state_of};
 use super::super::setup::SetupReason;
 use super::super::tests::team_member;
-use super::super::{AccountRequest, NavMsg, Page, PensumMsg, SetupStep};
+use super::super::{AccountRequest, Clock, NavMsg, Page, PensumMsg, SetupStep};
 use super::*;
+use easy_harvest_core::time::{Time, Zone};
 use std::path::Path;
 
 const OWN_FILE: &str = "overtime_adjustments.json";
@@ -272,6 +273,28 @@ fn the_adjustment_in_the_year_of_the_page_is_deleted() {
     drop(app.update(delete(Person::Own, 0)));
     let left = [2024, 2025].map(|year| reasons(stored(&app, Person::Own), year));
     assert_eq!(left, [vec![], vec!["cake"]]);
+}
+
+/// Another computer gave the number of the asked entry to one of another year. The file is taken
+/// over before the click, which is the first message of a new day, is handled.
+#[test]
+fn a_number_that_another_year_has_now_deletes_nothing() {
+    let dir = old_folder();
+    let dir = dir.path();
+    let mut app = both_with_cake(dir, 2025);
+    let asked = PensumMsg::DeleteAsk(Person::Own, ListEntry::Adjustment(1));
+    drop(app.update(Message::Pensum(asked)));
+    let other = serde_json::json!({ "next_id": 2, "years": {
+        "2024": [{ "id": 1, "date": "2024-12-10", "hours": 2.0, "reason": "cake" }],
+    } });
+    std::fs::write(dir.join(OWN_FILE), other.to_string()).unwrap();
+    let noon = Time::new(12, 0, 0).unwrap();
+    let next_day = Zone::utc().instant(d(2025, 1, 16), noon, None).unwrap();
+    app.clock = Clock::Fixed(next_day);
+    drop(app.update(delete(Person::Own, 1)));
+    assert_eq!(app.now.date(), d(2025, 1, 16));
+    assert_eq!(reasons(stored(&app, Person::Own), 2024), ["cake"]);
+    assert_eq!(json(dir, OWN_FILE)["years"]["2024"][0]["id"], 1);
 }
 
 fn form_with([date, hours, reason]: [&str; 3]) -> OvertimeAdjustmentForm {

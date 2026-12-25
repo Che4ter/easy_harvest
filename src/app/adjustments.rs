@@ -216,8 +216,9 @@ impl EasyHarvest {
         })
     }
 
-    /// Deletes the entry. Right after midnight on 31 December the card of a member still shows
-    /// those of last year.
+    /// Deletes the entry. Of the user only one of the year of the page: an entry that another
+    /// computer has in another year under this number is not the one that was asked about. Right
+    /// after midnight on 31 December the card of a member still shows those of last year.
     fn delete_adjustment(&mut self, who: Person, id: u64) -> Task<Message> {
         if !self.is_still_in_team_or_warn(who) {
             return Task::none();
@@ -227,10 +228,13 @@ impl EasyHarvest {
         let year = if self.lists_adjustment(who, id) {
             Some(self.adjusted_year(who))
         } else {
-            self.adjustments(who).and_then(|all| all.year_of(id))
+            match who {
+                Person::Own => None,
+                Person::Member(_) => self.adjustments(who).and_then(|all| all.year_of(id)),
+            }
         };
         let Some(year) = year else {
-            // Another computer deleted it.
+            // Another computer deleted it, or has its number somewhere else.
             return Task::done(refresh_of(who));
         };
         let saved = self.change_adjusted_year(who, year, |all| all.remove(year, id));
