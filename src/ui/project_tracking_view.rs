@@ -5,14 +5,15 @@ use iced::widget::{Space, button, column, container, mouse_area, row, scrollable
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
+use super::kit::{badge, progress_bar, stacked_progress_bar, unseen_badge};
 use super::project_picker;
 use super::search_field::search_field;
+use super::theme::{OTHERS_COLOR, SPLIT_PALETTE};
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, input, nav_arrow_btn,
-    outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading, stacked_progress_bar,
-    toggle_active_style, toggle_inactive_style, unseen_badge,
+    PAGE_PADDING, SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption,
+    card_btn_sm, card_style, field_label, input, nav_arrow_btn, outline_btn_sm, primary_btn,
+    refresh_btn, section_heading, toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{
     AccountRequest, BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad,
@@ -125,7 +126,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 /// for, because those that match are always shown then.
 fn hidden_heading(count: usize, is_searching: bool, is_open: bool) -> Element<'static, Message> {
     if is_searching {
-        return field_label(format!("Hidden ({count})"));
+        return field_label(format!("Hidden ({count})")).into();
     }
     let arrow = if is_open { "▼" } else { "▶" };
     outline_btn_sm_owned(format!("{arrow} Hidden ({count})"))

@@ -2,12 +2,12 @@
 
 use iced::widget::text::{IntoFragment, Text};
 use iced::widget::{Button, Row, Space, TextInput, button, row, text, text_input};
-use iced::{Alignment, Border, Color, Length, Pixels};
+use iced::{Alignment, Border, Color, Element, Length, Pixels};
 
 use crate::app::Message;
 use crate::ui::theme::{
-    ACCENT, BACKGROUND, BODY, FONT_MEDIUM, FONT_SEMIBOLD, HEADING, ITEM_GAP, SMALL, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, TITLE, with_alpha,
+    ACCENT, BACKGROUND, BODY, DANGER, FONT_MEDIUM, FONT_SEMIBOLD, HEADING, ITEM_GAP, SMALL,
+    SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TITLE, with_alpha,
 };
 
 /// How high the text of every control is, whatever its size: with 4 px above and below a control is
@@ -120,6 +120,38 @@ pub(crate) fn input<'a>(example: &str, value: &str) -> TextInput<'a, Message> {
         .size(BODY)
         .line_height(CONTROL_LINE)
         .padding([8, 10])
+}
+
+/// The height a row keeps free for [`delete_chip_btn`], also when it has none.
+pub(crate) const DELETE_CHIP_HEIGHT: f32 = 21.0;
+
+/// Small "×" delete button with DANGER hover.
+pub(crate) fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
+    button(text("×").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
+        .style(|_, status| button::Style {
+            background: Some(iced::Background::Color(match status {
+                button::Status::Hovered => with_alpha(DANGER, 0.15),
+                _ => Color::TRANSPARENT,
+            })),
+            text_color: match status {
+                button::Status::Hovered => DANGER,
+                _ => TEXT_MUTED,
+            },
+            border: Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .padding([2, 7])
+        .on_press(msg)
+        .into()
+}
+
+/// A row of a [`super::dropdown`].
+pub(crate) fn suggestion<'a>(content: impl Into<Element<'a, Message>>) -> Button<'a, Message> {
+    let row = button(content).style(suggestion_btn_style);
+    row.padding([8, 12]).width(Length::Fill)
 }
 
 /// The end of a form.
@@ -244,6 +276,22 @@ pub(crate) fn toggle_inactive_style(radius: f32) -> button::Style {
         text_color: TEXT_MUTED,
         border: Border {
             radius: radius.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+pub(crate) fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+    let bg = match status {
+        button::Status::Hovered => SURFACE_HOVER,
+        _ => Color::TRANSPARENT,
+    };
+    button::Style {
+        background: Some(iced::Background::Color(bg)),
+        text_color: TEXT_PRIMARY,
+        border: Border {
+            radius: 4.0.into(),
             ..Default::default()
         },
         ..Default::default()

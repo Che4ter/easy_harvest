@@ -3,11 +3,11 @@
 
 use iced::widget::text::LineHeight;
 use iced::widget::{Space, button, container, opaque, row, stack, text};
-use iced::{Alignment, Background, Color, Element, Length, Padding, gradient};
+use iced::{Alignment, Background, Border, Color, Element, Length, Padding, gradient};
 
 use super::{
     CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_SEMIBOLD, TEXT_MUTED, card_btn_sm, compact_ghost_btn,
-    danger_btn_style, delete_chip_btn, with_alpha,
+    delete_chip_btn, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
 
@@ -145,4 +145,21 @@ fn fade_to<'a>(background: Color) -> Element<'a, Message> {
         .height(Length::Fill)
         .style(move |_| container::Style::default().background(Background::from(fade)))
         .into()
+}
+
+fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+    let alpha = match status {
+        button::Status::Hovered => 0.85,
+        button::Status::Pressed => 0.7,
+        _ => 1.0,
+    };
+    button::Style {
+        background: Some(iced::Background::Color(with_alpha(DANGER, alpha))),
+        text_color: Color::WHITE,
+        border: Border {
+            radius: 6.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
 }

@@ -1,14 +1,15 @@
 //! What words and controls stand on. The colour of a surface is that of the outlines on the page:
 //! see [`super::Ground`] for controls on a card.
 
+use iced::widget::text::IntoFragment;
 use iced::widget::{Column, Container, column, container, scrollable, text};
 use iced::{Alignment, Border, Color, Element, Length};
 
 use super::caption;
 use crate::app::Message;
 use crate::ui::theme::{
-    ACCENT, FIGURE, FONT_REGULAR, FONT_SEMIBOLD, LINE_GAP, PAGE_PADDING_END, SECTION_GAP, SMALL,
-    SURFACE_RAISED,
+    ACCENT, FIGURE, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LINE_GAP, PAGE_PADDING_END,
+    SECTION_GAP, SMALL, SURFACE, SURFACE_RAISED, TEXT_MUTED, with_alpha,
 };
 
 /// A page that scrolls as a whole.
@@ -63,6 +64,36 @@ pub(crate) fn stat_chip(
     .into()
 }
 
+/// Small muted outline chip, e.g. "Manual" next to a card title.
+pub(crate) fn badge<'a>(label: impl IntoFragment<'a>) -> Element<'a, Message> {
+    badge_in(label, TEXT_MUTED)
+}
+
+/// [`badge`] that takes its place without being seen.
+pub(crate) fn unseen_badge<'a>(label: impl IntoFragment<'a>) -> Element<'a, Message> {
+    badge_in(label, Color::TRANSPARENT)
+}
+
+fn badge_in<'a>(label: impl IntoFragment<'a>, color: Color) -> Element<'a, Message> {
+    container(text(label).font(FONT_MEDIUM).size(11).color(color))
+        .style(move |_: &iced::Theme| container::Style {
+            border: Border {
+                color: with_alpha(color, color.a * 0.5),
+                width: 1.0,
+                radius: 4.0.into(),
+            },
+            ..Default::default()
+        })
+        .padding([1, 6])
+        .into()
+}
+
+/// What fits to the text in the field above it, as a list of [`super::suggestion`].
+pub(crate) fn dropdown<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    let list = container(content).style(dropdown_container_style);
+    list.width(Length::Fill)
+}
+
 /// Standard `SURFACE_RAISED` container background with the given corner radius.
 ///
 /// Nothing has a shadow: without a graphics card it is drawn wrongly
@@ -91,4 +122,22 @@ pub(crate) fn card_style_bordered(border_color: Color) -> container::Style {
 
 pub(crate) fn list_row_style(_: &iced::Theme) -> container::Style {
     raised_container_style(8.0)
+}
+
+/// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
+pub(crate) fn dropdown_container_style(_: &iced::Theme) -> container::Style {
+    container::Style {
+        background: Some(iced::Background::Color(SURFACE)),
+        border: Border {
+            radius: 8.0.into(),
+            color: Color {
+                r: 0.165,
+                g: 0.180,
+                b: 0.231,
+                a: 1.0,
+            },
+            width: 1.0,
+        },
+        ..Default::default()
+    }
 }

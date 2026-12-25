@@ -2,22 +2,21 @@
 
 use iced::widget::text;
 use iced::widget::text::{IntoFragment, Text};
-use iced::{Color, Element, Font};
+use iced::{Color, Font};
 
-use crate::app::Message;
 use crate::ui::theme::{
     BODY, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, HEADING, SMALL, TEXT_MUTED,
     TEXT_PRIMARY,
 };
 
 /// The heading of a section or a card.
-pub(crate) fn section_heading<'a>(title: impl IntoFragment<'a>) -> Element<'a, Message> {
-    line(title, FONT_SEMIBOLD, HEADING, TEXT_PRIMARY).into()
+pub(crate) fn section_heading<'a>(title: impl IntoFragment<'a>) -> Text<'a> {
+    line(title, FONT_SEMIBOLD, HEADING, TEXT_PRIMARY)
 }
 
 /// What a field below or beside it is for.
-pub(crate) fn field_label<'a>(label: impl IntoFragment<'a>) -> Element<'a, Message> {
-    line(label, FONT_MEDIUM, SMALL, TEXT_MUTED).into()
+pub(crate) fn field_label<'a>(label: impl IntoFragment<'a>) -> Text<'a> {
+    line(label, FONT_MEDIUM, SMALL, TEXT_MUTED)
 }
 
 /// Small print: what explains or adds to something else.

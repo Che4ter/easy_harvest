@@ -1008,7 +1008,7 @@ fn hours_label<'a>(state: &EasyHarvest) -> Element<'a, Message> {
         .align_y(Alignment::Center)
         .into()
     } else {
-        field_label("Hours")
+        field_label("Hours").into()
     }
 }
 

@@ -366,7 +366,7 @@ fn vacation_row<'a>(
     });
     let delete = container(deletion.as_ref().map(Deletion::button))
         .width(DELETE_WIDTH)
-        .height(super::DELETE_CHIP_HEIGHT)
+        .height(super::kit::DELETE_CHIP_HEIGHT)
         .align_x(Horizontal::Right);
 
     let row = row![

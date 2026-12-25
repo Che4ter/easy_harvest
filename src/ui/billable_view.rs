@@ -4,11 +4,10 @@ use iced::widget::{Space, column, row};
 use iced::{Alignment, Color, Element, Length};
 
 use super::kit::{
-    Ground, amount, caption, list_row, muted, name, page, refresh_btn, stat_chip, tab, year_switch,
+    Ground, amount, caption, list_row, muted, name, page, progress_bar, refresh_btn, stat_chip,
+    tab, year_switch,
 };
-use super::{
-    ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED, progress_bar,
-};
+use super::{ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED};
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {

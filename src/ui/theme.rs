@@ -103,6 +103,43 @@ pub(crate) const BACKGROUND: Color = Color {
     a: 1.0,
 };
 
+/// Per-person segment colours of stacked budget bars, in segment order.
+/// Chosen to read on the dark surfaces and stay distinct from `DANGER`.
+pub(crate) const SPLIT_PALETTE: [Color; 4] = [
+    Color {
+        r: 0.376,
+        g: 0.647,
+        b: 0.980,
+        a: 1.0,
+    }, // sky blue
+    Color {
+        r: 0.655,
+        g: 0.545,
+        b: 0.980,
+        a: 1.0,
+    }, // violet
+    Color {
+        r: 0.176,
+        g: 0.831,
+        b: 0.749,
+        a: 1.0,
+    }, // teal
+    Color {
+        r: 0.984,
+        g: 0.749,
+        b: 0.141,
+        a: 1.0,
+    }, // amber
+];
+
+/// Colour of the aggregated "Others" segment — muted grey.
+pub(crate) const OTHERS_COLOR: Color = Color {
+    r: 0.420,
+    g: 0.447,
+    b: 0.525,
+    a: 1.0,
+};
+
 /// Return `c` with its alpha channel replaced by `a`.
 pub(crate) fn with_alpha(c: Color, a: f32) -> Color {
     Color { a, ..c }

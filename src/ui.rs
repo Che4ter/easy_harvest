@@ -27,10 +27,11 @@ mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
 pub(crate) use kit::{
-    CONTROL_LINE, Ground, accent_btn_style, caption, card_style, card_style_bordered, field_label,
-    ghost_btn_style, input, input_style, list_row_style, nav_arrow_btn, outline_btn,
-    outline_btn_style, outline_color, primary_btn, raised_container_style, refresh_btn,
-    section_heading, toggle, toggle_active_style, toggle_inactive_style,
+    CONTROL_LINE, Ground, accent_btn_style, badge, caption, card_style, card_style_bordered,
+    delete_chip_btn, dropdown_container_style, field_label, ghost_btn_style, input, input_style,
+    list_row_style, nav_arrow_btn, outline_btn, outline_btn_style, outline_color, primary_btn,
+    progress_bar_with_marker, refresh_btn, section_heading, suggestion_btn_style, toggle,
+    toggle_active_style, toggle_inactive_style,
 };
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
@@ -39,8 +40,8 @@ pub(crate) use theme::{
 };
 
 use amount::balance_color;
-use iced::widget::{Space, button, container, row, stack, text};
-use iced::{Alignment, Border, Color, Element, Length};
+use iced::widget::{button, container, text};
+use iced::{Alignment, Border, Color};
 
 use crate::app::Message;
 
@@ -50,268 +51,6 @@ use crate::app::Message;
 pub(crate) fn plain_btn_style(_: &iced::Theme, _: button::Status) -> button::Style {
     button::Style {
         background: None,
-        ..Default::default()
-    }
-}
-
-/// Track behind every progress bar: raised surface plus a faint outline so an
-/// empty (0 %) bar is still visible on card backgrounds.
-fn bar_track_style(radius: iced::border::Radius) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE_RAISED)),
-        border: Border {
-            color: with_alpha(TEXT_MUTED, 0.35),
-            width: 1.0,
-            radius,
-        },
-        ..Default::default()
-    }
-}
-
-/// Thousandths of a bar, for `FillPortion`: `fraction * 1000` truncated and
-/// clamped to `0..=1000` (infinity gives 1000); NaN gives 0.
-fn permille(fraction: f64) -> u16 {
-    // `Duration` is the std route from a non-negative `f64` to an integer
-    // without an `as` cast; `as_secs` truncates.
-    std::time::Duration::try_from_secs_f64((fraction * 1000.0).clamp(0.0, 1000.0))
-        .map_or(0, |d| u16::try_from(d.as_secs()).unwrap_or(1000))
-}
-
-/// A bar of which `pct`, from 0 to 1, is filled.
-pub(crate) fn progress_bar(pct: f64, bar_color: Color, height: u16) -> Element<'static, Message> {
-    stacked_progress_bar(&[(pct, bar_color)], height)
-}
-
-/// Per-person segment colours of stacked budget bars, in segment order.
-/// Chosen to read on the dark surfaces and stay distinct from `DANGER`.
-pub(crate) const SPLIT_PALETTE: [Color; 4] = [
-    Color {
-        r: 0.376,
-        g: 0.647,
-        b: 0.980,
-        a: 1.0,
-    }, // sky blue
-    Color {
-        r: 0.655,
-        g: 0.545,
-        b: 0.980,
-        a: 1.0,
-    }, // violet
-    Color {
-        r: 0.176,
-        g: 0.831,
-        b: 0.749,
-        a: 1.0,
-    }, // teal
-    Color {
-        r: 0.984,
-        g: 0.749,
-        b: 0.141,
-        a: 1.0,
-    }, // amber
-];
-
-/// Colour of the aggregated "Others" segment — muted grey.
-pub(crate) const OTHERS_COLOR: Color = Color {
-    r: 0.420,
-    g: 0.447,
-    b: 0.525,
-    a: 1.0,
-};
-
-/// A progress bar made of several coloured segments laid out left to right.
-///
-/// `segments` — `(fraction of the whole bar, colour)`; fractions are clamped
-/// so they sum to at most 1. Nothing is painted over the rest of the track, or its outline would
-/// be gone.
-pub(crate) fn stacked_progress_bar(
-    segments: &[(f64, Color)],
-    height: u16,
-) -> Element<'static, Message> {
-    let r = f32::from(height) / 2.0;
-    let mut used: u16 = 0;
-    let mut parts: Vec<(u16, Color)> = Vec::with_capacity(segments.len());
-    for &(fraction, color) in segments {
-        let portions = permille(fraction).min(1000 - used);
-        if portions > 0 {
-            parts.push((portions, color));
-            used += portions;
-        }
-    }
-    let last = parts.len().saturating_sub(1);
-    let mut cells: Vec<Element<Message>> = parts
-        .into_iter()
-        .enumerate()
-        .map(|(i, (portions, color))| {
-            let left = if i == 0 { r } else { 0.0 };
-            let right = if i == last { r } else { 0.0 };
-            let radius = iced::border::Radius {
-                top_left: left,
-                top_right: right,
-                bottom_right: right,
-                bottom_left: left,
-            };
-            container(Space::new())
-                .style(move |_: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(color)),
-                    border: Border {
-                        radius,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-                .width(Length::FillPortion(portions))
-                .height(f32::from(height))
-                .into()
-        })
-        .collect();
-    let empty_portions = 1000 - used;
-    if empty_portions > 0 {
-        cells.push(
-            Space::new()
-                .width(Length::FillPortion(empty_portions))
-                .height(f32::from(height))
-                .into(),
-        );
-    }
-
-    container(iced::widget::Row::with_children(cells).spacing(0))
-        .style(move |_| bar_track_style(r.into()))
-        .width(Length::Fill)
-        .height(f32::from(height))
-        .into()
-}
-
-/// Small muted outline chip, e.g. "Manual" next to a card title.
-pub(crate) fn badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    badge_in(label, TEXT_MUTED)
-}
-
-/// [`badge`] that takes its place without being seen.
-pub(crate) fn unseen_badge<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    badge_in(label, Color::TRANSPARENT)
-}
-
-fn badge_in<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a, Message> {
-    container(text(label).font(FONT_MEDIUM).size(11).color(color))
-        .style(move |_: &iced::Theme| container::Style {
-            border: Border {
-                color: with_alpha(color, color.a * 0.5),
-                width: 1.0,
-                radius: 4.0.into(),
-            },
-            ..Default::default()
-        })
-        .padding([1, 6])
-        .into()
-}
-
-/// Like [`progress_bar`] but with a thin vertical tick at `marker_pct` to show
-/// a secondary threshold (e.g. the daily expected-hours target on a booking bar).
-///
-/// The tick is rendered as a 2 px white overlay using a `stack`.
-pub(crate) fn progress_bar_with_marker(
-    pct: f64,
-    bar_color: Color,
-    marker_pct: f64,
-    height: u16,
-) -> Element<'static, Message> {
-    let base = progress_bar(pct, bar_color, height);
-
-    // Only draw the tick when the marker falls strictly inside the bar
-    // (no tick at 0 % or 100 % — it would be invisible or redundant).
-    let marker_pct = marker_pct.clamp(0.0, 1.0);
-    if marker_pct <= 0.01 || marker_pct >= 0.99 {
-        return base;
-    }
-
-    // Split the overlay row into left-space / 2px-tick / right-space using
-    // FillPortion.  The 2 px tick is fixed-width, so the portions distribute
-    // the remaining width — good enough for a visual indicator.
-    let left_p = permille(marker_pct);
-    let right_p = 1000u16.saturating_sub(left_p);
-
-    let tick: Element<Message> = container(Space::new())
-        .style(|_: &iced::Theme| container::Style {
-            background: Some(iced::Background::Color(Color {
-                r: 1.0,
-                g: 1.0,
-                b: 1.0,
-                a: 0.45,
-            })),
-            ..Default::default()
-        })
-        .width(2)
-        .height(f32::from(height))
-        .into();
-
-    let overlay: Element<Message> = row![
-        Space::new().width(Length::FillPortion(left_p)),
-        tick,
-        Space::new().width(Length::FillPortion(right_p)),
-    ]
-    .into();
-
-    stack![base, overlay].width(Length::Fill).into()
-}
-
-/// The height a row keeps free for [`delete_chip_btn`], also when it has none.
-pub(crate) const DELETE_CHIP_HEIGHT: f32 = 21.0;
-
-/// Small "×" delete button with DANGER hover.
-pub(crate) fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
-    button(text("×").font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
-        .style(|_, status| button::Style {
-            background: Some(iced::Background::Color(match status {
-                button::Status::Hovered => with_alpha(DANGER, 0.15),
-                _ => Color::TRANSPARENT,
-            })),
-            text_color: match status {
-                button::Status::Hovered => DANGER,
-                _ => TEXT_MUTED,
-            },
-            border: Border {
-                radius: 4.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .padding([2, 7])
-        .on_press(msg)
-        .into()
-}
-
-pub(crate) fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
-    let bg = match status {
-        button::Status::Hovered => SURFACE_HOVER,
-        _ => Color::TRANSPARENT,
-    };
-    button::Style {
-        background: Some(iced::Background::Color(bg)),
-        text_color: TEXT_PRIMARY,
-        border: Border {
-            radius: 4.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-
-// ── Shared button styles ─────────────────────────────────────────────────────
-
-pub(crate) fn danger_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
-    let alpha = match status {
-        button::Status::Hovered => 0.85,
-        button::Status::Pressed => 0.7,
-        _ => 1.0,
-    };
-    button::Style {
-        background: Some(iced::Background::Color(with_alpha(DANGER, alpha))),
-        text_color: Color::WHITE,
-        border: Border {
-            radius: 6.0.into(),
-            ..Default::default()
-        },
         ..Default::default()
     }
 }
@@ -367,24 +106,6 @@ pub(crate) fn on_card(button: button::Button<'_, Message>) -> button::Button<'_,
     })
 }
 
-/// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.
-pub(crate) fn dropdown_container_style(_: &iced::Theme) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE)),
-        border: Border {
-            radius: 8.0.into(),
-            color: Color {
-                r: 0.165,
-                g: 0.180,
-                b: 0.231,
-                a: 1.0,
-            },
-            width: 1.0,
-        },
-        ..Default::default()
-    }
-}
-
 /// Accent-tinted chip container — ACCENT background and border at the given opacity levels.
 pub(crate) fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
     container::Style {
@@ -409,27 +130,5 @@ pub(crate) fn strip_style(_: &iced::Theme) -> container::Style {
             radius: 0.0.into(),
         },
         ..Default::default()
-    }
-}
-
-// ── Tests ────────────────────────────────────────────────────────────────────
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // --- permille ---
-
-    #[test]
-    fn permille_truncates_and_clamps() {
-        assert_eq!(permille(0.0), 0);
-        assert_eq!(permille(0.0005), 0);
-        assert_eq!(permille(0.0015), 1);
-        assert_eq!(permille(0.5), 500);
-        assert_eq!(permille(1.0), 1000);
-        assert_eq!(permille(7.5), 1000);
-        assert_eq!(permille(-0.3), 0);
-        assert_eq!(permille(f64::NAN), 0);
-        assert_eq!(permille(f64::INFINITY), 1000);
     }
 }

@@ -4,10 +4,11 @@ use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
+use super::kit::{body, dropdown, suggestion};
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style, dropdown_container_style,
-    field_label, input, primary_btn, section_heading, suggestion_btn_style, with_alpha,
+    TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style, field_label, input, primary_btn,
+    section_heading, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::search::Search;
@@ -32,25 +33,15 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
             .iter()
             .map(|(idx, opt)| {
                 let idx = *idx;
-                button(
-                    text(opt.search_text.clone())
-                        .font(FONT_REGULAR)
-                        .size(13)
-                        .color(TEXT_PRIMARY),
-                )
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
-                .on_press(Message::Settings(SettingsMsg::TemplateAddProjectSelected(
-                    idx,
-                )))
-                .into()
+                suggestion(body(&opt.search_text))
+                    .on_press(Message::Settings(SettingsMsg::TemplateAddProjectSelected(
+                        idx,
+                    )))
+                    .into()
             })
             .collect();
 
-        container(column(items).spacing(1))
-            .style(dropdown_container_style)
-            .width(Length::Fill)
+        dropdown(column(items).spacing(1))
     });
 
     let error = state
