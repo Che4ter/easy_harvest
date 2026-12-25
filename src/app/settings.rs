@@ -76,7 +76,7 @@ pub(crate) enum ProfileError {
 }
 
 /// Hours a week, with a point or a comma; `None` unless they are above 0 and fit into a week.
-fn parse_weekly_hours(text: &str) -> Option<f64> {
+pub(super) fn parse_weekly_hours(text: &str) -> Option<f64> {
     let hours = typed::number(text)?;
     (hours > 0.0 && hours <= HOURS_A_WEEK).then_some(hours)
 }

@@ -4,7 +4,7 @@ use super::pensum::{
     HistoryBefore, HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_from,
 };
 use super::person::hours_at;
-use super::settings::ProfileError;
+use super::settings::{ProfileError, parse_weekly_hours};
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
 use easy_harvest_core::pensum::Percentage;
@@ -377,6 +377,17 @@ impl EasyHarvest {
             holidays: typed(&form.holidays_input, saved.holidays),
             first_work_day: typed(&form.first_work_day_input, saved.first_work_day),
         }
+    }
+
+    /// Whether the profile form says something else than what is saved.
+    pub(super) fn is_profile_typed(&self) -> bool {
+        let (typed, saved) = (self.unsaved_profile(), &self.settings);
+        let week = |text: String| parse_weekly_hours(&text) != Some(saved.total_weekly_hours);
+        let days = |text: String| text.trim().parse() != Ok(saved.total_holiday_days_per_year);
+        let day = |text: String| parse_first_work_day(&text).ok() != Some(saved.first_work_day);
+        typed.weekly_hours.is_some_and(week)
+            || typed.holidays.is_some_and(days)
+            || typed.first_work_day.is_some_and(day)
     }
 
     /// Puts what was `typed` back.

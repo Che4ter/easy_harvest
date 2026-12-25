@@ -117,6 +117,7 @@ impl EasyHarvest {
     /// page and keep any storage problem as the token notice.
     pub(super) fn apply_token_load(&mut self, loaded: token::TokenLoad) {
         self.keep_token_notices(&loaded);
+        self.connect.saved_token = loaded.token.clone().unwrap_or_default();
         self.set_up_client(loaded.token);
         self.page = if self.client.is_some() && !self.settings.account_id.is_empty() {
             Page::Day

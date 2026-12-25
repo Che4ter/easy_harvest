@@ -462,6 +462,19 @@ async fn an_update_waits_until_the_first_setup_is_finished() {
     }
 }
 
+/// The setup has no settings page, whose fields the banner would send to.
+#[tokio::test]
+async fn the_banner_in_the_first_setup_names_no_page() {
+    let computer = Computer::new();
+    let mut app = computer
+        .start(&computer.root.path().join("default"), false)
+        .await;
+    let typed = SettingsMsg::DataDirChanged("/aperture".into());
+    run(&mut app, Message::Settings(typed)).await;
+    download(&mut app);
+    assert_shown(&app, "The update is ready.").await;
+}
+
 /// The heart of the matter: a second computer may still be waiting for the files of the first.
 #[tokio::test]
 async fn nothing_is_written_into_the_folder_before_the_end() {

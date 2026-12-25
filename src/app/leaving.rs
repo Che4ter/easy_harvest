@@ -134,8 +134,9 @@ impl EasyHarvest {
         self.change_under_way().is_some() || is_typed
     }
 
-    /// The page on which a form is open that can be closed; the fields in the settings always are
-    /// there. The forms of members are on the settings page, in team lead mode only.
+    /// The page on which a form is open that can be closed, or the settings with something typed
+    /// in one of their fields. The forms of members are on the settings page, in team lead mode
+    /// only.
     pub(super) fn page_with_form(&self) -> Option<Page> {
         let is_lead = self.settings.team_lead_mode;
         let mut adjusted = self.adjustment_forms.keys();
@@ -157,6 +158,19 @@ impl EasyHarvest {
         let open = forms.into_iter().find(|(is_open, _)| *is_open);
         open.map(|(_, page)| page)
             .or_else(|| self.page_with_pensum_edit())
+            .or_else(|| self.has_unsaved_field().then_some(Page::Settings))
+    }
+
+    /// Whether a field that is always there in the settings holds what is not saved. The first
+    /// setup shows some of them on its own pages.
+    fn has_unsaved_field(&self) -> bool {
+        // These are filled again when the page is opened, so elsewhere nothing of them is left.
+        let is_on_page = self.page == Page::Settings;
+        let of_page = is_on_page && (self.is_profile_typed() || self.is_data_dir_typed());
+        let of_team = self.settings.team_lead_mode
+            && (self.team.add_form.is_typed() || self.is_member_start_day_typed());
+        let of_app = self.is_carryover_typed() || self.is_web_address_typed();
+        !self.is_setup_open() && (of_page || of_app || of_team || self.is_connect_typed())
     }
 
     /// Whether the downloaded version can be installed but waits, for a form or for the user.

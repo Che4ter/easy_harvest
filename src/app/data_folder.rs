@@ -237,6 +237,12 @@ impl EasyHarvest {
         self.change_data_folder(&pointer).unwrap_or_else(Task::none)
     }
 
+    /// Whether the field of the data folder names another one than the one in use.
+    pub(super) fn is_data_dir_typed(&self) -> bool {
+        let (typed, saved) = (&self.settings_form.data_dir_input, &self.settings.data_dir);
+        Path::new(typed.trim()) != saved
+    }
+
     /// Changes to the typed folder and writes its path to the file `pointer`; `None` when nothing
     /// was changed, and the banner says why.
     ///

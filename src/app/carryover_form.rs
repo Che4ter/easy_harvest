@@ -144,6 +144,18 @@ impl EasyHarvest {
             }))
     }
 
+    /// Whether the form holds figures that are not saved.
+    pub(super) fn is_carryover_typed(&self) -> bool {
+        let form = &self.settings_form;
+        let fields = [
+            &form.carryover_year_input,
+            &form.carryover_holiday_input,
+            &form.carryover_overtime_input,
+        ];
+        let is_saved = |typed: BroughtAlong| self.typed_before(typed.year) == Some(typed.carried());
+        !fields.iter().all(|field| field.is_empty()) && !self.typed_carryover().is_ok_and(is_saved)
+    }
+
     /// What the user typed for `year` earlier.
     pub(super) fn typed_before(&self, year: i32) -> Option<Carried> {
         let entry = self.settings.carryover.get(&year)?;

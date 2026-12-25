@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::drawn::{draw, drawn_on, shown};
 use crate::app::harvest_stub::{Log, NO_ANSWER, Request, messages, run, stub};
+use crate::app::leaving::tests::download;
 use crate::app::setup::tests::CARD;
 use crate::app::{NavMsg, Page, SettingsMsg, SetupMsg, SetupStep};
 use easy_harvest_core::state::settings::Settings;
@@ -712,4 +713,16 @@ async fn the_way_to_the_token_is_told_in_the_setup_and_in_the_settings() {
             assert!(has(&texts, text), "{text}: {texts:?}");
         }
     }
+}
+
+/// The token is saved, so the field that still holds it has nothing that a restart would lose.
+#[tokio::test]
+async fn an_update_does_not_wait_for_the_token_that_has_just_connected() {
+    let mut case = Case::new(accounts(&[SCIENCE]), chell());
+    case.submit().await;
+    // Fills the other fields, which the case has not.
+    case.open(Page::Settings).await;
+    assert!(!case.app.connect.token_input.is_empty());
+    download(&mut case.app);
+    assert!(case.app.is_installing());
 }

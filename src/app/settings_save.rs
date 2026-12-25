@@ -85,6 +85,7 @@ impl EasyHarvest {
             return Ok(());
         }
         let (profile, was_lead) = (profile_of(&next), next.team_lead_mode);
+        let address = next.harvest_web_address.clone();
         let mut seen = self.settings_seen.clone();
         let corrupt = easy_harvest_store::settings::save_changes(&mut next, &mut seen)?;
         self.settings = next;
@@ -92,6 +93,7 @@ impl EasyHarvest {
         self.notices.remove(Topic::SettingsSave);
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
+        self.follow_web_address(address.as_deref());
         self.follow_other_settings(profile, was_lead);
         Ok(())
     }
@@ -105,11 +107,13 @@ impl EasyHarvest {
             return false;
         }
         let (profile, was_lead) = (profile_of(&self.settings), self.settings.team_lead_mode);
+        let address = self.settings.harvest_web_address.clone();
         let read =
             easy_harvest_store::settings::take_over(&mut self.settings, &mut self.settings_seen);
         if let Err(e) = &read {
             tracing::warn!(error = %e, "could not read the settings again");
         }
+        self.follow_web_address(address.as_deref());
         self.follow_other_settings(profile, was_lead);
         read.is_ok()
     }

@@ -32,6 +32,22 @@ impl EasyHarvest {
         Ok(address)
     }
 
+    /// Whether the field says another address than the saved one.
+    pub(super) fn is_web_address_typed(&self) -> bool {
+        let saved = &self.settings.harvest_web_address;
+        let is_shown = self.settings_form.web_address_input == saved.as_deref().unwrap_or_default();
+        !is_shown && self.typed_web_address().ok().as_ref() != Some(saved)
+    }
+
+    /// Shows the saved address in a field that showed the one `before`.
+    pub(super) fn follow_web_address(&mut self, before: Option<&str>) {
+        let input = &mut self.settings_form.web_address_input;
+        if input == before.unwrap_or_default() {
+            let saved = self.settings.harvest_web_address.as_deref();
+            saved.unwrap_or_default().clone_into(input);
+        }
+    }
+
     /// Saves the typed address, or says at its field why it is none.
     pub(super) fn on_settings_save_web_address(&mut self) -> Task<Message> {
         let typed = self.typed_web_address();

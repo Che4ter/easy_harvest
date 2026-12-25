@@ -1,6 +1,6 @@
 use super::account::Wait;
 use super::pensum::PensumFormError;
-use super::profile::{parse_percentage, parse_start_day, percentage_text};
+use super::profile::{parse_first_work_day, parse_percentage, parse_start_day, percentage_text};
 use super::{
     EasyHarvest, ListEntry, Message, OvertimeAdjustmentStore, Page, Person, Task, YearBalance,
 };
@@ -42,6 +42,14 @@ impl Default for TeamMemberForm {
             percentage_input: percentage_text(Percentage::FULL),
             error: None,
         }
+    }
+}
+
+impl TeamMemberForm {
+    /// Whether it holds something of a member who is not added.
+    pub(super) fn is_typed(&self) -> bool {
+        let has_text = !self.name_input.trim().is_empty() || !self.id_input.trim().is_empty();
+        has_text || parse_percentage(&self.percentage_input) != Some(Percentage::FULL)
     }
 }
 
@@ -355,6 +363,16 @@ impl EasyHarvest {
             self.load_stats(),
             self.load_vacation(Wait::Shown),
         ])
+    }
+
+    /// Whether the field "Counts from" of a member says another day than the saved one.
+    pub(super) fn is_member_start_day_typed(&self) -> bool {
+        let typed = &self.team.first_work_day_inputs;
+        self.team_settings.members.iter().any(|member| {
+            let text = typed.get(&member.harvest_user_id);
+            let saved = member.first_work_day;
+            text.is_some_and(|text| parse_first_work_day(text).ok() != Some(saved))
+        })
     }
 
     /// Saves the member's first work day.

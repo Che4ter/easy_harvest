@@ -15,6 +15,8 @@ use iced::futures::{FutureExt, StreamExt};
 use iced_runtime::Action;
 use iced_runtime::window::Action as Window;
 
+mod fields;
+
 const NOTICE: &str = "Booking your vacation. The app closes when it is done.";
 const SAVING: &str = "Saving your entry. The app closes when it is done.";
 

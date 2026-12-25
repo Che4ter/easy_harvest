@@ -40,6 +40,8 @@ const LOGGED_PRODUCT_CHARS: usize = 60;
 #[derive(Clone, Default)]
 pub(crate) struct ConnectForm {
     pub token_input: ApiToken,
+    /// The token of the credential store as far as it was read or written; the field can hold it.
+    pub(super) saved_token: ApiToken,
     /// Shown only when the account could not be found from the token.
     pub account_input: String,
     pub needs_account_id: bool,
@@ -103,6 +105,17 @@ impl ConnectForm {
             return Err(ID_AS_TOKEN);
         }
         Ok(token)
+    }
+
+    /// Whether the fields hold a token, or the ID of an account, other than the saved ones;
+    /// `account` is the saved ID.
+    fn is_typed(&self, account: &str) -> bool {
+        let token = self.token_input.trimmed();
+        let is_other_token = !token.is_empty() && token.expose() != self.saved_token.expose();
+        // Its field is shown only when it is asked for.
+        let id = self.account_input.trim();
+        let is_other_id = self.needs_account_id && !id.is_empty() && id != account;
+        is_other_token || is_other_id
     }
 
     /// Whether to offer another account. The app asks for the accounts only when it connects, so
@@ -286,6 +299,11 @@ fn refused_text(e: &HarvestError, is_id_typed: bool) -> String {
 }
 
 impl EasyHarvest {
+    /// Whether the connection fields hold something that is not saved.
+    pub(super) fn is_connect_typed(&self) -> bool {
+        self.connect.is_typed(&self.settings.account_id)
+    }
+
     pub(super) fn update_connect(&mut self, msg: ConnectMsg) -> Task<Message> {
         match msg {
             ConnectMsg::TokenChanged(token) => {
@@ -526,6 +544,9 @@ impl EasyHarvest {
         } else {
             token::save(&*self.credentials, &token, &self.settings.data_dir)
         };
+        if saved.is_ok() {
+            self.connect.saved_token = token;
+        }
         self.token_notice = saved.err().map(|e| report(&e));
         let earlier = std::mem::replace(&mut self.settings.account_id, account_id.clone());
         if !earlier.is_empty() && earlier != account_id {

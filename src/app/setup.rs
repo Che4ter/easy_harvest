@@ -240,6 +240,7 @@ impl EasyHarvest {
             token::load(&*self.credentials, &self.settings.data_dir)
         };
         self.keep_token_notices(&loaded);
+        self.connect.saved_token = loaded.token.clone().unwrap_or_default();
         loaded.token
     }
 
