@@ -140,8 +140,8 @@ until somebody who knows it has calculated it again.
 Without a first work day the calculation begins with the first known carryover. One that was taken
 over from an older version says nothing of what came before it, so another full-time week or
 other vacation tasks leave it as it is. One that was calculated here follows. That the first work day
-is lost is no reason to calculate a year again. A year that began with it is not calculated at all
-until there is one again; the result of the first work year notes the day at once
+is lost is no reason to calculate a year again. A year in which it lay after 1 January is not
+calculated at all until there is one again; the result of the first work year notes the day at once
 (`remove_before_start`)
 ([ADR-0007](../decisions/0007-pensum-history.md), amendment 3).
 

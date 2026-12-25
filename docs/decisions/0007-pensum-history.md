@@ -139,7 +139,8 @@ one in a file is ignored. The first work day and the full-time week moved into t
 
 **A deliberate change without a first work day.** The calculation then begins with the first known carryover.
 Before, another full-time week or first work day never changed that one, but other vacation tasks did. Now one
-that was taken over from an older version stays with all three, because nobody knows what it began with. One
+that was taken over from an older version stays with all three, because nobody knows what it began with; for
+the first work day this holds only while there is none, and one that is entered has it calculated again. One
 that was calculated here follows, and a typed carryover before it counts again.
 
 **A start day that is lost** (the lead empties the field, or an older version writes its settings back). A year
@@ -158,4 +159,5 @@ memory: otherwise two computers would replace each other's results again and aga
 adjustments are calculated again, and once more should the file come back. A year that leads to a figure taken
 over from an older version is left as it is, because nothing would bring that figure back. This does not hold
 when the file was missing from the first start on: after the week the notes say "no adjustments", and a file that
-comes later with some has those years calculated, which also replaces figures taken over.
+comes later with some has those years calculated, which also replaces figures taken over. Within the week this
+happens too when a year without a figure was calculated before the file came.
