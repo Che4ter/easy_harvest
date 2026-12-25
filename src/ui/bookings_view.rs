@@ -1,9 +1,7 @@
 //! The Bookings page: what is booked on the chosen projects, by day.
 
 use easy_harvest_core::show::h_mm;
-use iced::widget::{
-    Space, button, column, container, pick_list, row, scrollable, text, text_input,
-};
+use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
 use super::day_view::running_dot;
@@ -11,9 +9,9 @@ use super::project_picker;
 use super::search_field::search_field;
 use super::settings_view::card_switch;
 use super::{
-    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, WARNING, caption, card_btn_sm, input_style, list_row_style, refresh_btn,
+    ACCENT, BACKGROUND, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD,
+    LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED,
+    TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, card_btn_sm, input, list_row_style, refresh_btn,
     toggle_active_style, toggle_inactive_style, with_alpha,
 };
 use crate::app::{
@@ -75,6 +73,8 @@ fn project_field(state: &EasyHarvest) -> Element<'_, Message> {
     row![
         field,
         refresh_btn("↻  Refresh")
+            // As high as the field.
+            .padding([8, 10])
             .on_press_maybe(can_refresh.then_some(message(BookingsMsg::Refresh))),
     ]
     .spacing(8)
@@ -130,11 +130,7 @@ fn period_choice<'a>(chosen: Period) -> Element<'a, Message> {
 
 fn date_fields(page: &BookingsPageState) -> Element<'_, Message> {
     let field = |value: &str, on_input: fn(String) -> BookingsMsg| {
-        text_input("DD.MM.YYYY", value)
-            .on_input(move |text| message(on_input(text)))
-            .style(input_style)
-            .size(13)
-            .padding([8, 10])
+        input("DD.MM.YYYY", value).on_input(move |text| message(on_input(text)))
     };
     row![
         caption("From"),
@@ -162,6 +158,7 @@ fn person_choice(page: &BookingsPageState) -> Element<'_, Message> {
     })
     .font(FONT_REGULAR)
     .text_size(13)
+    .text_line_height(CONTROL_LINE)
     .padding([8, 10])
     .width(Length::Fill)
     .style(|theme: &iced::Theme, status| pick_list::Style {

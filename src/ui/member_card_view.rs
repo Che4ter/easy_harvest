@@ -10,7 +10,7 @@ use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
     DANGER, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY, WARNING,
-    balance_color, caption, card_btn_sm, field_label, input_style,
+    balance_color, caption, card_btn_sm, field_label, input, input_style,
 };
 use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
@@ -133,11 +133,8 @@ fn member_first_work_day_row<'a>(
         .unwrap_or_else(|| member.first_work_day.map_or_default(Date::swiss));
     row![
         field_label("Counts from"),
-        text_input("DD.MM.YYYY", &fwd_display)
+        input("DD.MM.YYYY", &fwd_display)
             .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
-            .size(13)
-            .padding([6, 10])
-            .style(input_style)
             .width(Length::Fixed(120.0)),
         Space::new().width(Length::Fill),
         card_btn_sm("Save").on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),

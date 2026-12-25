@@ -1,13 +1,13 @@
 //! Connecting to Harvest: the way to the token and its field, for the setup and the settings.
 
 use easy_harvest_core::secret::ApiToken;
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::setup_view::main_button;
 use super::{
     DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, field_label,
-    input_style, outline_btn_style, section_heading, with_alpha,
+    input, outline_btn_style, section_heading, with_alpha,
 };
 use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
@@ -33,14 +33,11 @@ pub(super) fn form<'a>(
         caption("4. Paste it here."),
     ];
     let form = &state.connect;
-    let token = text_input("Paste your token here…", form.token_input.expose())
+    let token = input("Paste your token here…", form.token_input.expose())
         .on_input(|v| Message::Connect(ConnectMsg::TokenChanged(ApiToken::new(v))))
         .on_submit(Message::Connect(ConnectMsg::Submit))
         .id(iced::widget::Id::new(TOKEN_INPUT_ID))
-        .secure(true)
-        .size(13)
-        .padding([8, 10])
-        .style(input_style);
+        .secure(true);
     let error = form.error.as_ref().map(|e| caption(e).color(DANGER));
     column![
         column![note, steps.spacing(8)].spacing(SECTION_GAP),
@@ -55,12 +52,9 @@ pub(super) fn form<'a>(
 
 /// The field for the account ID, when the app could not find the account.
 fn account_id(typed: &str) -> Element<'_, Message> {
-    let input = text_input("e.g. 123456", typed)
+    let input = input("e.g. 123456", typed)
         .on_input(|v| Message::Connect(ConnectMsg::AccountChanged(v)))
-        .on_submit(Message::Connect(ConnectMsg::Submit))
-        .size(13)
-        .padding([8, 10])
-        .style(input_style);
+        .on_submit(Message::Connect(ConnectMsg::Submit));
     column![field_label("Account ID"), input].spacing(6).into()
 }
 

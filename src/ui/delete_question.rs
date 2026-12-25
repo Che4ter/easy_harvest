@@ -1,11 +1,12 @@
 //! The question before an entry is deleted. It lies over the end of the row, with "Cancel" where
 //! the button was that asks: a double click deletes nothing, and no text moves.
 
+use iced::widget::text::LineHeight;
 use iced::widget::{Space, button, container, opaque, row, stack, text};
 use iced::{Alignment, Background, Color, Element, Length, Padding, gradient};
 
 use super::{
-    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, TEXT_MUTED, card_btn_sm, compact_ghost_btn,
+    CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_SEMIBOLD, TEXT_MUTED, card_btn_sm, compact_ghost_btn,
     danger_btn_style, delete_chip_btn, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
@@ -28,9 +29,9 @@ pub(super) fn question_with<'a>(
     delete: Message,
 ) -> Element<'a, Message> {
     // As high as `cancel`, which has more room inside its border.
-    let padding = match look {
-        DeleteButton::Chip => [3, 8],
-        DeleteButton::Card => [8, 12],
+    let (line, padding) = match look {
+        DeleteButton::Chip => (LineHeight::default(), [3, 8]),
+        DeleteButton::Card => (CONTROL_LINE.into(), [8, 12]),
     };
     let question = question.map(|question| {
         let question = text(question).font(FONT_MEDIUM).size(12).color(DANGER);
@@ -39,6 +40,7 @@ pub(super) fn question_with<'a>(
     let confirm = text("Confirm")
         .font(FONT_SEMIBOLD)
         .size(12)
+        .line_height(line)
         .color(Color::WHITE);
     row![
         question,

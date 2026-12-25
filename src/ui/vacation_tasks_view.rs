@@ -1,11 +1,11 @@
 //! The vacation task in the settings: the chosen ones, the search and the list to choose from.
 
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
+use iced::widget::{button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
     DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, accent_chip_style, caption, card_style,
-    delete_chip_btn, dropdown_container_style, input_style, section_heading, suggestion_btn_style,
+    delete_chip_btn, dropdown_container_style, input, section_heading, suggestion_btn_style,
 };
 use crate::app::{AssignmentsLoad, EasyHarvest, Message, SettingsMsg, VACATION_TASK_SEARCH_ID};
 
@@ -18,12 +18,9 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
         column![reason]
     } else {
         let query = &state.settings_form.holiday_task_query;
-        let search = text_input("Search by task or project…", query)
+        let search = input("Search by task or project…", query)
             .on_input(|v| Message::Settings(SettingsMsg::HolidayTaskQueryChanged(v)))
-            .id(iced::widget::Id::new(VACATION_TASK_SEARCH_ID))
-            .size(13)
-            .padding([8, 10])
-            .style(input_style);
+            .id(iced::widget::Id::new(VACATION_TASK_SEARCH_ID));
         column![
             caption("Hours booked on this task count as vacation. You can choose more than one."),
             chosen_tasks(state),

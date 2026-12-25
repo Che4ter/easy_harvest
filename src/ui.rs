@@ -27,9 +27,10 @@ mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
 pub(crate) use kit::{
-    Ground, accent_btn_style, caption, card_style, card_style_bordered, field_label,
-    ghost_btn_style, input_style, list_row_style, outline_btn_style, outline_color,
-    raised_container_style, section_heading, toggle_active_style, toggle_inactive_style,
+    CONTROL_LINE, Ground, accent_btn_style, caption, card_style, card_style_bordered, field_label,
+    ghost_btn_style, input, input_style, list_row_style, nav_arrow_btn, outline_btn,
+    outline_btn_style, outline_color, primary_btn, raised_container_style, refresh_btn,
+    section_heading, toggle, toggle_active_style, toggle_inactive_style,
 };
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
@@ -370,13 +371,6 @@ pub(crate) fn danger_btn_style(_: &iced::Theme, status: button::Status) -> butto
 // ── Button factories ─────────────────────────────────────────────────────────
 // For the pages that do not take their controls from `kit` yet.
 
-/// Regular primary — `FONT_SEMIBOLD` 13, white on accent, padding [8, 18].
-pub(crate) fn primary_btn<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
-    button(text(label).font(FONT_SEMIBOLD).size(13).color(Color::WHITE))
-        .style(accent_btn_style)
-        .padding([8, 18])
-}
-
 /// Large primary — `FONT_SEMIBOLD` 14, white on accent, padding [10, 20].
 pub(crate) fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
     button(text(label).font(FONT_SEMIBOLD).size(14).color(Color::WHITE))
@@ -398,48 +392,26 @@ pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
         .padding([10, 16])
 }
 
-/// Navigation arrow — `FONT_MEDIUM` 14, `TEXT_MUTED`, ghost bg, padding [4, 10].
-pub(crate) fn nav_arrow_btn(glyph: &str) -> button::Button<'_, Message> {
-    button(text(glyph).font(FONT_MEDIUM).size(14).color(TEXT_MUTED))
-        .style(ghost_btn_style)
-        .padding([4, 10])
-}
-
-/// Refresh button — `FONT_MEDIUM` 13, `TEXT_MUTED`, ghost bg, padding [4, 10].
-pub(crate) fn refresh_btn(label: &str) -> button::Button<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
-        .style(ghost_btn_style)
-        .padding([4, 10])
-}
-
-/// Outline button — `FONT_MEDIUM` 13, `TEXT_MUTED`, bordered, padding [9, 16].
-pub(crate) fn outline_btn(label: &str) -> button::Button<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(13).color(TEXT_MUTED))
-        .style(outline_btn_style)
-        .padding([9, 16])
-}
-
-/// Compact outline button — `FONT_MEDIUM` 12, `TEXT_MUTED`, bordered, padding [8, 12].
+/// [`outline_btn`] on the page.
 pub(crate) fn outline_btn_sm<'a>(
     label: impl text::IntoFragment<'a>,
 ) -> button::Button<'a, Message> {
-    button(text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED))
-        .style(outline_btn_style)
-        .padding([8, 12])
+    outline_btn(label, Ground::Page)
 }
 
-/// [`outline_btn_sm`] with a border that is visible on a card.
+/// [`outline_btn`] on a card.
 pub(crate) fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
-    on_card(outline_btn_sm(label))
+    outline_btn(label, Ground::Card)
 }
 
 /// [`card_btn_sm`] with a label of `width`, for a button that takes the place of another one.
 pub(crate) fn card_btn_sm_wide(label: &str, width: f32) -> button::Button<'_, Message> {
     let label = text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED);
-    on_card(button(label.width(width).align_x(Alignment::Center)).padding([8, 12]))
+    let label = label.line_height(CONTROL_LINE).width(width);
+    on_card(button(label.align_x(Alignment::Center)).padding([8, 12]))
 }
 
-fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
+pub(crate) fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
     button.style(|theme, status| {
         let style = outline_btn_style(theme, status);
         let border = style.border.color(outline_color(Ground::Card));

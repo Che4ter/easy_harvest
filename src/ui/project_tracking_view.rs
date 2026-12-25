@@ -1,9 +1,7 @@
 use easy_harvest_core::show::{h_mm, percent};
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::state::project_tracking_layout::CardKey;
-use iced::widget::{
-    Space, button, column, container, mouse_area, row, scrollable, stack, text, text_input,
-};
+use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, stack, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
@@ -12,7 +10,7 @@ use super::search_field::search_field;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, input_style, nav_arrow_btn,
+    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, input, nav_arrow_btn,
     outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading, stacked_progress_bar,
     toggle_active_style, toggle_inactive_style, unseen_badge,
 };
@@ -677,25 +675,16 @@ fn budget_form<'a>(state: &'a EasyHarvest, form: &'a BudgetForm) -> Element<'a, 
         column![
             section_heading(title),
             field_label("Name"),
-            text_input("Budget name", &form.name_input)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::NameChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
+            input("Budget name", &form.name_input)
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::NameChanged(v))),
             field_label("Budget Hours"),
-            text_input("e.g. 200", &form.budget_hours_input)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::BudgetHoursChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
+            input("e.g. 200", &form.budget_hours_input)
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::BudgetHoursChanged(v))),
             // The toggle comes with the team: in one part with the label, so that the search
             // keeps its focus.
             column![scope_toggle(state, form), field_label("Projects")].spacing(8),
-            text_input("Search projects…", &form.project_query)
-                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::ProjectQueryChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
+            input("Search projects…", &form.project_query)
+                .on_input(|v| Message::ProjectTracking(ProjectTrackingMsg::ProjectQueryChanged(v))),
             suggestions,
             chips,
             error_el,

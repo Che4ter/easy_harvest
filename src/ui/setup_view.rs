@@ -5,9 +5,9 @@ use iced::{Alignment, Element, Length};
 
 use super::search_field::search_field;
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, SECTION_GAP, TEXT_PRIMARY, WARNING,
-    accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
-    dropdown_container_style, field_label, input_style, on_card, outline_btn, outline_btn_style,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground, SECTION_GAP, TEXT_PRIMARY,
+    WARNING, accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
+    dropdown_container_style, field_label, input, input_style, outline_btn, outline_btn_style,
     primary_btn, suggestion_btn_style, with_alpha,
 };
 use super::{connect_view, data_folder_view, pensum_view, start_view};
@@ -103,12 +103,12 @@ fn answers<'a>(
     answers.into()
 }
 
-/// The orange button, dimmed while it is off, and as high as the one on the left.
+/// The orange button, dimmed while it is off.
 pub(super) fn main_button<'a>(
     label: impl text::IntoFragment<'a>,
     msg: Option<Message>,
 ) -> button::Button<'a, Message> {
-    let button = primary_btn(label).padding([9, 18]).style(|theme, status| {
+    let button = primary_btn(label).style(|theme, status| {
         let style = accent_btn_style(theme, status);
         match status {
             button::Status::Disabled => style.with_background(with_alpha(ACCENT, OFF)),
@@ -119,7 +119,7 @@ pub(super) fn main_button<'a>(
 }
 
 fn other_answer(label: &str, msg: SetupMsg) -> Element<'_, Message> {
-    let answer = on_card(outline_btn(label));
+    let answer = outline_btn(label, Ground::Card).padding([8, 16]);
     answer.on_press(Message::Setup(msg)).into()
 }
 
@@ -129,12 +129,9 @@ pub(super) fn back() -> Element<'static, Message> {
 
 fn folder(state: &EasyHarvest) -> Element<'_, Message> {
     let typed = &state.settings_form.data_dir_input;
-    let path = text_input("Path…", typed)
+    let path = input("Path…", typed)
         .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v)))
-        .on_submit(Message::Setup(SetupMsg::Next))
-        .size(13)
-        .padding([8, 10])
-        .style(input_style);
+        .on_submit(Message::Setup(SetupMsg::Next));
     let browse = card_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir));
     let notes = state.is_setup_open().then(|| {
         let notes = state.setup.folder_notes(typed).into_iter();

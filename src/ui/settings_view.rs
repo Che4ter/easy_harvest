@@ -3,11 +3,10 @@ use iced::widget::{Column, Space, button, column, container, row, scrollable, te
 use iced::{Alignment, Element, Length, Padding};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style,
-    card_style_bordered, dropdown_container_style, field_label, input_style, nav_arrow_btn,
-    primary_btn, section_heading, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
-    with_alpha,
+    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground, LIST_ROW_SPACING,
+    PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption,
+    card_btn_sm, card_style, card_style_bordered, dropdown_container_style, field_label, input,
+    input_style, nav_arrow_btn, primary_btn, section_heading, suggestion_btn_style, toggle,
 };
 use super::{
     carryover_view, connect_view, data_folder_view, member_card_view, pensum_view, setup_view,
@@ -362,29 +361,20 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
 
     let add_row = column![
         row![
-            text_input("Name", &add_form.name_input)
+            input("Name", &add_form.name_input)
                 .on_input(|v| Message::Team(TeamMsg::NameChanged(v)))
-                .size(13)
-                .padding([8, 10])
-                .style(input_style)
                 .width(Length::FillPortion(2)),
-            text_input("Harvest user ID", &add_form.id_input)
+            input("Harvest user ID", &add_form.id_input)
                 .on_input(|v| Message::Team(TeamMsg::HarvestIdChanged(v)))
-                .size(13)
-                .padding([8, 10])
-                .style(input_style)
                 .width(Length::FillPortion(1)),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
         row![
             field_label("Pensum"),
-            text_input("100", &add_form.percentage_input)
+            input("100", &add_form.percentage_input)
                 .on_input(|v| Message::Team(TeamMsg::PercentageChanged(v)))
-                .size(13)
-                .padding([8, 10])
                 .align_x(iced::alignment::Horizontal::Right)
-                .style(input_style)
                 .width(72),
             caption("%"),
             Space::new().width(Length::Fill),
@@ -451,14 +441,11 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
     .on_press_maybe((!is_loading).then_some(Message::Team(TeamMsg::DirectoryRefresh)));
 
     let search_row = row![
-        text_input(
+        input(
             "Search team directory (name, email, or user ID)…",
             &state.team.directory_query
         )
         .on_input(|v| Message::Team(TeamMsg::DirectoryQueryChanged(v)))
-        .size(13)
-        .padding([8, 10])
-        .style(input_style)
         .width(Length::Fill),
         refresh_btn,
     ]
@@ -563,16 +550,13 @@ fn unsubmitted_section(state: &EasyHarvest) -> Element<'_, Message> {
         column![
             section_heading("Harvest Web Address"),
             row![
-                text_input(
+                input(
                     "yourcompany.harvestapp.com",
                     &state.settings_form.web_address_input
                 )
                 .on_input(|v| Message::Settings(SettingsMsg::WebAddressChanged(v)))
                 .on_submit(Message::Settings(SettingsMsg::SaveWebAddress))
-                .id(iced::widget::Id::new(crate::app::WEB_ADDRESS_INPUT_ID))
-                .size(13)
-                .padding([8, 10])
-                .style(input_style),
+                .id(iced::widget::Id::new(crate::app::WEB_ADDRESS_INPUT_ID)),
                 Space::new().width(8).height(8),
                 primary_btn("Save").on_press(Message::Settings(SettingsMsg::SaveWebAddress)),
             ]
@@ -655,18 +639,7 @@ fn slot(part: Option<Element<'_, Message>>) -> Column<'_, Message> {
 
 /// A button on a card that shows whether something is on.
 pub(super) fn card_switch(label: &str, is_on: bool, press: Message) -> Element<'_, Message> {
-    button(text(label).font(FONT_MEDIUM).size(12))
-        .style(move |_, _| {
-            if is_on {
-                return toggle_active_style(6.0);
-            }
-            let style = toggle_inactive_style(6.0);
-            let border = style.border.color(with_alpha(TEXT_MUTED, 0.5)).width(1.0);
-            button::Style { border, ..style }
-        })
-        .padding([5, 14])
-        .on_press(press)
-        .into()
+    toggle(label, is_on, Ground::Card, press).into()
 }
 
 /// A label-fill | input(width=72) | unit row with consistent alignment.

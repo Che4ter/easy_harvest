@@ -2,7 +2,7 @@
 //! figure or for what somebody brings along.
 
 use easy_harvest_core::show::{Decimals, is_negative, signed};
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
@@ -10,7 +10,7 @@ use super::settings_view::surface_style;
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SECTION_GAP,
     SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING, accent_chip_style, balance_color, caption,
-    card_btn_sm, card_style, field_label, ghost_btn_style, input_style, pensum_view, primary_btn,
+    card_btn_sm, card_style, field_label, ghost_btn_style, input, pensum_view, primary_btn,
     section_heading,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg, SetupMsg};
@@ -182,12 +182,9 @@ fn form(state: &EasyHarvest) -> Element<'_, Message> {
     let form = &state.settings_form;
     let save = || Message::Settings(SettingsMsg::CarryoverSave);
     let field = |label, example, value, typed: fn(String) -> SettingsMsg| {
-        let input = text_input(example, value)
+        let input = input(example, value)
             .on_input(move |v| Message::Settings(typed(v)))
-            .on_submit(save())
-            .style(input_style)
-            .size(13)
-            .padding([8, 10]);
+            .on_submit(save());
         column![field_label(label), input].spacing(4)
     };
     row![

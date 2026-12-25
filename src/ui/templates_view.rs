@@ -1,13 +1,13 @@
 //! The card of the entry templates in the settings.
 
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, SECTION_GAP, SURFACE_RAISED,
     TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style, dropdown_container_style,
-    field_label, input_style, primary_btn, section_heading, suggestion_btn_style, with_alpha,
+    field_label, input, primary_btn, section_heading, suggestion_btn_style, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::search::Search;
@@ -64,31 +64,19 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
 
     column![
         field_label("Name"),
-        text_input("e.g. Travel Luzern-Olten", &state.template_form.label)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddLabelChanged(v)))
-            .size(13)
-            .padding([8, 10])
-            .style(input_style),
+        input("e.g. Travel Luzern-Olten", &state.template_form.label)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddLabelChanged(v))),
         field_label("Project & Task"),
-        text_input("Search…", &state.template_form.project_query)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddProjectQueryChanged(v)))
-            .size(13)
-            .padding([8, 10])
-            .style(input_style),
+        input("Search…", &state.template_form.project_query)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddProjectQueryChanged(v))),
         // The list comes and goes: in one part with the label, so that the fields below keep
         // their focus.
         column![project_suggestions, field_label("Default hours (optional)")].spacing(8),
-        text_input("e.g. 1:30", &state.template_form.hours)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v)))
-            .size(13)
-            .padding([8, 10])
-            .style(input_style),
+        input("e.g. 1:30", &state.template_form.hours)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddHoursChanged(v))),
         field_label("Notes (optional)"),
-        text_input("Pre-filled notes…", &state.template_form.notes)
-            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddNotesChanged(v)))
-            .size(13)
-            .padding([8, 10])
-            .style(input_style),
+        input("Pre-filled notes…", &state.template_form.notes)
+            .on_input(|v| Message::Settings(SettingsMsg::TemplateAddNotesChanged(v))),
         error,
         row![
             save_btn,

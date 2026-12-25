@@ -170,7 +170,7 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
             "field, Save",
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
-            "!field, Browse\u{2026} (32.9, 31.6)",
+            "field, Browse\u{2026}",
         ],
     ),
     (
@@ -179,14 +179,14 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
         &[
             "field, Save",
             "field, field",
-            "!Cancel, Save (31.6, 32.9)",
+            "Cancel, Save",
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
-            "!Save Template, Cancel (32.9, 31.6)",
-            "!field, \u{21ba} Refresh directory (32.9, 31.6)",
+            "Save Template, Cancel",
+            "field, \u{21ba} Refresh directory",
             "field, field",
-            "!field, + Add (32.9, 31.6)",
-            "!field, Browse\u{2026} (32.9, 31.6)",
+            "field, + Add",
+            "field, Browse\u{2026}",
         ],
     ),
     (
@@ -203,13 +203,13 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
             "field, field",
-            "!field, + Add (32.9, 31.6)",
+            "field, + Add",
             "field, field",
-            "!Cancel, Save (31.6, 32.9)",
-            "!field, Save (28.9, 31.6)",
+            "Cancel, Save",
+            "field, Save",
             "field, field, field",
             "Cancel, Save",
-            "!field, Browse\u{2026} (32.9, 31.6)",
+            "field, Browse\u{2026}",
         ],
     ),
     (
@@ -223,11 +223,11 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
             "field, field, field, Save",
             "\u{2039}, \u{203a}",
             "field, field",
-            "!field, + Add (32.9, 31.6)",
-            "!field, Save (28.9, 31.6)",
+            "field, + Add",
+            "field, Save",
             "field, field, field",
             "Cancel, Save",
-            "!field, Browse\u{2026} (32.9, 31.6)",
+            "field, Browse\u{2026}",
         ],
     ),
     (
@@ -254,16 +254,16 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
         "overtime",
         overtime,
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
-            "!Add Adjustment, Cancel (32.9, 31.6)",
+            "\u{2039}, \u{203a}, \u{21bb}  Refresh",
+            "Add Adjustment, Cancel",
         ],
     ),
     (
         "projects",
         projects,
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
-            "!field, + Add manual budget (32.9, 31.6)",
+            "\u{2039}, \u{203a}, \u{21bb}  Refresh",
+            "field, + Add manual budget",
             "Edit, Hide, Delete",
         ],
     ),
@@ -274,9 +274,9 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
             after(projects(dir), [open])
         },
         &[
-            "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
+            "\u{2039}, \u{203a}, \u{21bb}  Refresh",
             "Me, Me + team",
-            "!Save Budget, Cancel (32.9, 31.6)",
+            "Save Budget, Cancel",
             "Edit, Hide, Delete",
         ],
     ),
@@ -299,7 +299,7 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
             after(opened(dir, &Page::Bookings), [period])
         },
         &[
-            "!field, \u{21bb}  Refresh (32.9, 24.9)",
+            "field, \u{21bb}  Refresh",
             "This month, Last month, This year, From \u{2013} to",
             "field, field",
         ],
@@ -307,7 +307,7 @@ const PAGES: [(&str, Open, &[&str]); 16] = [
     (
         "setup folder",
         |dir| setup(dir, SetupStep::Folder),
-        &["!field, Browse\u{2026} (32.9, 31.6)"],
+        &["field, Browse\u{2026}"],
     ),
     (
         "setup connect",

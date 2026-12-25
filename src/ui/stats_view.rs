@@ -1,12 +1,12 @@
 use easy_harvest_core::show::{Decimals, month_abbr, signed, unsigned};
 use iced::alignment::Horizontal;
-use iced::widget::{Space, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
 use super::{
     DANGER, FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input_style, nav_arrow_btn,
+    TEXT_PRIMARY, balance_color, card_btn_sm, card_style, field_label, input, nav_arrow_btn,
     outline_btn_sm, primary_btn, refresh_btn, section_heading,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Page, Person, StatsMsg};
@@ -341,23 +341,14 @@ fn adjustment_form(form: &OvertimeAdjustmentForm) -> Element<'_, Message> {
     container(
         column![
             field_label("Date (DD.MM.YYYY)"),
-            text_input("DD.MM.YYYY", &form.date_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjDateChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
+            input("DD.MM.YYYY", &form.date_input)
+                .on_input(|v| Message::Stats(StatsMsg::AdjDateChanged(v))),
             field_label("Hours (negative to subtract)"),
-            text_input("e.g. -8 or 4.5", &form.hours_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjHoursChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
+            input("e.g. -8 or 4.5", &form.hours_input)
+                .on_input(|v| Message::Stats(StatsMsg::AdjHoursChanged(v))),
             field_label("Reason"),
-            text_input("e.g. Hours payout", &form.reason_input)
-                .on_input(|v| Message::Stats(StatsMsg::AdjReasonChanged(v)))
-                .style(input_style)
-                .size(13)
-                .padding([8, 10]),
+            input("e.g. Hours payout", &form.reason_input)
+                .on_input(|v| Message::Stats(StatsMsg::AdjReasonChanged(v))),
             error_el,
             row![
                 primary_btn("Add Adjustment").on_press(Message::Stats(StatsMsg::AdjSubmit)),

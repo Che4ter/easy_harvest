@@ -1,10 +1,10 @@
 //! The data folder section of the settings page.
 
-use iced::widget::{Space, column, container, row, text, text_input};
+use iced::widget::{Space, column, container, row, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, input_style, primary_btn,
+    FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, input, primary_btn,
     section_heading,
 };
 use crate::app::{EasyHarvest, Message, SettingsMsg};
@@ -35,11 +35,8 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
             section_heading("Data Folder"),
             caption("Your settings and local work-day records are stored here. Point this to a OneDrive or cloud folder to sync across devices."),
             row![
-                text_input("Path…", &state.settings_form.data_dir_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v)))
-                    .size(13)
-                    .padding([8, 10])
-                    .style(input_style),
+                input("Path…", &state.settings_form.data_dir_input)
+                    .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v))),
                 Space::new().width(8).height(8),
                 browse_btn,
             ]

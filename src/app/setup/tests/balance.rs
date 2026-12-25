@@ -96,8 +96,10 @@ async fn rows(app: &EasyHarvest, texts: [&str; 2]) -> [(usize, usize); 3] {
         (row(place.y), row(place.y + place.height))
     });
     let red = crate::ui::DANGER.into_rgba8();
+    // Between two rows of pixels the border is a part of its colour in each.
+    let is_red = |dot: &[u8; 3]| dot.iter().zip(red).all(|(is, red)| is.abs_diff(red) < 60);
     // A border is a long line, a letter is not.
-    let is_border = |row: &Vec<[u8; 3]>| row.iter().filter(|dot| **dot == red[..3]).count() > 40;
+    let is_border = |row: &Vec<[u8; 3]>| row.split(|dot| !is_red(dot)).any(|run| run.len() > 40);
     let mut borders = (0..picture.len()).filter(|y| is_border(&picture[*y]));
     let first = borders.next().unwrap_or_else(|| panic!("no red border"));
     [label, sentence, (first, borders.next_back().unwrap())]

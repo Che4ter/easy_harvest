@@ -1,9 +1,9 @@
 //! The field that filters a list while the user types.
 
-use iced::widget::{container, stack, text_input};
+use iced::widget::{container, stack};
 use iced::{Element, Length, Padding};
 
-use super::{delete_chip_btn, input_style};
+use super::{delete_chip_btn, input};
 use crate::app::Message;
 
 /// A field with `text`, and a cross in it that empties it.
@@ -12,10 +12,8 @@ pub(super) fn search_field<'a>(
     text: &str,
     on_input: fn(String) -> Message,
 ) -> Element<'a, Message> {
-    let input = text_input(placeholder, text)
+    let input = input(placeholder, text)
         .on_input(on_input)
-        .style(input_style)
-        .size(13)
         // The cross is on the right.
         .padding(Padding::from([8, 10]).right(32));
     // Always there, so that the field keeps the focus when the cross appears.

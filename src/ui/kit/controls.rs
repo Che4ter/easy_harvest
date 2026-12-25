@@ -12,7 +12,7 @@ use crate::ui::theme::{
 
 /// How high the text of every control is, whatever its size: with 4 px above and below a control is
 /// 25 px high, with 8 px 33.
-const CONTROL_LINE: Pixels = Pixels(17.0);
+pub(crate) const CONTROL_LINE: Pixels = Pixels(17.0);
 
 /// What a control stands on. On the page an outline and what is not chosen have the colour of a
 /// card, so on a card they would not be seen.
@@ -55,16 +55,20 @@ pub(crate) fn refresh_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Messag
     ghost_btn(quiet(label, BODY))
 }
 
+/// `‹` or `›` beside what a page or a list shows, one before or after it.
+pub(crate) fn nav_arrow_btn<'a>(sign: impl IntoFragment<'a>) -> Button<'a, Message> {
+    ghost_btn(quiet(sign, HEADING))
+}
+
 /// `‹ 2026 ›` at the top of a page; what the page has beside it is pushed behind.
 pub(crate) fn year_switch<'a>(year: i32, previous: Message, next: Message) -> Row<'a, Message> {
-    let arrow = |sign, turn| ghost_btn(quiet(sign, HEADING)).on_press(turn);
     let title = text(year.to_string()).font(FONT_SEMIBOLD).size(TITLE);
     row![
-        arrow("‹", previous),
+        nav_arrow_btn("‹").on_press(previous),
         Space::new().width(ITEM_GAP),
         title.color(TEXT_PRIMARY),
         Space::new().width(ITEM_GAP),
-        arrow("›", next),
+        nav_arrow_btn("›").on_press(next),
     ]
     .align_y(Alignment::Center)
 }
