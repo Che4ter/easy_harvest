@@ -3,19 +3,17 @@
 
 use easy_harvest_core::show::{Decimals, signed};
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Space, column, row, text, text_input};
+use iced::widget::{Column, Space, column, row};
 use iced::{Alignment, Element, Length};
 
+use super::amount::balance_color;
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
-    CONTROL_LINE, Ground, amount, body, caption, card, error_line, field_label, form_buttons,
-    input, low_row, muted, outline_btn, primary_btn, section_heading,
+    Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
+    muted, outline_btn, primary_btn, section_heading,
 };
 use super::member_card_view::at_the_end;
-use super::{
-    DANGER, FONT_MEDIUM, ITEM_GAP, LIST_ROW_SPACING, SURFACE, SURFACE_RAISED, balance_color,
-    card_btn_sm, input_style,
-};
+use super::theme::{FORM_FIELD_GAP, ITEM_GAP, LIST_ROW_SPACING, SURFACE, SURFACE_RAISED};
 use crate::app::{EasyHarvest, ExtraVacationForm, ExtraVacationMsg, ListEntry, Message, Person};
 use easy_harvest_core::state::extra_vacation::ExtraVacation;
 
@@ -137,10 +135,11 @@ pub(super) fn member_section(state: &EasyHarvest, id: i64) -> Option<Element<'_,
     let new_entry = match state.extra_vacation_form(who) {
         Some(form) => member_form(form),
         None => at_the_end(
-            card_btn_sm("+ Add days").on_press(Message::ExtraVacation(ExtraVacationMsg::Open(who))),
+            outline_btn("+ Add days", Ground::Card)
+                .on_press(Message::ExtraVacation(ExtraVacationMsg::Open(who))),
         ),
     };
-    let section = column![caption("Extra vacation days"), list, new_entry].spacing(8);
+    let section = column![caption("Extra vacation days"), list, new_entry].spacing(ITEM_GAP);
     Some(section.into())
 }
 
@@ -150,30 +149,25 @@ fn member_row<'a>(
     year: i32,
     entry: &'a ExtraVacation,
 ) -> Element<'a, Message> {
-    let days = text(format!("{} days", signed(entry.days, Decimals::Two)))
-        .font(FONT_MEDIUM)
-        .size(12)
+    let days = field_label(format!("{} days", signed(entry.days, Decimals::Two)))
         .color(balance_color(entry.days, Decimals::Two));
     let note = caption(&entry.note)
         .wrapping(Wrapping::WordOrGlyph)
         .width(Length::Fill);
     let deletion = deletion_of(state, who, entry, DeleteButton::Chip);
     let row = row![caption(year), days, note, deletion.button()]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center);
     deletion.over(row, SURFACE)
 }
 
 fn member_form(form: &ExtraVacationForm) -> Element<'_, Message> {
     let field = |label, example, value, typed: fn(String) -> ExtraVacationMsg| {
-        let input = text_input(example, value)
+        let input = input(example, value)
             .on_input(move |v| Message::ExtraVacation(typed(v)))
             .on_submit(Message::ExtraVacation(ExtraVacationMsg::Save))
-            .style(input_style)
-            .size(13)
-            .line_height(CONTROL_LINE)
             .padding([6, 10]);
-        column![field_label(label), input].spacing(4)
+        column![field_label(label), input].spacing(FORM_FIELD_GAP)
     };
     let year = field("Year", "", &form.year_input, ExtraVacationMsg::YearChanged);
     let days = field(
@@ -188,18 +182,20 @@ fn member_form(form: &ExtraVacationForm) -> Element<'_, Message> {
         &form.note_input,
         ExtraVacationMsg::NoteChanged,
     );
-    let error = form.error.as_deref().map(|e| caption(e).color(DANGER));
+    let error = form.error.as_deref().map(error_line);
     column![
-        row![year.width(70), days.width(180), note].spacing(8),
+        row![year.width(70), days.width(180), note].spacing(ITEM_GAP),
         error,
         at_the_end(
             row![
-                card_btn_sm("Cancel").on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
-                card_btn_sm("Save").on_press(Message::ExtraVacation(ExtraVacationMsg::Save)),
+                outline_btn("Cancel", Ground::Card)
+                    .on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
+                outline_btn("Save", Ground::Card)
+                    .on_press(Message::ExtraVacation(ExtraVacationMsg::Save)),
             ]
-            .spacing(8)
+            .spacing(ITEM_GAP)
         ),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .into()
 }

@@ -1,11 +1,12 @@
 //! The day-view notice for a Harvest timer running since an earlier day.
 
-use iced::widget::{container, row, text};
+use iced::widget::{container, row};
 use iced::{Alignment, Element, Length};
 
 use crate::app::{EasyHarvest, Message, NavMsg};
 
-use super::{FONT_REGULAR, WARNING, compact_ghost_btn};
+use super::kit::{caption, small_btn};
+use super::theme::{ITEM_GAP, WARNING};
 
 /// Nothing unless today is shown and a timer has been running since an earlier day.
 pub(super) fn view(state: &EasyHarvest) -> Option<Element<'_, Message>> {
@@ -21,11 +22,11 @@ pub(super) fn view(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     );
     let notice = container(
         row![
-            text(label).font(FONT_REGULAR).size(12).color(WARNING),
-            compact_ghost_btn("Go to that day", WARNING)
+            caption(label).color(WARNING),
+            small_btn("Go to that day", WARNING)
                 .on_press(Message::Nav(NavMsg::DatePickerSelect(since.date))),
         ]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center),
     )
     .width(Length::Fill)

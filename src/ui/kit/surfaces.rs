@@ -41,6 +41,16 @@ pub(crate) fn low_row<'a>(content: impl Into<Element<'a, Message>>) -> Container
     row.padding([8, 12]).width(Length::Fill)
 }
 
+/// [`card`] on a card, darker than it.
+pub(crate) fn inner_card<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    card(content).style(inner_style)
+}
+
+/// [`low_row`] on a card, darker than it.
+pub(crate) fn inner_row<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    low_row(content).style(inner_style)
+}
+
 /// A figure of the page with `subtitle` and its `label` below; those beside each other are
 /// equally wide.
 pub(crate) fn stat_chip(
@@ -142,6 +152,10 @@ pub(crate) fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::
         },
         ..Default::default()
     }
+}
+
+fn inner_style(_: &iced::Theme) -> container::Style {
+    raised_container_style(8.0).background(SURFACE)
 }
 
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.

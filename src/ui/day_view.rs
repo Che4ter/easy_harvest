@@ -14,12 +14,13 @@ use easy_harvest_core::state::templates::split_chips;
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay, WorkPhase};
 use easy_harvest_core::time::{Date, Weekday, Zone};
 
+use super::kit::small_btn;
 use super::{
     ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     SUCCESS, SURFACE, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption,
-    compact_ghost_btn, delete_question::delete_question, dropdown_container_style, field_label,
-    ghost_btn_lg, list_row_style, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker,
-    section_heading, suggestion_btn_style, with_alpha,
+    delete_question::delete_question, dropdown_container_style, field_label, ghost_btn_lg,
+    list_row_style, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker, section_heading,
+    suggestion_btn_style, with_alpha,
 };
 
 /// Border shared by the template chips and the "More" list.
@@ -696,12 +697,12 @@ pub(super) fn running_dot<'a>() -> Element<'a, Message> {
 /// Builds the start / stop timer button of an entry row.
 fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Option<Element<'a, Message>> {
     if entry.is_running {
-        let stop = compact_ghost_btn("■  Stop", SUCCESS).on_press_maybe(
+        let stop = small_btn("■  Stop", SUCCESS).on_press_maybe(
             (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
         );
         Some(stop.into())
     } else if !entry.is_locked && entry.approval_status != Some(ApprovalStatus::Submitted) {
-        let start = compact_ghost_btn("▶  Start", TEXT_MUTED).on_press_maybe(
+        let start = small_btn("▶  Start", TEXT_MUTED).on_press_maybe(
             (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStart(entry.id)))),
         );
         Some(start.into())
@@ -723,7 +724,7 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'
     let actions = if state.pending_delete == Some(entry.id) {
         delete_question(
             Some("Delete?"),
-            compact_ghost_btn("Cancel", TEXT_MUTED)
+            small_btn("Cancel", TEXT_MUTED)
                 .on_press(Message::Entry(Box::new(EntryMsg::DeleteCancel))),
             Message::Entry(Box::new(EntryMsg::Delete(entry.id))),
         )
@@ -731,11 +732,11 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'
         row![
             timer_btn,
             Space::new().width(2).height(2),
-            compact_ghost_btn("Edit", TEXT_MUTED).on_press_maybe(
+            small_btn("Edit", TEXT_MUTED).on_press_maybe(
                 (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::Edit(entry.id))))
             ),
             Space::new().width(2).height(2),
-            compact_ghost_btn("Delete", DANGER).on_press_maybe(
+            small_btn("Delete", DANGER).on_press_maybe(
                 can_delete.then_some(Message::Entry(Box::new(EntryMsg::DeleteRequest(entry.id))))
             ),
         ]

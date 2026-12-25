@@ -2,14 +2,16 @@
 //! with the history, a change made by an older version, and the note beside figures that are
 //! being calculated again.
 
-use iced::widget::{Column, Space, column, container, row, text, text_input};
+use iced::widget::{Column, Space, button, column, container, row};
 use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, delete_question, question_with};
-use super::{
-    CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, LIST_ROW_SPACING, TEXT_MUTED, TEXT_PRIMARY,
-    WARNING, badge, caption, card_btn_sm, card_btn_sm_wide, compact_ghost_btn, field_label,
-    input_style, primary_btn, section_heading,
+use super::kit::{
+    Ground, badge, caption, error_line, field_label, input, outline_btn, outlined, primary_btn,
+    section_heading, small_btn,
+};
+use super::theme::{
+    DANGER, ITEM_GAP, LIST_ROW_SPACING, SECTION_GAP, SMALL_GAP, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
@@ -35,7 +37,7 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
         Person::Own => column![section_heading("Pensum")],
         Person::Member(_) => column![field_label("Pensum")],
     }
-    .spacing(8);
+    .spacing(ITEM_GAP);
     if let Some(notice) = state.history_notice() {
         return match who {
             Person::Own => section.push(problem_notice(state)),
@@ -48,11 +50,12 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
     let rows = rows.map(|listed| pensum_row(state, who, listed));
     // The notice comes and goes: in one part with the list, so that the form keeps its place.
     let list = Column::with_children(rows).spacing(LIST_ROW_SPACING);
-    section = section.push(column![outside_notice(state, who), list].spacing(8));
+    section = section.push(column![outside_notice(state, who), list].spacing(ITEM_GAP));
     section = match state.pensum_form(who) {
         Some(form) => section.push(form_view(state, form)),
         None => section.push(
-            card_btn_sm("+ Pensum change").on_press(Message::Pensum(PensumMsg::AddOpen(who))),
+            outline_btn("+ Pensum change", Ground::Card)
+                .on_press(Message::Pensum(PensumMsg::AddOpen(who))),
         ),
     };
     section = section.push(follow_up(state, who));
@@ -66,14 +69,12 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
 fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element<'_, Message> {
     let mark = listed.mark.map(|mark| badge(mark.to_string()));
     let value = |content: String, width: f32| {
-        text(content)
-            .font(FONT_MEDIUM)
-            .size(12)
+        field_label(content)
             .color(TEXT_PRIMARY)
             .align_x(Alignment::End)
             .width(width)
     };
-    let edit = compact_ghost_btn("Edit", TEXT_MUTED)
+    let edit = small_btn("Edit", TEXT_MUTED)
         .width(EDIT_WIDTH)
         .on_press(Message::Pensum(PensumMsg::EditOpen(who, listed.row)));
     let hours_and_edit = row![value(listed.hours, HOURS_WIDTH), edit]
@@ -84,26 +85,24 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
         PensumRow::From(date) => Some(date),
     }
     .filter(|&date| state.is_asking_to_delete(who, ListEntry::PensumChange(date)));
-    let buttons: Element<Message> = match listed.row {
-        PensumRow::Start => hours_and_edit.into(),
-        PensumRow::From(date) if deleted.is_some() => delete_question(
-            Some("Delete?"),
-            compact_ghost_btn("Cancel", TEXT_MUTED)
-                .width(DELETE_WIDTH)
-                .on_press(Message::Pensum(PensumMsg::DeleteCancel)),
-            Message::Pensum(PensumMsg::Delete(who, date)),
-        ),
-        PensumRow::From(date) => hours_and_edit
-            .push(
-                compact_ghost_btn("Delete", DANGER)
+    let buttons: Element<Message> =
+        match listed.row {
+            PensumRow::Start => hours_and_edit.into(),
+            PensumRow::From(date) if deleted.is_some() => delete_question(
+                Some("Delete?"),
+                small_btn("Cancel", TEXT_MUTED)
                     .width(DELETE_WIDTH)
-                    .on_press(Message::Pensum(PensumMsg::DeleteAsk(
-                        who,
-                        ListEntry::PensumChange(date),
-                    ))),
-            )
-            .into(),
-    };
+                    .on_press(Message::Pensum(PensumMsg::DeleteCancel)),
+                Message::Pensum(PensumMsg::Delete(who, date)),
+            ),
+            PensumRow::From(date) => {
+                hours_and_edit
+                    .push(small_btn("Delete", DANGER).width(DELETE_WIDTH).on_press(
+                        Message::Pensum(PensumMsg::DeleteAsk(who, ListEntry::PensumChange(date))),
+                    ))
+                    .into()
+            }
+        };
     let line = row![
         caption(listed.row),
         mark,
@@ -121,7 +120,7 @@ fn pensum_row(state: &EasyHarvest, who: Person, listed: ListedPensum) -> Element
     .align_y(Alignment::Center);
     let effect = deleted.and_then(|date| state.deletion_effect(who, date));
     let effect = effect.map(effect_text);
-    column![line, effect].spacing(4).into()
+    column![line, effect].spacing(SMALL_GAP).into()
 }
 
 fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Message> {
@@ -130,50 +129,43 @@ fn form_view<'a>(state: &'a EasyHarvest, form: &'a PensumForm) -> Element<'a, Me
     } else {
         row![
             field_label("Valid from"),
-            text_input("DD.MM.YYYY", &form.date_input)
+            input("DD.MM.YYYY", &form.date_input)
                 .on_input(|v| Message::Pensum(PensumMsg::DateChanged(v)))
                 .on_submit(Message::Pensum(PensumMsg::Save))
-                .size(13)
-                .line_height(CONTROL_LINE)
                 .padding([6, 10])
-                .style(input_style)
                 .width(110),
         ]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center)
         .into()
     };
     let inputs = row![
         date,
-        Space::new().width(8),
+        Space::new().width(ITEM_GAP),
         field_label("New pensum"),
-        text_input("", &form.percentage_input)
+        input("", &form.percentage_input)
             .on_input(|v| Message::Pensum(PensumMsg::PercentageChanged(v)))
             .on_submit(Message::Pensum(PensumMsg::Save))
-            .size(13)
-            .line_height(CONTROL_LINE)
             .padding([6, 10])
             .align_x(Alignment::End)
-            .style(input_style)
             .width(72),
         caption("%"),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center);
-    let note = |content: String, color| text(content).font(FONT_REGULAR).size(12).color(color);
     column![
         inputs,
         state.pensum_effect().map(effect_text),
-        form.error.clone().map(|e| note(e, DANGER)),
+        form.error.as_ref().map(error_line),
         row![
             Space::new().width(Length::Fill),
-            card_btn_sm("Cancel").on_press(Message::Pensum(PensumMsg::Cancel)),
+            outline_btn("Cancel", Ground::Card).on_press(Message::Pensum(PensumMsg::Cancel)),
             primary_btn("Save").on_press(Message::Pensum(PensumMsg::Save)),
         ]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .into()
 }
 
@@ -184,28 +176,19 @@ fn effect_text(effect: PensumEffect) -> Element<'static, Message> {
     } else {
         TEXT_PRIMARY
     };
-    text(effect.text)
-        .font(FONT_REGULAR)
-        .size(12)
-        .color(color)
-        .into()
+    caption(effect.text).color(color).into()
 }
 
 fn history_unusable(notice: &'static str) -> Element<'static, Message> {
-    text(notice)
-        .font(FONT_REGULAR)
-        .size(12)
-        .color(DANGER)
-        .into()
+    error_line(notice).into()
 }
 
 /// Why the history cannot be used and the ways out; nothing while it can.
 pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let problem = state.history_problem()?;
     let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::MissingHistory);
-    let question = is_asking.then(|| {
-        caption("The folder may still be syncing. Start a new history anyway?").color(DANGER)
-    });
+    let question = is_asking
+        .then(|| error_line("The folder may still be syncing. Start a new history anyway?"));
     let asks_first = state.asks_before_new_history();
     let notice = column![
         history_unusable(state.history_notice_here()?),
@@ -220,21 +203,20 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
             } else {
                 Length::Shrink
             })
-            .spacing(8)
+            .spacing(ITEM_GAP)
             .align_y(Alignment::Center),
     ]
-    .spacing(8);
+    .spacing(ITEM_GAP);
     Some(notice.into())
 }
 
 /// The buttons below the notice, or the answers with "Cancel" in the place of the last one.
 fn ways_out(is_asking: bool, asks_first: bool) -> Element<'static, Message> {
-    const GAP: f32 = 8.0;
     const PADDING: f32 = 24.0;
     let start = Message::Pensum(PensumMsg::StartNew);
     let buttons = if is_asking {
-        let cancel = card_btn_sm_wide("Cancel", START_NEW_WIDTH)
-            .on_press(Message::Pensum(PensumMsg::DeleteCancel));
+        let cancel =
+            wide_btn("Cancel", START_NEW_WIDTH).on_press(Message::Pensum(PensumMsg::DeleteCancel));
         question_with(DeleteButton::Card, None, cancel, start)
     } else {
         let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
@@ -244,17 +226,22 @@ fn ways_out(is_asking: bool, asks_first: bool) -> Element<'static, Message> {
             start
         };
         row![
-            card_btn_sm_wide("Try again", TRY_AGAIN_WIDTH)
-                .on_press(Message::Pensum(PensumMsg::TryAgain)),
-            card_btn_sm_wide("Start a new history", START_NEW_WIDTH).on_press(pressed),
+            wide_btn("Try again", TRY_AGAIN_WIDTH).on_press(Message::Pensum(PensumMsg::TryAgain)),
+            wide_btn("Start a new history", START_NEW_WIDTH).on_press(pressed),
         ]
-        .spacing(GAP)
+        .spacing(ITEM_GAP)
         .into()
     };
     container(buttons)
-        .width(TRY_AGAIN_WIDTH + PADDING + GAP + START_NEW_WIDTH + PADDING)
+        .width(TRY_AGAIN_WIDTH + PADDING + ITEM_GAP + START_NEW_WIDTH + PADDING)
         .align_x(Alignment::End)
         .into()
+}
+
+/// A button with a label of `width`, because it takes the place of another one.
+fn wide_btn(label: &str, width: f32) -> button::Button<'_, Message> {
+    let label = field_label(label).width(width).align_x(Alignment::Center);
+    outlined(label, Ground::Card)
 }
 
 /// Says that an older version changed the pensum of `who`; nothing when none did.
@@ -269,14 +256,11 @@ fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Messag
         percentage_text(outside)
     );
     let notice = row![
-        text(notice)
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(WARNING)
-            .width(Length::Fill),
-        card_btn_sm("Ignore").on_press(Message::Pensum(PensumMsg::IgnoreOutside(who))),
+        caption(notice).color(WARNING).width(Length::Fill),
+        outline_btn("Ignore", Ground::Card)
+            .on_press(Message::Pensum(PensumMsg::IgnoreOutside(who))),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center);
     Some(notice.into())
 }
@@ -284,16 +268,13 @@ fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Messag
 /// What to look at after the last change of `who`; nothing when nothing was found.
 fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     let found = state.pensum_follow_up(who)?;
-    let line = |content: String, color| {
-        let line = text(content).font(FONT_REGULAR).size(12).color(color);
-        Element::from(line)
-    };
+    let line = |content: String, color| Element::from(caption(content).color(color));
     let list = |heading: &str, lines: Vec<String>| {
         (!lines.is_empty()).then(|| {
             let lines = lines.into_iter().map(|content| line(content, TEXT_PRIMARY));
             column![line(heading.to_owned(), WARNING)]
                 .extend(lines)
-                .spacing(4)
+                .spacing(SMALL_GAP)
         })
     };
     let bookings = list(
@@ -303,35 +284,36 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     let unsure = found.unsure.into_iter().map(|group| {
         let button = group.correct.map(|(label, group)| {
             let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
-            let button = card_btn_sm(label).on_press(correct);
+            let button = outline_btn(label, Ground::Card).on_press(correct);
             row![Space::new().width(Length::Fill), button]
         });
         let bookings = list(&group.reason, group.bookings);
-        column![bookings, button].spacing(4).into()
+        column![bookings, button].spacing(SMALL_GAP).into()
     });
-    let unsure = (unsure.len() > 0).then(|| Column::with_children(unsure).spacing(12));
+    let unsure = (unsure.len() > 0).then(|| Column::with_children(unsure).spacing(SECTION_GAP));
     let by_hand = list(
         "Entered by hand in the years this change affects. Check whether it is still right:",
         found.by_hand,
     );
     let problems = (!found.problems.is_empty()).then(|| {
         let problems = found.problems.into_iter();
-        Column::with_children(problems.map(|p| line(p, DANGER))).spacing(4)
+        Column::with_children(problems.map(|p| line(p, DANGER))).spacing(SMALL_GAP)
     });
     let buttons = found.running.is_none().then(|| {
         let again = Message::Pensum(PensumMsg::ReadBookingsAgain(who));
         row![
             Space::new().width(Length::Fill),
-            card_btn_sm("Close").on_press(Message::Pensum(PensumMsg::CloseFollowUp(who))),
+            outline_btn("Close", Ground::Card)
+                .on_press(Message::Pensum(PensumMsg::CloseFollowUp(who))),
             found
                 .can_try_again
-                .then(|| card_btn_sm("Try again").on_press(again)),
+                .then(|| outline_btn("Try again", Ground::Card).on_press(again)),
             found.correct.map(|label| {
                 primary_btn(label)
                     .on_press(Message::Pensum(PensumMsg::CorrectBookings(Group::Sure)))
             }),
         ]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center)
     });
     let notice = column![
@@ -343,7 +325,7 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
         found.running.map(caption),
         buttons,
     ]
-    .spacing(8);
+    .spacing(ITEM_GAP);
     Some(notice.into())
 }
 

@@ -2,16 +2,16 @@
 //! adjustments and extra vacation days.
 
 use easy_harvest_core::show::{Decimals, signed};
-use iced::widget::{Row, Space, column, container, row, text, text_input};
+use iced::widget::{Row, Space, column, container, row};
 use iced::{Alignment, Element, Length};
 
+use super::amount::balance_color;
 use super::carryover_view::{carried_vacation_color, empty_years_note};
 use super::delete_question::{DeleteButton, Deletion};
-use super::settings_view::surface_style;
-use super::{
-    CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY,
-    WARNING, balance_color, caption, card_btn_sm, field_label, input, input_style,
+use super::kit::{
+    Ground, caption, error_line, field_label, inner_card, input, outline_btn, section_heading,
 };
+use super::theme::{ITEM_GAP, LIST_ROW_SPACING, SMALL_GAP, SURFACE, WARNING};
 use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
@@ -25,13 +25,14 @@ pub(super) fn member_card<'a>(
     let id = member.harvest_user_id;
     let year = state.now.date().year();
 
-    let recalc_btn =
-        card_btn_sm("↺ Recalculate All").on_press(Message::Team(TeamMsg::CarryoverReset(id)));
+    let recalc_btn = outline_btn("↺ Recalculate All", Ground::Card)
+        .on_press(Message::Team(TeamMsg::CarryoverReset(id)));
 
     let new_adjustment = match state.team.adjustment_forms.get(&id) {
         Some(form) => member_adjustment_form(form, id),
         None => at_the_end(
-            card_btn_sm("+ Add Adjustment").on_press(Message::Team(TeamMsg::AdjShowForm(id))),
+            outline_btn("+ Add Adjustment", Ground::Card)
+                .on_press(Message::Team(TeamMsg::AdjShowForm(id))),
         ),
     };
 
@@ -60,7 +61,7 @@ pub(super) fn member_card<'a>(
         empty_years_note(state, Person::Member(id)),
         member_carryover_list(state, member),
     ]
-    .spacing(8);
+    .spacing(ITEM_GAP);
     let body = column![
         member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),
@@ -72,13 +73,10 @@ pub(super) fn member_card<'a>(
         new_adjustment,
         extra_vacation_view::member_section(state, id),
     ]
-    .spacing(8);
+    .spacing(ITEM_GAP);
 
-    container(body)
-        .style(|_| surface_style())
-        .padding(10)
-        .width(Length::Fill)
-        .into()
+    // With a margin of 12 the longest row of the pensum does not fit into the smallest window.
+    inner_card(body).padding(10).into()
 }
 
 /// `buttons` at the right side of the card.
@@ -99,24 +97,17 @@ fn member_header<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a,
     );
     let name = &member.display_name;
     let row = row![
-        text(format!("{name}  ·  #{id}"))
-            .font(FONT_SEMIBOLD)
-            .size(14)
-            .color(TEXT_PRIMARY)
-            .width(Length::Fill),
+        section_heading(format!("{name}  ·  #{id}")).width(Length::Fill),
         deletion.button(),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center);
     let question = state
         .is_asking_to_delete(who, ListEntry::Member)
         .then(|| format!("Remove {name} and everything entered for them?"));
-    column![
-        deletion.over(row, SURFACE),
-        question.map(|question| caption(question).color(DANGER)),
-    ]
-    .spacing(4)
-    .into()
+    column![deletion.over(row, SURFACE), question.map(error_line),]
+        .spacing(SMALL_GAP)
+        .into()
 }
 
 /// The first-work-day input row.
@@ -137,9 +128,9 @@ fn member_first_work_day_row<'a>(
             .on_input(move |v| Message::Team(TeamMsg::FirstWorkDayInputChanged(id, v)))
             .width(Length::Fixed(120.0)),
         Space::new().width(Length::Fill),
-        card_btn_sm("Save").on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
+        outline_btn("Save", Ground::Card).on_press(Message::Team(TeamMsg::FirstWorkDaySave(id))),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center)
 }
 
@@ -152,16 +143,12 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
         newest_first
             .map(|(&year, c)| {
                 let values = row![
-                    text(format!("{} vac", state.carried_vacation_text(who, year, c)))
-                        .font(FONT_MEDIUM)
-                        .size(12)
+                    field_label(format!("{} vac", state.carried_vacation_text(who, year, c)))
                         .color(carried_vacation_color(state, who, year, c)),
-                    text(format!("{}h OT", signed(c.overtime_hours, Decimals::Two)))
-                        .font(FONT_MEDIUM)
-                        .size(12)
+                    field_label(format!("{}h OT", signed(c.overtime_hours, Decimals::Two)))
                         .color(balance_color(c.overtime_hours, Decimals::Two)),
                 ]
-                .spacing(8)
+                .spacing(ITEM_GAP)
                 .wrap();
                 let deletion = Deletion::new(
                     state,
@@ -175,7 +162,7 @@ fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Ele
                     container(values).width(Length::Fill),
                     deletion.button(),
                 ]
-                .spacing(8)
+                .spacing(ITEM_GAP)
                 .align_y(Alignment::Center);
                 deletion.over(row, SURFACE)
             })
@@ -210,14 +197,12 @@ fn member_adjustment_list<'a>(
             );
             let row = row![
                 caption(date),
-                text(format!("{}h", signed(a.hours, Decimals::Two)))
-                    .font(FONT_MEDIUM)
-                    .size(12)
+                field_label(format!("{}h", signed(a.hours, Decimals::Two)))
                     .color(balance_color(a.hours, Decimals::Two)),
                 caption(&a.reason).width(Length::Fill),
                 deletion.button(),
             ]
-            .spacing(8)
+            .spacing(ITEM_GAP)
             .align_y(Alignment::Center);
             deletion.over(row, SURFACE)
         })
@@ -232,29 +217,20 @@ fn member_adjustment_list<'a>(
 
 /// The inline add-adjustment form with its error line.
 fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_, Message> {
-    let err = form.error.as_ref().map(|e| caption(e).color(DANGER));
+    let err = form.error.as_ref().map(error_line);
     column![
         row![
-            text_input("DD.MM.YYYY", &form.date_input)
+            input("DD.MM.YYYY", &form.date_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjDateChanged(id, v)))
-                .size(13)
-                .line_height(CONTROL_LINE)
                 .padding([6, 10])
-                .style(input_style)
                 .width(Length::FillPortion(1)),
-            text_input("Hours (+/-)", &form.hours_input)
+            input("Hours (+/-)", &form.hours_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjHoursChanged(id, v)))
-                .size(13)
-                .line_height(CONTROL_LINE)
                 .padding([6, 10])
-                .style(input_style)
                 .width(Length::FillPortion(1)),
-            text_input("Reason", &form.reason_input)
+            input("Reason", &form.reason_input)
                 .on_input(move |v| Message::Team(TeamMsg::AdjReasonChanged(id, v)))
-                .size(13)
-                .line_height(CONTROL_LINE)
                 .padding([6, 10])
-                .style(input_style)
                 .width(Length::FillPortion(2)),
         ]
         .spacing(6)
@@ -262,12 +238,13 @@ fn member_adjustment_form(form: &OvertimeAdjustmentForm, id: i64) -> Element<'_,
         err,
         at_the_end(
             row![
-                card_btn_sm("Cancel").on_press(Message::Team(TeamMsg::AdjHideForm(id))),
-                card_btn_sm("Save").on_press(Message::Team(TeamMsg::AdjSubmit(id))),
+                outline_btn("Cancel", Ground::Card)
+                    .on_press(Message::Team(TeamMsg::AdjHideForm(id))),
+                outline_btn("Save", Ground::Card).on_press(Message::Team(TeamMsg::AdjSubmit(id))),
             ]
-            .spacing(8)
+            .spacing(ITEM_GAP)
         ),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .into()
 }

@@ -2,16 +2,19 @@
 //! figure or for what somebody brings along.
 
 use easy_harvest_core::show::{Decimals, is_negative, signed};
-use iced::widget::{Space, button, column, container, row, text};
+use iced::widget::{Space, column, container, row};
 use iced::{Alignment, Color, Element, Length};
 
+use super::amount::balance_color;
 use super::delete_question::{DeleteButton, Deletion};
-use super::settings_view::surface_style;
-use super::{
-    ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
-    SECTION_GAP, SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING, accent_chip_style, balance_color,
-    caption, card_btn_sm, card_style, field_label, ghost_btn_style, input, pensum_view,
-    primary_btn, section_heading,
+use super::kit::{
+    Ground, accent_chip_style, amount, caption, card, error_line, field_label, inner_row, input,
+    outline_btn, primary_btn, section_heading, small_btn,
+};
+use super::pensum_view;
+use super::theme::{
+    ACCENT, DANGER, FORM_FIELD_GAP, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SMALL_GAP,
+    SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg, SetupMsg};
 use easy_harvest_core::holidays::YearCarryover;
@@ -43,8 +46,7 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
     } else {
         column(rows).spacing(LIST_ROW_SPACING).into()
     };
-    let error = state.settings_form.carryover_error.as_deref();
-    let error = error.map(|e| text(e).font(FONT_REGULAR).size(12).color(DANGER));
+    let error = state.settings_form.carryover_error.as_ref();
     // The notes come and go: in one part with what is around them, so that the form keeps its
     // place.
     let above = column![
@@ -61,18 +63,14 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
         section_heading("Carryover"),
         above,
         form(state),
-        error,
+        error.map(error_line),
         row![
             Space::new().width(Length::Fill),
-            card_btn_sm("↺ Recalculate All")
+            outline_btn("↺ Recalculate All", Ground::Card)
                 .on_press(Message::Settings(SettingsMsg::CarryoverReset)),
         ],
     ];
-    container(content.spacing(SECTION_GAP))
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into()
+    card(content.spacing(SECTION_GAP)).into()
 }
 
 /// Says that hours are missing in years without bookings; the user can count from the year after
@@ -81,14 +79,13 @@ pub(super) fn empty_years_note(
     state: &EasyHarvest,
     who: Person,
 ) -> Option<Element<'static, Message>> {
-    let note = text(state.empty_years_text(who)?);
-    let note = note.font(FONT_REGULAR).size(12).color(WARNING);
+    let note = caption(state.empty_years_text(who)?).color(WARNING);
     let year = state.year_to_count_from().filter(|_| who == Person::Own);
     let count = year.map(|year| {
-        card_btn_sm(format!("Count from {year}"))
+        outline_btn(format!("Count from {year}"), Ground::Card)
             .on_press(Message::Setup(SetupMsg::CountFrom(year)))
     });
-    Some(column![note, count].spacing(8).into())
+    Some(column![note, count].spacing(ITEM_GAP).into())
 }
 
 /// Red for vacation days that are owed.
@@ -119,18 +116,15 @@ fn carryover_row<'a>(
         Message::Settings(SettingsMsg::CarryoverDelete(year)),
     );
     // The year before leaves it, this one starts with it.
-    let years = text(format!("{} → {}", year - 1, year))
-        .font(FONT_SEMIBOLD)
-        .size(13)
-        .color(ACCENT);
+    let years = amount(format!("{} → {}", year - 1, year), ACCENT);
     let year_chip =
         container(column![years, Space::new().width(YEARS_WIDTH)].align_x(Alignment::Center))
             .style(|_| accent_chip_style(0.12, 0.30))
             .padding([4, 8]);
 
     let value = |label, content, color| {
-        let content = text(content).font(FONT_SEMIBOLD).size(12).color(color);
-        row![caption(label).width(LABEL_WIDTH), content].spacing(4)
+        let content = field_label(content).color(color);
+        row![caption(label).width(LABEL_WIDTH), content].spacing(SMALL_GAP)
     };
     let vacation = state.carried_vacation_text(Person::Own, year, entry);
     let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::Two));
@@ -144,38 +138,26 @@ fn carryover_row<'a>(
         ],
         value("Overtime", overtime, color),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .wrap()
-    .vertical_spacing(2);
+    .vertical_spacing(LINE_GAP);
     let typed = entry.is_user_defined.then(|| caption("entered by you"));
     let edit = entry.is_user_defined.then(|| {
         // The days are not known while the history cannot be used.
         let edit = Message::Settings(SettingsMsg::CarryoverEdit(year));
-        edit_btn(state.has_usable_history().then_some(edit))
+        small_btn("Edit", TEXT_MUTED).on_press_maybe(state.has_usable_history().then_some(edit))
     });
     let row = row![
         year_chip,
-        Space::new().width(8),
-        column![values, typed].spacing(2).width(Length::Fill),
-        Space::new().width(4),
+        Space::new().width(ITEM_GAP),
+        column![values, typed].spacing(LINE_GAP).width(Length::Fill),
+        Space::new().width(SMALL_GAP),
         container(edit).width(EDIT_WIDTH),
-        Space::new().width(4),
+        Space::new().width(SMALL_GAP),
         deletion.button(),
     ]
     .align_y(Alignment::Center);
-    container(deletion.over(row, SURFACE))
-        .style(|_| surface_style())
-        .padding([8, 12])
-        .width(Length::Fill)
-        .into()
-}
-
-fn edit_btn(edit: Option<Message>) -> button::Button<'static, Message> {
-    let label = text("Edit").font(FONT_MEDIUM).size(12).color(TEXT_MUTED);
-    button(label.line_height(CONTROL_LINE))
-        .style(ghost_btn_style)
-        .padding([2, 8])
-        .on_press_maybe(edit)
+    inner_row(deletion.over(row, SURFACE)).into()
 }
 
 fn form(state: &EasyHarvest) -> Element<'_, Message> {
@@ -185,7 +167,7 @@ fn form(state: &EasyHarvest) -> Element<'_, Message> {
         let input = input(example, value)
             .on_input(move |v| Message::Settings(typed(v)))
             .on_submit(save());
-        column![field_label(label), input].spacing(4)
+        column![field_label(label), input].spacing(FORM_FIELD_GAP)
     };
     row![
         field(
@@ -209,7 +191,7 @@ fn form(state: &EasyHarvest) -> Element<'_, Message> {
         ),
         primary_btn("Save").on_press(save()),
     ]
-    .spacing(8)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::End)
     .into()
 }

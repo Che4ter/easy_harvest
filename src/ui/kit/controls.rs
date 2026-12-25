@@ -41,7 +41,11 @@ pub(crate) fn primary_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Messag
 
 /// Everything else that can be done, as high as [`primary_btn`].
 pub(crate) fn outline_btn<'a>(label: impl IntoFragment<'a>, ground: Ground) -> Button<'a, Message> {
-    let label = quiet(label, SMALL);
+    outlined(quiet(label, SMALL), ground)
+}
+
+/// [`outline_btn`] with a `label` of another size or width.
+pub(crate) fn outlined(label: Text<'_>, ground: Ground) -> Button<'_, Message> {
     let style = move |theme: &iced::Theme, status| {
         let style = outline_btn_style(theme, status);
         let border = style.border.color(outline_color(ground));
@@ -53,6 +57,12 @@ pub(crate) fn outline_btn<'a>(label: impl IntoFragment<'a>, ground: Ground) -> B
 /// The button of a page that asks Harvest again.
 pub(crate) fn refresh_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Message> {
     ghost_btn(quiet(label, BODY))
+}
+
+/// What can be done with one row of a list, only 21 px high.
+pub(crate) fn small_btn<'a>(label: impl IntoFragment<'a>, color: Color) -> Button<'a, Message> {
+    let label = text(label).font(FONT_MEDIUM).size(SMALL).color(color);
+    control(label).style(ghost_btn_style).padding([2, 8])
 }
 
 /// `‹` or `›` beside what a page or a list shows, one before or after it.

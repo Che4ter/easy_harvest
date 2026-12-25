@@ -4,11 +4,9 @@
 use iced::widget::{Space, button, container, opaque, row, stack, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, gradient};
 
-use super::kit::{CONTROL_LINE, Ground, delete_chip_btn, outline_btn};
-use super::theme::SMALL;
-use super::{
-    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, ITEM_GAP, SMALL_GAP, TEXT_MUTED, compact_ghost_btn,
-    with_alpha,
+use super::kit::{CONTROL_LINE, Ground, delete_chip_btn, outline_btn, small_btn};
+use super::theme::{
+    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, ITEM_GAP, SMALL, SMALL_GAP, TEXT_MUTED, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, PensumMsg, Person};
 
@@ -116,7 +114,7 @@ impl Deletion {
             return row.into();
         }
         let cancel = match self.button {
-            DeleteButton::Chip => compact_ghost_btn("Cancel", TEXT_MUTED),
+            DeleteButton::Chip => small_btn("Cancel", TEXT_MUTED),
             DeleteButton::Card => outline_btn("Cancel", Ground::Card),
         };
         let cancel = cancel.on_press(Message::Pensum(PensumMsg::DeleteCancel));

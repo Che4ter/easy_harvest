@@ -8,7 +8,7 @@ use super::kit::{
 };
 use super::theme::{
     ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, PAGE_PADDING_END, SECTION_GAP, SMALL_GAP, SUCCESS,
-    SURFACE, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_MUTED, TEXT_PRIMARY,
 };
 use super::{
     carryover_view, connect_view, data_folder_view, member_card_view, pensum_view, setup_view,
@@ -166,18 +166,6 @@ fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
         .spacing(SECTION_GAP),
     )
     .into()
-}
-
-/// A darker surface on a card.
-pub(super) fn surface_style() -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(SURFACE)),
-        border: iced::Border {
-            radius: 8.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
 }
 
 // ── Public Holidays section (read-only) ──────────────────────────────────────

@@ -27,7 +27,7 @@ mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
 pub(crate) use kit::{
-    CONTROL_LINE, Ground, accent_btn_style, accent_chip_style, badge, caption, card_style,
+    CONTROL_LINE, Ground, accent_btn_style, accent_chip_style, caption, card_style,
     delete_chip_btn, dropdown_container_style, field_label, ghost_btn_style, input, input_style,
     list_row_style, nav_arrow_btn, outline_btn, outline_btn_style, outline_color, primary_btn,
     progress_bar_with_marker, section_heading, suggestion_btn_style,
@@ -40,7 +40,7 @@ pub(crate) use theme::{
 
 use amount::balance_color;
 use iced::widget::{button, container, text};
-use iced::{Alignment, Border, Color};
+use iced::{Border, Color};
 
 use crate::app::Message;
 
@@ -65,14 +65,6 @@ pub(crate) fn primary_btn_lg(label: &str) -> button::Button<'_, Message> {
         .padding([10, 20])
 }
 
-/// Compact ghost — `FONT_MEDIUM` 12, custom color, transparent bg, padding [2, 8].
-pub(crate) fn compact_ghost_btn(label: &str, color: Color) -> button::Button<'_, Message> {
-    let label = text(label).font(FONT_MEDIUM).size(12).color(color);
-    button(label.line_height(CONTROL_LINE))
-        .style(ghost_btn_style)
-        .padding([2, 8])
-}
-
 /// Large ghost — `FONT_MEDIUM` 14, `TEXT_MUTED`, padding [10, 16].
 pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
     let label = text(label).font(FONT_MEDIUM).size(14).color(TEXT_MUTED);
@@ -84,13 +76,6 @@ pub(crate) fn ghost_btn_lg(label: &str) -> button::Button<'_, Message> {
 /// [`outline_btn`] on a card.
 pub(crate) fn card_btn_sm<'a>(label: impl text::IntoFragment<'a>) -> button::Button<'a, Message> {
     outline_btn(label, Ground::Card)
-}
-
-/// [`card_btn_sm`] with a label of `width`, for a button that takes the place of another one.
-pub(crate) fn card_btn_sm_wide(label: &str, width: f32) -> button::Button<'_, Message> {
-    let label = text(label).font(FONT_MEDIUM).size(12).color(TEXT_MUTED);
-    let label = label.line_height(CONTROL_LINE).width(width);
-    on_card(button(label.align_x(Alignment::Center)).padding([8, 12]))
 }
 
 pub(crate) fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
