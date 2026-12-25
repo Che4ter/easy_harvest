@@ -365,12 +365,13 @@ impl EasyHarvest {
         ])
     }
 
-    /// Keeps what is typed into "Counts from" of a member as long as it differs from the saved day.
+    /// Keeps what is typed into "Counts from" of a member until it is what the field shows anyway.
+    /// Another way to write the saved day stays: the field would change while it is typed in.
     fn on_team_first_work_day_typed(&mut self, id: i64, typed: String) {
         let mut members = self.team_settings.members.iter();
         let saved = members.find(|member| member.harvest_user_id == id);
-        let day = parse_first_work_day(&typed).ok();
-        if saved.is_some_and(|member| day == Some(member.first_work_day)) {
+        let shown = saved.map(|member| member.first_work_day.map_or_default(Date::swiss));
+        if shown.as_ref() == Some(&typed) {
             self.team.first_work_day_inputs.remove(&id);
         } else {
             self.team.first_work_day_inputs.insert(id, typed);

@@ -261,3 +261,18 @@ fn a_credential_store_that_cannot_be_read_does_not_make_the_stored_token_typed_t
     download(&mut app);
     assert!(app.is_installing());
 }
+
+/// The field is written again with the saved day only when it says it in the same way already.
+#[test]
+fn another_way_to_write_the_saved_start_day_stays_as_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_settings(dir.path());
+    app.team_settings.members[0].first_work_day = easy_harvest_core::time::Date::new(2025, 7, 1);
+    for text in ["1.07.2025", "01.07.2025 "] {
+        let typed = TeamMsg::FirstWorkDayInputChanged(9, text.into());
+        send(&mut app, Message::Team(typed));
+        // The field shows this, and without it the saved day.
+        let field = app.team.first_work_day_inputs.get(&9);
+        assert_eq!(field.map(String::as_str), Some(text));
+    }
+}
