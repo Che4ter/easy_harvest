@@ -7,7 +7,7 @@
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
 root-fields 60 12
 second-names-of-the-root 0 0
-whole-app-in-views 113 0
+whole-app-in-views 112 0
 ui-in-logic 0 0
 open-modules 0 0
 errors-as-text 6 0

@@ -4,8 +4,8 @@ use super::*;
 use crate::app::account::Wait;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::{
-    NOBODY, answer_to, client, entry, entry_list, finish, run, show_overtime_of, shown_year, stub,
-    type_adjustment,
+    NOBODY, answer_to, client, entry, entry_json, entry_list, finish, run, show_overtime_of,
+    shown_year, stub, type_adjustment,
 };
 use crate::app::{
     AccountRequest, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person,
@@ -140,10 +140,19 @@ async fn months(app: &EasyHarvest) -> Vec<String> {
 }
 
 /// With a form open the figures of December stay, with all their months. A page that goes on shows
-/// the months that have begun: none on 1 January, a holiday, and one the day after.
+/// the months that have begun: none on 1 January, a holiday, and one the day after. What is booked
+/// for July already brings no row.
 #[tokio::test]
 async fn the_months_belong_to_the_year_that_is_shown() {
-    let (url, _) = stub(|_, _| entry_list(&[]));
+    let (url, _) = stub(|request, _| {
+        let planned = entry_json(1, "2026-07-01", 8.2, 99, false);
+        let is_new_year = request.path.contains("from=2026-01-01");
+        entry_list(if is_new_year {
+            std::slice::from_ref(&planned)
+        } else {
+            &[]
+        })
+    });
     for (is_open, day, begun) in [(true, 1, 12), (true, 2, 12), (false, 1, 0), (false, 2, 1)] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = on_dec31(dir.path(), Page::Stats);
@@ -164,6 +173,29 @@ async fn the_months_belong_to_the_year_that_is_shown() {
         assert_eq!(names(&now), begun, "{day} January, open {is_open}: {now:?}");
         assert!(!is_open || now == december, "{now:?} {december:?}");
     }
+}
+
+/// Another time zone, or a clock that was wrong. What is loaded stays, with the 2 February in it,
+/// so its row stays too and the rows add up to the total.
+#[tokio::test]
+async fn a_clock_that_goes_back_to_the_month_before_takes_no_row_away() {
+    let (url, _) = stub(|_, _| entry_list(&[]));
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_dec31(dir.path(), Page::Stats);
+    app.client = Some(client(&url));
+    app.clock = at_utc(d(2026, 2, 2), 8, 0);
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
+    app.clock = at_utc(d(2026, 1, 31), 8, 0);
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_eq!(app.now.date(), d(2026, 1, 31));
+
+    let texts = shown(&app).await;
+    let total = texts.iter().skip_while(|t| *t != "Total balance").nth(1);
+    let table = months(&app).await;
+    assert_eq!(table.last(), total, "{table:?}");
+    // The last row: the month, booked, expected, the change and the status.
+    assert_eq!(table[table.len() - 5], "Feb", "{table:?}");
 }
 
 /// An answer of last year must not end up on the page of the new one.
