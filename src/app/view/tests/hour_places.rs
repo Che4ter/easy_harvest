@@ -1,6 +1,7 @@
 //! The form in which each place shows hours. People compare the figures with a report outside of
 //! the app, which shows both forms, so no place changes its form. Each page is held with every
-//! figure it shows; the settings are in `hour_places/settings.rs`.
+//! figure it shows; the settings are in `hour_places/settings.rs`. The last page of the setup is
+//! held by the tests of the setup (`app/setup/tests`).
 
 mod settings;
 
