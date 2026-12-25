@@ -77,61 +77,9 @@ fn permille(fraction: f64) -> u16 {
         .map_or(0, |d| u16::try_from(d.as_secs()).unwrap_or(1000))
 }
 
-/// A proportional progress bar built from two `FillPortion` containers.
-///
-/// `pct` — fill fraction in `[0.0, 1.0]`.
-/// `bar_color` — colour of the filled segment.
-/// `height` — track height in logical pixels.
+/// A bar of which `pct`, from 0 to 1, is filled.
 pub(crate) fn progress_bar(pct: f64, bar_color: Color, height: u16) -> Element<'static, Message> {
-    let fill_portions = permille(pct);
-    let empty_portions = 1000u16.saturating_sub(fill_portions);
-    let radius = (f32::from(height) / 2.0).into();
-
-    let fill: Element<Message> = if fill_portions > 0 {
-        container(Space::new())
-            .style(move |_: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(bar_color)),
-                border: Border {
-                    radius,
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .width(Length::FillPortion(fill_portions))
-            .height(f32::from(height))
-            .into()
-    } else {
-        Space::new()
-            .width(Length::FillPortion(1))
-            .height(Length::FillPortion(1))
-            .into()
-    };
-
-    let empty: Element<Message> = if empty_portions > 0 {
-        container(Space::new())
-            .style(move |_: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(SURFACE_RAISED)),
-                border: Border {
-                    radius,
-                    ..Default::default()
-                },
-                ..Default::default()
-            })
-            .width(Length::FillPortion(empty_portions))
-            .height(f32::from(height))
-            .into()
-    } else {
-        Space::new()
-            .width(Length::FillPortion(1))
-            .height(Length::FillPortion(1))
-            .into()
-    };
-
-    container(row![fill, empty].spacing(0))
-        .style(move |_| bar_track_style(radius))
-        .width(Length::Fill)
-        .height(f32::from(height))
-        .into()
+    stacked_progress_bar(&[(pct, bar_color)], height)
 }
 
 /// Per-person segment colours of stacked budget bars, in segment order.
@@ -174,8 +122,8 @@ pub(crate) const OTHERS_COLOR: Color = Color {
 /// A progress bar made of several coloured segments laid out left to right.
 ///
 /// `segments` — `(fraction of the whole bar, colour)`; fractions are clamped
-/// so they sum to at most 1. The remaining track uses the same empty style as
-/// [`progress_bar`].
+/// so they sum to at most 1. Nothing is painted over the rest of the track, or its outline would
+/// be gone.
 pub(crate) fn stacked_progress_bar(
     segments: &[(f64, Color)],
     height: u16,

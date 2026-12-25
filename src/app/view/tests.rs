@@ -10,6 +10,7 @@ use easy_harvest_core::time::Zone;
 use easy_harvest_harvest::client::HarvestClient;
 
 mod add_buttons;
+mod bars;
 mod buttons;
 mod day;
 mod focus;
@@ -351,22 +352,4 @@ async fn the_lines_on_the_overtime_page_can_be_seen() {
         let x = usize::try_from(at.x + at.width / 2).unwrap();
         assert_ne!(row(at.y)[x], row(at.y - 2)[x], "{line:?}");
     }
-}
-
-/// A bar of 0 % has the colour of the card it is on, so only its outline is seen.
-#[tokio::test]
-async fn the_empty_bar_of_a_project_on_the_billable_page_can_be_seen() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = not_loaded::opened(dir.path(), &Page::Billable);
-    let entries = vec![entry(1, "2025-01-15", 1.5, 1, false)];
-    let answer = not_loaded::billable(&app, Ok(entries));
-    drop(app.update(answer));
-    let size = iced::Size::new(520.0, 2000.0);
-    let drawn = crate::app::drawn::draw(app.view(iced::window::Id::unique()), size).await;
-    let is_bar = |at: &&iced::Rectangle| (at.height - 4.0).abs() < 0.1 && at.width > 200.0;
-    let bar = drawn.boxes().iter().find(is_bar).unwrap().snap().unwrap();
-    let row = |y: u32| &drawn.picture[usize::try_from(y).unwrap()];
-    let x = usize::try_from(bar.x + bar.width / 2).unwrap();
-    let (card, outline) = (row(bar.y - 2)[x][0], row(bar.y)[x][0]);
-    assert!(outline.abs_diff(card) > 20, "{card} {outline}");
 }

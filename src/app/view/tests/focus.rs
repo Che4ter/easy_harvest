@@ -114,7 +114,7 @@ fn template() -> EntryTemplate {
 }
 
 /// The day page with the form for a new entry, its project chosen if `is_chosen`.
-fn entry_form(dir: &std::path::Path, is_chosen: bool) -> EasyHarvest {
+pub(super) fn entry_form(dir: &std::path::Path, is_chosen: bool) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.recompute_project_options();
     open(&mut app, Page::Day);
@@ -132,7 +132,7 @@ fn entry_form(dir: &std::path::Path, is_chosen: bool) -> EasyHarvest {
     app
 }
 
-fn budgets(app: &mut EasyHarvest, is_there: bool) {
+pub(super) fn budgets(app: &mut EasyHarvest, is_there: bool) {
     let managed = is_there.then(|| budget(10, 10.25, false));
     app.project_tracking.managed = managed.into_iter().collect();
 }

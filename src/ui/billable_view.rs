@@ -7,7 +7,7 @@ use super::kit::{
     Ground, amount, caption, list_row, muted, name, page, refresh_btn, stat_chip, tab, year_switch,
 };
 use super::{
-    ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED, stacked_progress_bar,
+    ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED, progress_bar,
 };
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
 
@@ -43,7 +43,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         year_row,
         month_row,
         summary_row,
-        stacked_progress_bar(&[(billable_pct, tint)], 6),
+        progress_bar(billable_pct, tint, 6),
         caption(format!(
             "{} of all hours are billable",
             percent(billable_pct, 1)
@@ -166,7 +166,7 @@ fn project_row<'a>(
                 .align_x(Alignment::End),
             ]
             .align_y(Alignment::Center),
-            stacked_progress_bar(&[(pct, bar_color)], 4),
+            progress_bar(pct, bar_color, 4),
         ]
         .spacing(ITEM_GAP),
     )
