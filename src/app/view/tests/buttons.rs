@@ -183,6 +183,17 @@ async fn the_buttons_of_a_members_card_have_a_visible_border() {
     assert!(faint.is_empty(), "{faint:?}");
 }
 
+/// The answers that are not chosen; the chosen one is orange.
+#[tokio::test]
+async fn an_answer_of_the_vacation_form_that_can_be_chosen_has_a_visible_border() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = super::rows::vacation(dir.path());
+    let view = app.view(window::Id::unique());
+    let drawn = draw(view, Size::new(520.0, 2000.0)).await;
+    let has_border = |label: &str| has_border(&drawn.picture, drawn.button(label));
+    assert_eq!(["Half day", "T2"].map(has_border), [true, true]);
+}
+
 /// Also with something beside it: a long error keeps to the left of the button.
 #[tokio::test]
 async fn every_save_button_of_the_settings_ends_at_the_edge_of_its_card() {

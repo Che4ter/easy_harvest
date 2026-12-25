@@ -4,7 +4,7 @@ use iced::widget::{Space, column, row};
 use iced::{Alignment, Color, Element, Length};
 
 use super::kit::{
-    amount, caption, list_row, muted, name, page, refresh_btn, stat_chip, tab, year_switch,
+    Ground, amount, caption, list_row, muted, name, page, refresh_btn, stat_chip, tab, year_switch,
 };
 use super::{
     ACCENT, DANGER, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SUCCESS, TEXT_MUTED, progress_bar,
@@ -71,11 +71,18 @@ fn month_selector<'a>(selected_month: Option<u32>) -> Element<'a, Message> {
     let all = tab(
         "All",
         selected_month.is_none(),
+        Ground::Page,
         Message::Billable(BillableMsg::MonthClear),
     );
     let months = (1..=12).map(|month| {
         let select = Message::Billable(BillableMsg::MonthSelected(month));
-        tab(month_abbr(month), selected_month == Some(month), select).into()
+        tab(
+            month_abbr(month),
+            selected_month == Some(month),
+            Ground::Page,
+            select,
+        )
+        .into()
     });
     row![all].extend(months).spacing(LINE_GAP).into()
 }

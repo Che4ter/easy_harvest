@@ -14,8 +14,8 @@ use crate::ui::theme::{
 /// 25 px high, with 8 px 33.
 const CONTROL_LINE: Pixels = Pixels(17.0);
 
-/// What a control stands on. An outline on the page has the colour of a card, so on a card it
-/// would not be seen.
+/// What a control stands on. On the page an outline and what is not chosen have the colour of a
+/// card, so on a card they would not be seen.
 #[derive(Clone, Copy)]
 pub(crate) enum Ground {
     Page,
@@ -73,29 +73,49 @@ pub(crate) fn year_switch<'a>(year: i32, previous: Message, next: Message) -> Ro
 pub(crate) fn toggle<'a>(
     label: impl IntoFragment<'a>,
     is_on: bool,
+    ground: Ground,
     press: Message,
 ) -> Button<'a, Message> {
-    toggle_of(text(label), 6.0, is_on, press).padding([4, 14])
+    toggle_of(text(label), 6.0, is_on, ground, press).padding([4, 14])
 }
 
 /// [`toggle`] for many answers, which share the width of the page.
 pub(crate) fn tab<'a>(
     label: impl IntoFragment<'a>,
     is_on: bool,
+    ground: Ground,
     press: Message,
 ) -> Button<'a, Message> {
-    toggle_of(text(label).align_x(Alignment::Center), 5.0, is_on, press)
-        .padding([4, 6])
-        .width(Length::Fill)
+    toggle_of(
+        text(label).align_x(Alignment::Center),
+        5.0,
+        is_on,
+        ground,
+        press,
+    )
+    .padding([4, 6])
+    .width(Length::Fill)
 }
 
-fn toggle_of(label: Text<'_>, radius: f32, is_on: bool, press: Message) -> Button<'_, Message> {
+fn toggle_of(
+    label: Text<'_>,
+    radius: f32,
+    is_on: bool,
+    ground: Ground,
+    press: Message,
+) -> Button<'_, Message> {
     control(label.font(FONT_MEDIUM).size(SMALL))
         .style(move |_, _| {
             if is_on {
-                toggle_active_style(radius)
-            } else {
-                toggle_inactive_style(radius)
+                return toggle_active_style(radius);
+            }
+            let style = toggle_inactive_style(radius);
+            match ground {
+                Ground::Page => style,
+                Ground::Card => {
+                    let border = style.border.color(outline_color(ground)).width(1.0);
+                    button::Style { border, ..style }
+                }
             }
         })
         .on_press(press)

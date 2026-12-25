@@ -266,8 +266,8 @@ fn day_type_row(
     let full = Message::Vacation(VacationMsg::DayTypeFull);
     let half = Message::Vacation(VacationMsg::DayTypeHalf);
     row![
-        toggle(full_label, form.full_day, full),
-        toggle(half_label, !form.full_day, half),
+        toggle(full_label, form.full_day, Ground::Card, full),
+        toggle(half_label, !form.full_day, Ground::Card, half),
     ]
     .spacing(ITEM_GAP)
     .align_y(Alignment::Center)
@@ -286,7 +286,7 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Option<Elemen
             let task = tasks.find(|assigned| assigned.task.id == id)?;
             let choose = Message::Vacation(VacationMsg::TaskSelected(id));
             let is_chosen = form.selected_task_id == Some(id);
-            Some(toggle(&task.task.name, is_chosen, choose).into())
+            Some(toggle(&task.task.name, is_chosen, Ground::Card, choose).into())
         })
         .collect();
     (!buttons.is_empty()).then(|| {
