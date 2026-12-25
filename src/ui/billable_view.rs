@@ -3,10 +3,10 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, format_hhmm, list_row_style,
-    nav_arrow_btn, progress_bar, refresh_btn, stat_chip, toggle_active_style,
-    toggle_inactive_style,
+    ACCENT, DANGER, Decimals, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
+    PAGE_PADDING_END, SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, format_hhmm,
+    list_row_style, nav_arrow_btn, percent, progress_bar, refresh_btn, stat_chip,
+    toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
 
@@ -50,8 +50,8 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
             summary_row,
             progress_bar(billable_pct, tint, 6),
             caption(format!(
-                "{:.1}% of all hours are billable",
-                billable_pct * 100.0
+                "{} of all hours are billable",
+                percent(billable_pct, Decimals::One)
             )),
             column(rows).spacing(LIST_ROW_SPACING),
         ]
@@ -200,7 +200,7 @@ fn project_row<'a>(
                     .color(ACCENT)
                     .width(Length::Fill)
                     .align_x(Horizontal::Right),
-                    text(format!("{:.0}% billable", pct * 100.0))
+                    text(format!("{} billable", percent(pct, Decimals::Zero)))
                         .font(FONT_REGULAR)
                         .size(12)
                         .color(bar_color)
@@ -227,7 +227,7 @@ fn project_row<'a>(
 fn pct_chip(pct: f64, color: Color) -> Element<'static, Message> {
     stat_chip(
         "Billable share",
-        format!("{:.1}%", pct * 100.0),
+        percent(pct, Decimals::One),
         "of all hours".to_owned(),
         color,
     )

@@ -265,3 +265,18 @@ async fn the_settings_say_that_there_is_no_log() {
     app.settings_form.log_problem = Some(line.into());
     assert!(shown(&app).await.iter().any(|t| t == line));
 }
+
+#[tokio::test]
+async fn a_month_without_billable_hours_shows_no_minus() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = not_loaded::opened(dir.path(), &Page::Billable);
+    let mut booked = entry(1, "2025-01-15", 8.0, 1, false);
+    booked.billable = false;
+    let answer = not_loaded::billable(&app, Ok(vec![booked]));
+    drop(app.update(answer));
+    let texts = shown(&app).await;
+    let has_share = |text: &String| text.contains("of all hours are billable");
+    assert!(texts.iter().any(has_share), "{texts:?}");
+    let wrong: Vec<_> = texts.iter().filter(|text| text.contains("-0")).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+}

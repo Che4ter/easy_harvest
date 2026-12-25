@@ -324,8 +324,10 @@ impl EasyHarvest {
     pub(super) fn recompute_billable_summary(&mut self) {
         use std::collections::HashMap;
         let entries = &self.billable.entries;
-        let total_hours: f64 = entries.iter().map(|e| e.hours).sum();
-        let billable_hours: f64 = entries.iter().filter(|e| e.billable).map(|e| e.hours).sum();
+        // The sum of nothing would be -0, which reads "-0.0".
+        let total = |sum, e: &easy_harvest_core::models::TimeEntry| sum + e.hours;
+        let total_hours = entries.iter().fold(0.0, total);
+        let billable_hours = entries.iter().filter(|e| e.billable).fold(0.0, total);
         let non_billable_hours = total_hours - billable_hours;
         let billable_pct = if total_hours > 0.0 {
             billable_hours / total_hours

@@ -30,6 +30,7 @@ pub(crate) use theme::{
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 
+use amount::percent;
 pub(crate) use amount::{Decimals, is_negative, signed, unsigned};
 use amount::{balance_color, is_nothing};
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};

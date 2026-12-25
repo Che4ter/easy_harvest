@@ -1,4 +1,4 @@
-//! How a balance and other amounts that can be negative are shown.
+//! How a balance, a percentage and other amounts that can be negative are shown.
 
 use super::{DANGER, SUCCESS};
 use iced::Color;
@@ -6,6 +6,7 @@ use iced::Color;
 /// The decimals an amount is shown with.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Decimals {
+    Zero,
     One,
     Two,
 }
@@ -20,6 +21,7 @@ impl Decimals {
     /// day is half a cent off, and nobody can book that away.
     fn shown(self, value: f64) -> f64 {
         let half_of_the_last = match self {
+            Self::Zero => 0.5,
             Self::One => 0.05,
             Self::Two => 0.005,
         };
@@ -32,6 +34,7 @@ impl Decimals {
 
     fn text(self, value: f64) -> String {
         match self {
+            Self::Zero => format!("{value:.0}"),
             Self::One => format!("{value:.1}"),
             Self::Two => format!("{value:.2}"),
         }
@@ -48,6 +51,14 @@ pub(crate) fn signed(value: f64, decimals: Decimals) -> String {
     let shown = decimals.shown(value);
     let plus = if shown > 0.0 { "+" } else { "" };
     format!("{plus}{}", decimals.text(shown))
+}
+
+/// `share` of 1 in percent, never as "-0%".
+pub(crate) fn percent(share: f64, decimals: Decimals) -> String {
+    let text = decimals.text(share * 100.0);
+    let is_zero = |rest: &&str| rest.bytes().all(|b| matches!(b, b'0' | b'.'));
+    let text = text.strip_prefix('-').filter(is_zero).unwrap_or(&text);
+    format!("{text}%")
 }
 
 /// Whether `value` is shown as 0.
@@ -72,7 +83,7 @@ pub(crate) fn balance_color(value: f64, decimals: Decimals) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Decimals::{One, Two};
+    use Decimals::{One, Two, Zero};
 
     #[test]
     fn half_a_cent_is_nothing_and_more_is_shown() {
@@ -113,6 +124,22 @@ mod tests {
         assert_eq!(balance_color(-0.04, Two), DANGER);
         assert_eq!(signed(-0.06, One), "-0.1");
         assert_eq!(signed(2.0, One), "+2.0");
+    }
+
+    #[test]
+    fn a_percentage_has_no_minus_before_zero() {
+        for (share, decimals, shown) in [
+            (-0.0, Zero, "0%"),
+            (-0.0, One, "0.0%"),
+            (-0.000_4, One, "0.0%"),
+            (-0.001, One, "-0.1%"),
+            (-0.25, Zero, "-25%"),
+            (0.005, Zero, "0%"),
+            (0.006, Zero, "1%"),
+            (1.6, Zero, "160%"),
+        ] {
+            assert_eq!(percent(share, decimals), shown, "{share}");
+        }
     }
 
     /// 23 to 28 December 2026 at 85 %, all booked: the half day is 3.485 h, which Harvest keeps as
