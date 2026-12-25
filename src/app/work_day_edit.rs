@@ -138,6 +138,8 @@ pub(crate) struct BreakFields {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct WorkDayEditState {
     pub edit_mode: bool,
+    /// The day the form was opened on. It can change meanwhile, from the tray menu too.
+    pub opened: Option<WorkDay>,
     pub start: EditField,
     pub end: EditField,
     pub breaks: Vec<BreakFields>,
@@ -149,6 +151,7 @@ impl WorkDayEditState {
     pub(crate) fn open(day: &WorkDay) -> Self {
         Self {
             edit_mode: true,
+            opened: Some(day.clone()),
             start: EditField::opened(day.start_stamp().map(start_as_end)),
             end: EditField::opened(day.end_stamp()),
             breaks: day
@@ -480,6 +483,7 @@ mod tests {
     fn typed(start: &str, end: &str) -> WorkDayEditState {
         WorkDayEditState {
             edit_mode: true,
+            opened: None,
             start: EditField::typed(start),
             end: EditField::typed(end),
             breaks: Vec::new(),

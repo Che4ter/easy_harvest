@@ -224,7 +224,7 @@ fn a_month_that_comes_back_is_shown_before_it_is_changed() {
     assert_eq!(
         app.notices.text().as_deref(),
         Some(
-            "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again."
+            "Nothing was saved: this work day has changed in the meantime. Its times are shown now; correct them and save again."
         )
     );
     assert!(app.work_day_edit.edit_mode);
@@ -240,6 +240,40 @@ fn a_month_that_comes_back_is_shown_before_it_is_changed() {
         hours(disk(dir.path()).get(d(15))),
         (Some(t(8, 0)), Some(DayEnd::At(t(12, 0))))
     );
+}
+
+/// The tray menu changes the day while its form is open, here twice.
+#[test]
+fn an_edit_does_not_undo_what_the_tray_menu_did_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let work_day = |app: &mut EasyHarvest, msg| send(app, Message::WorkDay(msg));
+    work_day(&mut app, WorkDayMsg::Start);
+    let ends = [(13, DayEnd::At(t(13, 0))), (14, DayEnd::At(t(14, 0)))];
+    for (hour, end) in ends {
+        work_day(&mut app, WorkDayMsg::EditStart);
+        let now = JAN15_1200 + (hour - 12) * 3600;
+        app.clock = Clock::Fixed(Timestamp::from_unix_seconds(now).unwrap());
+        work_day(&mut app, WorkDayMsg::Resume);
+        work_day(&mut app, WorkDayMsg::End);
+        let typed = WorkDayMsg::StartInputChanged("11:00".into());
+        work_day(&mut app, typed);
+        work_day(&mut app, WorkDayMsg::EditSave);
+
+        let saved = (Some(t(12, 0)), Some(end));
+        assert_eq!(hours(disk(dir.path()).get(d(15))), saved);
+        let told = "Nothing was saved: this work day has changed in the meantime. Its times are shown now; correct them and save again.";
+        assert_eq!(app.notices.text().as_deref(), Some(told));
+        assert_eq!(app.work_day_edit.end.input, format!("{hour}:00"));
+    }
+
+    // The form knows the day as it is now, so it can be saved.
+    let typed = WorkDayMsg::StartInputChanged("11:00".into());
+    work_day(&mut app, typed);
+    work_day(&mut app, WorkDayMsg::EditSave);
+    assert!(!app.work_day_edit.edit_mode);
+    let saved = (Some(t(11, 0)), Some(DayEnd::At(t(14, 0))));
+    assert_eq!(hours(disk(dir.path()).get(d(15))), saved);
 }
 
 /// The other computer started today before this one: its start stays, and the

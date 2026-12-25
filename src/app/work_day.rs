@@ -202,12 +202,14 @@ impl EasyHarvest {
     }
 
     /// Validates the edited times and breaks, saves the day, leaves edit mode
-    /// and syncs the tray. A day another computer changed since the edit was
-    /// opened is not replaced: the edit opens again with that day. After a
-    /// failed save the edit stays open.
+    /// and syncs the tray. A day that another computer or the tray menu changed
+    /// since the edit was opened is not replaced: the edit opens again with
+    /// that day. After a failed save the edit stays open.
     fn on_edit_save(&mut self) -> Task<Message> {
-        let shown = self.work_day_store.get_or_default(self.current_date);
-        let edited = apply_edit(&self.work_day_edit, &shown, &self.zone);
+        let Some(opened) = self.work_day_edit.opened.clone() else {
+            return Task::none();
+        };
+        let edited = apply_edit(&self.work_day_edit, &opened, &self.zone);
         self.note_outcome(Topic::WorkDayInput, "The work day was not saved", &edited);
         let Ok(edited) = edited else {
             return Task::none();
@@ -217,7 +219,7 @@ impl EasyHarvest {
             return Task::none();
         };
         let found = month.get_or_default(self.current_date);
-        if found == shown {
+        if found == opened {
             month.set(edited);
             if self.save_work_month(month, Some((self.current_date, kind))) {
                 self.work_day_edit = WorkDayEditState::default();
@@ -227,7 +229,7 @@ impl EasyHarvest {
             self.work_day_edit = WorkDayEditState::open(&found);
             self.notices.add(
                 Topic::WorkDayChanged(self.current_date),
-                "Nothing was saved: this work day was changed on another computer. Its times are shown now; correct them and save again.".to_owned(),
+                "Nothing was saved: this work day has changed in the meantime. Its times are shown now; correct them and save again.".to_owned(),
             );
         }
         self.sync_tray_phase();

@@ -613,6 +613,7 @@ fn work_day_break_outside_envelope_rejected() {
     let mut app = EasyHarvest::test_instance(dir.path());
 
     // Set up edit inputs: work day 09:00–17:00, break at 07:00 (before start).
+    drop(app.update_work_day(WorkDayMsg::EditStart));
     app.work_day_edit.start = EditField::typed("09:00");
     app.work_day_edit.end = EditField::typed("17:00");
     app.work_day_edit.breaks = vec![BreakFields {
