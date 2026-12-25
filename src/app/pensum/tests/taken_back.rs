@@ -260,3 +260,32 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         assert_ne!(read(dir.path(), HISTORY), planned, "a saved one counts");
     }
 }
+
+/// v1.13.0 removes Sam from the team while the deletion of an own carryover fails halfway. The save
+/// of the team in between lets go of him; his entry can be one the first save has changed as well.
+#[test]
+fn a_member_removed_between_the_two_saves_does_not_come_back() {
+    for is_changed in [false, true] {
+        let (dir, mut here, _) = two_computers();
+        if is_changed {
+            edit(dir.path(), HISTORY, |history| {
+                history["members"]["9"]["mirrored"] = 0.75.into();
+            });
+            here.take_over_history().unwrap();
+        }
+        let before = json(dir.path(), HISTORY);
+        edit(dir.path(), "team_settings.json", |team| {
+            team["members"] = serde_json::json!([]);
+        });
+        here.mark_old_fields_unsaved(SAM);
+        while_locked(dir.path(), "settings.json", || {
+            drop(here.on_carryover_delete(Person::Own, 2025));
+        });
+        assert!(here.team_settings.members.is_empty());
+        let after = json(dir.path(), HISTORY);
+        assert_eq!(after["members"], serde_json::json!({}), "{is_changed}");
+        assert_eq!(after["own"], before["own"], "{is_changed}");
+        assert_eq!(here.person_pensum(SAM), None);
+        assert!(here.pensum.gone.is_empty());
+    }
+}

@@ -168,7 +168,12 @@ impl<T: Stored> Tracked<T> {
             self.value = replaced.value;
             return Ok(None);
         }
-        let written = write_changes(&path, &self.seen, &replaced.value)?;
+        // Not against `self.seen`: this session may have read or written the file since.
+        let saved = serde_json::from_str::<T>(&replaced.by).map_err(|source| {
+            let path = path.clone();
+            StoreError::Serialize { path, source }
+        })?;
+        let written = write_changes(&path, &Seen::of(&saved), &replaced.value)?;
         self.seen = Seen::of(&written.value);
         self.value = written.value;
         Ok(written.corrupt)
@@ -474,6 +479,25 @@ mod tests {
         let (_, replaced) = here.save_for_now(dir.path()).unwrap();
         here.take_back(dir.path(), replaced).unwrap();
         assert_eq!(reasons(&load(dir.path())), [(0, "before"), (2, "since")]);
+    }
+
+    /// Between the two saves this session reads the file again, so it knows of the later change.
+    #[test]
+    fn what_was_taken_over_since_the_save_is_not_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut first = load(dir.path());
+        add(&mut first, "first");
+        first.save(dir.path()).unwrap();
+        let (mut here, mut there) = (load(dir.path()), load(dir.path()));
+        add(&mut here, "mine");
+        let (_, replaced) = here.save_for_now(dir.path()).unwrap();
+        there.take_over(dir.path()).unwrap();
+        add(&mut there, "theirs");
+        there.save(dir.path()).unwrap();
+        here.take_over(dir.path()).unwrap();
+        here.take_back(dir.path(), replaced).unwrap();
+        assert_eq!(reasons(&here), [(0, "first"), (2, "theirs")]);
+        assert_eq!(reasons(&load(dir.path())), reasons(&here));
     }
 
     /// When the file is gone or locked, the save stays until something else changes the store.
