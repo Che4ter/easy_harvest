@@ -143,7 +143,8 @@ other vacation tasks leave it as it is. One that was calculated here follows. Th
 is lost is no reason to calculate a year again. A year in which it lay after 1 January is not
 calculated at all until there is one again; the result of the first work year notes the day at once
 (`remove_before_start`)
-([ADR-0007](../decisions/0007-pensum-history.md), amendment 3).
+([ADR-0007](../decisions/0007-pensum-history.md), amendment 3). The card of a
+member names the first year that waits, also one that was deleted meanwhile (`waiting_for_start`).
 
 A carryover the user typed is an entry in the settings, in hours, with its days in the pensum
 history (`typed_vacation`). `PersonPensum::vacation_days_into` gives the days: the typed ones while
