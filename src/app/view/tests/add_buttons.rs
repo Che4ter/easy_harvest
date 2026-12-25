@@ -1,6 +1,7 @@
 //! The buttons that open a form.
 
-use crate::app::drawn::{double_click, draw, shown, texts_in};
+use super::not_loaded;
+use crate::app::drawn::{double_click, draw, said_by, shown, texts_in};
 use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::{EasyHarvest, Page};
 use crate::ui::FONT_REGULAR;
@@ -52,6 +53,36 @@ async fn the_form_of_a_running_vacation_booking_cannot_be_closed() {
     app.vacation.form.as_mut().unwrap().submitting = true;
     double_click(&mut app, "Cancel").await;
     assert!(app.vacation.form.is_some());
+}
+
+#[tokio::test]
+async fn the_buttons_of_a_running_vacation_booking_are_switched_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), Page::Vacation);
+    double_click(&mut app, "+ Add").await;
+    for label in ["Add vacation", "Cancel"] {
+        assert_eq!(said_by(&app, label).await.len(), 1, "{label}");
+    }
+    app.vacation.form.as_mut().unwrap().submitting = true;
+    for label in ["Adding…", "Cancel"] {
+        assert!(said_by(&app, label).await.is_empty(), "{label}");
+    }
+}
+
+#[tokio::test]
+async fn refresh_is_switched_off_while_the_page_loads() {
+    for (page, answer) in [
+        (Page::Vacation, not_loaded::vacation as fn(&_, _) -> _),
+        (Page::Billable, not_loaded::billable),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = not_loaded::opened(dir.path(), &page);
+        let refresh = "↻  Refresh";
+        assert!(said_by(&app, refresh).await.is_empty(), "{page:?}");
+        let answer = answer(&app, Ok(Vec::new()));
+        drop(app.update(answer));
+        assert_eq!(said_by(&app, refresh).await.len(), 1, "{page:?}");
+    }
 }
 
 #[tokio::test]

@@ -439,24 +439,37 @@ async fn clicks(app: &mut EasyHarvest, label: &str, count: usize) {
     let mut renderer = new_renderer().await;
     let mut point = None;
     for _ in 0..count {
-        let mut messages = Vec::new();
-        {
-            let view = app.view(window::Id::unique());
-            let size = Size::new(520.0, 4000.0);
-            let mut window = UserInterface::build(view, size, Cache::new(), &mut renderer);
-            let mut parts = Parts::default();
-            window.operate(&renderer, &mut parts);
-            let point = *point.get_or_insert_with(|| place(&parts.texts, label).center());
-            let events = [
-                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
-                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
-            ];
-            let cursor = mouse::Cursor::Available(point);
-            let clipboard = &mut clipboard::Null;
-            let _ = window.update(&events, cursor, &mut renderer, clipboard, &mut messages);
-        }
-        for message in messages {
+        for message in click_at(app, &mut renderer, label, &mut point) {
             drop(app.update(message));
         }
     }
+}
+
+/// What a click on the first button `label` says; nothing from one that is switched off.
+pub(super) async fn said_by(app: &EasyHarvest, label: &str) -> Vec<Message> {
+    click_at(app, &mut new_renderer().await, label, &mut None)
+}
+
+/// Clicks at `point`, at first where the text `label` is.
+fn click_at(
+    app: &EasyHarvest,
+    renderer: &mut iced::Renderer,
+    label: &str,
+    point: &mut Option<iced::Point>,
+) -> Vec<Message> {
+    let view = app.view(window::Id::unique());
+    let size = Size::new(520.0, 4000.0);
+    let mut window = UserInterface::build(view, size, Cache::new(), renderer);
+    let mut parts = Parts::default();
+    window.operate(renderer, &mut parts);
+    let point = *point.get_or_insert_with(|| place(&parts.texts, label).center());
+    let events = [
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ];
+    let mut messages = Vec::new();
+    let cursor = mouse::Cursor::Available(point);
+    let clipboard = &mut clipboard::Null;
+    let _ = window.update(&events, cursor, renderer, clipboard, &mut messages);
+    messages
 }
