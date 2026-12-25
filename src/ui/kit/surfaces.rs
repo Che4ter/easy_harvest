@@ -94,6 +94,13 @@ pub(crate) fn dropdown<'a>(content: impl Into<Element<'a, Message>>) -> Containe
     list.width(Length::Fill)
 }
 
+/// [`dropdown`] with so many `rows` that they scroll; the page says how high it may be.
+pub(crate) fn scrolled_dropdown(rows: Column<'_, Message>) -> Container<'_, Message> {
+    let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
+    let list = scrollable(rows.spacing(LINE_GAP));
+    dropdown(list.direction(scrollable::Direction::Vertical(bar)))
+}
+
 /// Standard `SURFACE_RAISED` container background with the given corner radius.
 ///
 /// Nothing has a shadow: without a graphics card it is drawn wrongly
@@ -114,7 +121,7 @@ pub(crate) fn card_style(_: &iced::Theme) -> container::Style {
 }
 
 /// Card style with an additional coloured border — used for highlighted form cards.
-pub(crate) fn card_style_bordered(border_color: Color) -> container::Style {
+fn card_style_bordered(border_color: Color) -> container::Style {
     let style = raised_container_style(10.0);
     let border = style.border.color(border_color).width(1.0);
     container::Style { border, ..style }
@@ -122,6 +129,19 @@ pub(crate) fn card_style_bordered(border_color: Color) -> container::Style {
 
 pub(crate) fn list_row_style(_: &iced::Theme) -> container::Style {
     raised_container_style(8.0)
+}
+
+/// Accent-tinted chip container — ACCENT background and border at the given opacity levels.
+pub(crate) fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
+    container::Style {
+        background: Some(iced::Background::Color(with_alpha(ACCENT, bg_alpha))),
+        border: Border {
+            color: with_alpha(ACCENT, border_alpha),
+            width: 1.0,
+            radius: 6.0.into(),
+        },
+        ..Default::default()
+    }
 }
 
 /// Suggestion dropdown container style — SURFACE bg, 8px radius, 1px border.

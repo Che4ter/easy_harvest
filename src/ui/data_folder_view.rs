@@ -1,12 +1,12 @@
 //! The data folder section of the settings page.
 
-use iced::widget::{Space, column, container, row, text};
-use iced::{Alignment, Element, Length};
+use iced::widget::{column, row};
+use iced::{Alignment, Element};
 
-use super::{
-    FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style, input, primary_btn,
-    section_heading,
+use super::kit::{
+    Ground, caption, card, field_label, input, outline_btn, primary_btn, section_heading,
 };
+use super::theme::{ITEM_GAP, SECTION_GAP, SUCCESS};
 use crate::app::{EasyHarvest, Message, SettingsMsg};
 
 /// What the last folder change did, when there is something to say about it.
@@ -16,39 +16,28 @@ pub(super) fn note(state: &EasyHarvest) -> Option<Element<'_, Message>> {
 }
 
 pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
-    let browse_btn = card_btn_sm("Browse…").on_press(Message::Settings(SettingsMsg::PickDataDir));
+    let form = &state.settings_form;
+    let path = input("Path…", &form.data_dir_input)
+        .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v)));
+    let browse =
+        outline_btn("Browse…", Ground::Card).on_press(Message::Settings(SettingsMsg::PickDataDir));
+    let apply = primary_btn("Apply").on_press(Message::Settings(SettingsMsg::SaveDataDir));
+    let is_applied = form.saved.data_dir;
+    let feedback = is_applied.then(|| field_label("Applied!").color(SUCCESS));
 
-    let save_row: Element<Message> = {
-        let btn = primary_btn("Apply").on_press(Message::Settings(SettingsMsg::SaveDataDir));
-
-        let is_applied = state.settings_form.saved.data_dir;
-        let feedback =
-            is_applied.then(|| text("Applied!").font(FONT_MEDIUM).size(12).color(SUCCESS));
-
-        row![btn, Space::new().width(8).height(8), feedback]
-            .align_y(Alignment::Center)
-            .into()
-    };
-
-    container(
-        column![
-            section_heading("Data Folder"),
-            caption("Your settings and local work-day records are stored here. Point this to a OneDrive or cloud folder to sync across devices."),
-            row![
-                input("Path…", &state.settings_form.data_dir_input)
-                    .on_input(|v| Message::Settings(SettingsMsg::DataDirChanged(v))),
-                Space::new().width(8).height(8),
-                browse_btn,
-            ]
+    let content = column![
+        section_heading("Data Folder"),
+        caption(
+            "Your settings and local work-day records are stored here. Point this to a OneDrive or cloud folder to sync across devices."
+        ),
+        row![path, browse]
+            .spacing(ITEM_GAP)
             .align_y(Alignment::Center),
-            save_row,
-            note(state),
-        ]
-        .push(state.settings_form.log_problem.as_deref().map(caption))
-        .spacing(SECTION_GAP),
-    )
-    .style(card_style)
-    .padding(12)
-    .width(Length::Fill)
-    .into()
+        row![apply, feedback]
+            .spacing(ITEM_GAP)
+            .align_y(Alignment::Center),
+        note(state),
+        form.log_problem.as_deref().map(caption),
+    ];
+    card(content.spacing(SECTION_GAP)).into()
 }

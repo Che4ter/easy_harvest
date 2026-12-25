@@ -1,12 +1,13 @@
 //! The vacation task in the settings: the chosen ones, the search and the list to choose from.
 
-use iced::widget::{button, column, container, row, scrollable, text};
+use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length};
 
-use super::{
-    DANGER, FONT_MEDIUM, SECTION_GAP, TEXT_PRIMARY, accent_chip_style, caption, card_style,
-    delete_chip_btn, dropdown_container_style, input, section_heading, suggestion_btn_style,
+use super::kit::{
+    self, accent_chip_style, caption, card, delete_chip_btn, field_label, input, scrolled_dropdown,
+    section_heading, suggestion,
 };
+use super::theme::{DANGER, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, TEXT_PRIMARY};
 use crate::app::{AssignmentsLoad, EasyHarvest, Message, SettingsMsg, VACATION_TASK_SEARCH_ID};
 
 /// The list scrolls from here on, so a company with many tasks does not fill the page.
@@ -29,11 +30,7 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
         ]
     };
     let heading = section_heading("Vacation task");
-    container(column![heading, content.spacing(SECTION_GAP)].spacing(SECTION_GAP))
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into()
+    card(column![heading, content.spacing(SECTION_GAP)].spacing(SECTION_GAP)).into()
 }
 
 /// Why there is no task to choose; nothing when there is one.
@@ -52,7 +49,7 @@ fn chosen_tasks(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let chips = chosen.iter().map(|&id| {
         let task = tasks.iter().find(|(task, ..)| *task == id);
         let name = task.map_or_else(|| format!("#{id}"), |(_, name, _)| name.clone());
-        let name = text(name).font(FONT_MEDIUM).size(12).color(TEXT_PRIMARY);
+        let name = field_label(name).color(TEXT_PRIMARY);
         let remove = delete_chip_btn(Message::Settings(SettingsMsg::HolidayTaskToggle(id)));
         container(row![name.width(Length::Fill), remove].align_y(Alignment::Center))
             .style(|_| accent_chip_style(0.10, 0.40))
@@ -60,7 +57,7 @@ fn chosen_tasks(state: &EasyHarvest) -> Option<Element<'_, Message>> {
             .width(Length::Fill)
             .into()
     });
-    (!chosen.is_empty()).then(|| column(chips).spacing(4).into())
+    (!chosen.is_empty()).then(|| column(chips).spacing(LIST_ROW_SPACING).into())
 }
 
 /// The tasks that fit the search and are not chosen yet. Once one is chosen, only a search opens
@@ -79,23 +76,13 @@ fn task_list(state: &EasyHarvest) -> Option<Element<'_, Message>> {
         .into_iter()
         .filter(|(id, ..)| !chosen.contains(id))
         .map(|(id, name, project)| {
-            let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
-            button(column![name, caption(project)].spacing(2))
-                .style(suggestion_btn_style)
-                .padding([8, 12])
-                .width(Length::Fill)
+            suggestion(column![kit::name(name), caption(project)].spacing(LINE_GAP))
                 .on_press(Message::Settings(SettingsMsg::HolidayTaskToggle(*id)))
                 .into()
         })
         .peekable();
     // Everything that fits is chosen already.
     rows.peek()?;
-    let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-    let list = scrollable(column(rows).spacing(2).padding(4))
-        .direction(scrollable::Direction::Vertical(bar));
-    let list = container(list)
-        .style(dropdown_container_style)
-        .max_height(LIST_HEIGHT)
-        .width(Length::Fill);
-    Some(list.into())
+    let list = scrolled_dropdown(column(rows).padding(4));
+    Some(list.max_height(LIST_HEIGHT).into())
 }

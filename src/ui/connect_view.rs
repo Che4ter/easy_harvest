@@ -1,14 +1,15 @@
 //! Connecting to Harvest: the way to the token and its field, for the setup and the settings.
 
 use easy_harvest_core::secret::ApiToken;
-use iced::widget::{button, column, container, row, text};
+use iced::widget::{button, column, row};
 use iced::{Alignment, Element, Length};
 
-use super::setup_view::main_button;
-use super::{
-    CONTROL_LINE, DANGER, FONT_MEDIUM, SECTION_GAP, SUCCESS, caption, card_btn_sm, card_style,
-    field_label, input, outline_btn_style, section_heading, with_alpha,
+use super::kit::{
+    CONTROL_LINE, Ground, caption, card, error_line, field_label, input, outline_btn,
+    outline_btn_style, section_heading,
 };
+use super::setup_view::main_button;
+use super::theme::{DANGER, FORM_FIELD_GAP, ITEM_GAP, LINE_GAP, SECTION_GAP, SUCCESS, with_alpha};
 use crate::app::{ConnectMsg, EasyHarvest, Message, SettingsMsg, TOKEN_INPUT_ID};
 
 /// The steps to the token and its field, and below it what is asked or wrong. The button that
@@ -18,15 +19,15 @@ pub(super) fn form<'a>(
     state: &'a EasyHarvest,
     note: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let open =
-        card_btn_sm("Open the Harvest page").on_press(Message::Connect(ConnectMsg::OpenHarvest));
+    let open = outline_btn("Open the Harvest page", Ground::Card)
+        .on_press(Message::Connect(ConnectMsg::OpenHarvest));
     let first = column![
         caption("1. Open the Harvest page and log in."),
         caption("id.getharvest.com/developers"),
     ];
     let steps = column![
-        row![first.spacing(2).width(Length::Fill), open]
-            .spacing(8)
+        row![first.spacing(LINE_GAP).width(Length::Fill), open]
+            .spacing(ITEM_GAP)
             .align_y(Alignment::Center),
         caption("2. Create a personal access token there."),
         caption("3. Copy it now. Harvest shows it only once."),
@@ -38,9 +39,9 @@ pub(super) fn form<'a>(
         .on_submit(Message::Connect(ConnectMsg::Submit))
         .id(iced::widget::Id::new(TOKEN_INPUT_ID))
         .secure(true);
-    let error = form.error.as_ref().map(|e| caption(e).color(DANGER));
+    let error = form.error.as_ref().map(error_line);
     column![
-        column![note, steps.spacing(8)].spacing(SECTION_GAP),
+        column![note, steps.spacing(ITEM_GAP)].spacing(SECTION_GAP),
         column![token, error].spacing(SECTION_GAP),
         form.needs_account_id
             .then(|| account_id(&form.account_input)),
@@ -55,7 +56,9 @@ fn account_id(typed: &str) -> Element<'_, Message> {
     let input = input("e.g. 123456", typed)
         .on_input(|v| Message::Connect(ConnectMsg::AccountChanged(v)))
         .on_submit(Message::Connect(ConnectMsg::Submit));
-    column![field_label("Account ID"), input].spacing(4).into()
+    column![field_label("Account ID"), input]
+        .spacing(FORM_FIELD_GAP)
+        .into()
 }
 
 /// The question which account to use, when the token has several.
@@ -63,16 +66,16 @@ fn choices(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let form = &state.connect;
     let buttons = form.choices.iter().map(|account| {
         let choose = Message::Connect(ConnectMsg::Choose(account.id));
-        card_btn_sm(form.choice_label(account))
+        outline_btn(form.choice_label(account), Ground::Card)
             .on_press_maybe((!form.connecting).then_some(choose))
             .into()
     });
     (!form.choices.is_empty()).then(|| {
         column![
             field_label("Which account do you use for work?"),
-            column(buttons).spacing(8),
+            column(buttons).spacing(ITEM_GAP),
         ]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .into()
     })
 }
@@ -95,8 +98,8 @@ fn other_account_button(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let form = &state.connect;
     let ask = Message::Connect(ConnectMsg::OtherAccount);
     let is_offered = state.client.is_some() && form.may_have_other_accounts();
-    let button =
-        card_btn_sm("Use another account").on_press_maybe((!form.connecting).then_some(ask));
+    let button = outline_btn("Use another account", Ground::Card)
+        .on_press_maybe((!form.connecting).then_some(ask));
     is_offered.then(|| button.into())
 }
 
@@ -126,9 +129,7 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
         row![
             caption(status).color(SUCCESS).width(Length::Fill),
             button(
-                text("Log out")
-                    .font(FONT_MEDIUM)
-                    .size(12)
+                field_label("Log out")
                     .line_height(CONTROL_LINE)
                     .color(DANGER),
             )
@@ -140,7 +141,7 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
             .padding([4, 12])
             .on_press(Message::Settings(SettingsMsg::Disconnect)),
         ]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center)
     });
 
@@ -153,9 +154,5 @@ fn section(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .spacing(SECTION_GAP);
 
-    container(column![head, form(state, None), connect_button(state),].spacing(SECTION_GAP))
-        .style(card_style)
-        .padding(12)
-        .width(Length::Fill)
-        .into()
+    card(column![head, form(state, None), connect_button(state)].spacing(SECTION_GAP)).into()
 }

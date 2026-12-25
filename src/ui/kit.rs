@@ -14,8 +14,9 @@ pub(crate) use controls::{
     toggle_active_style, toggle_inactive_style, year_switch,
 };
 pub(crate) use surfaces::{
-    accent_card, badge, card, card_style, card_style_bordered, dropdown, dropdown_container_style,
-    list_row, list_row_style, low_row, page, raised_container_style, stat_chip, unseen_badge,
+    accent_card, accent_chip_style, badge, card, card_style, dropdown, dropdown_container_style,
+    list_row, list_row_style, low_row, page, raised_container_style, scrolled_dropdown, stat_chip,
+    unseen_badge,
 };
 pub(crate) use words::{
     amount, body, caption, error_line, field_label, muted, name, section_heading,

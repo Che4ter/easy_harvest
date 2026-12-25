@@ -27,10 +27,10 @@ mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
 pub(crate) use kit::{
-    CONTROL_LINE, Ground, accent_btn_style, badge, caption, card_style, card_style_bordered,
+    CONTROL_LINE, Ground, accent_btn_style, accent_chip_style, badge, caption, card_style,
     delete_chip_btn, dropdown_container_style, field_label, ghost_btn_style, input, input_style,
     list_row_style, nav_arrow_btn, outline_btn, outline_btn_style, outline_color, primary_btn,
-    progress_bar_with_marker, section_heading, suggestion_btn_style, toggle,
+    progress_bar_with_marker, section_heading, suggestion_btn_style,
 };
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
@@ -99,19 +99,6 @@ pub(crate) fn on_card(button: button::Button<'_, Message>) -> button::Button<'_,
         let border = style.border.color(outline_color(Ground::Card));
         button::Style { border, ..style }
     })
-}
-
-/// Accent-tinted chip container — ACCENT background and border at the given opacity levels.
-pub(crate) fn accent_chip_style(bg_alpha: f32, border_alpha: f32) -> container::Style {
-    container::Style {
-        background: Some(iced::Background::Color(with_alpha(ACCENT, bg_alpha))),
-        border: Border {
-            color: with_alpha(ACCENT, border_alpha),
-            width: 1.0,
-            radius: 6.0.into(),
-        },
-        ..Default::default()
-    }
 }
 
 /// Flat `SURFACE` strip with a subtle `SURFACE_RAISED` border — used for day-view
