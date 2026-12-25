@@ -138,16 +138,23 @@ fn an_update_does_not_wait_for_a_field_that_is_gone() {
 
 #[test]
 fn an_address_from_another_computer_does_not_hold_an_update() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = on_settings(dir.path());
-    let mut other = app.settings.clone();
-    other.harvest_web_address = Some("https://aperture.harvestapp.com".into());
-    let mut seen = app.settings_seen.clone();
-    easy_harvest_store::settings::save_changes(&mut other, &mut seen).unwrap();
-    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Settings)));
-    assert_eq!(app.settings.harvest_web_address, other.harvest_web_address);
-    download(&mut app);
-    assert!(app.is_installing(), "nothing was typed");
+    // Read again when a page is opened, or brought along by a save of something else.
+    let arrivals = [
+        Message::Nav(NavMsg::PageChanged(Page::Settings)),
+        Message::Settings(SettingsMsg::DismissAdminHint),
+    ];
+    for arrival in arrivals {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = on_settings(dir.path());
+        let mut other = app.settings.clone();
+        other.harvest_web_address = Some("https://aperture.harvestapp.com".into());
+        let mut seen = app.settings_seen.clone();
+        easy_harvest_store::settings::save_changes(&mut other, &mut seen).unwrap();
+        send(&mut app, arrival);
+        assert_eq!(app.settings.harvest_web_address, other.harvest_web_address);
+        download(&mut app);
+        assert!(app.is_installing(), "nothing was typed");
+    }
 }
 
 /// The stored token in the field is no typed text: "Use another account" puts it there, and
