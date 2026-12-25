@@ -61,9 +61,9 @@ pub(crate) fn year_switch<'a>(year: i32, previous: Message, next: Message) -> Ro
     let title = text(year.to_string()).font(FONT_SEMIBOLD).size(TITLE);
     row![
         arrow("‹", previous),
-        Space::new().width(10),
+        Space::new().width(ITEM_GAP),
         title.color(TEXT_PRIMARY),
-        Space::new().width(10),
+        Space::new().width(ITEM_GAP),
         arrow("›", next),
     ]
     .align_y(Alignment::Center)

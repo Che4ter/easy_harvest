@@ -168,7 +168,7 @@ fn project_row<'a>(
             .align_y(Alignment::Center),
             progress_bar(pct, bar_color, 4),
         ]
-        .spacing(6),
+        .spacing(ITEM_GAP),
     )
     .into()
 }
