@@ -223,11 +223,7 @@ impl EasyHarvest {
         form.carryover_overwrite_confirm = None;
         match self.save_typed_carryover(&typed) {
             Ok(job) => {
-                let form = &mut self.settings_form;
-                form.carryover_year_input.clear();
-                form.carryover_holiday_input.clear();
-                form.carryover_overtime_input.clear();
-                form.carryover_error = None;
+                self.empty_carryover_form();
                 job
             }
             Err(e) => {
@@ -235,6 +231,16 @@ impl EasyHarvest {
                 Task::none()
             }
         }
+    }
+
+    /// Forgets what is typed, what the form says and what it asks about.
+    pub(super) fn empty_carryover_form(&mut self) {
+        let form = &mut self.settings_form;
+        form.carryover_year_input.clear();
+        form.carryover_holiday_input.clear();
+        form.carryover_overtime_input.clear();
+        form.carryover_error = None;
+        form.carryover_overwrite_confirm = None;
     }
 
     /// Saves what the user typed for themselves and calculates the years after it again, unless it

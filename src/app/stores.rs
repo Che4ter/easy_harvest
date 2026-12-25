@@ -107,6 +107,8 @@ impl EasyHarvest {
         };
         problems.extend(found);
         self.empty_overtime();
+        // What is typed about a year is meant for the figures of the old folder.
+        self.empty_carryover_form();
         // Forms and typed days of members are about the people of the old folder.
         self.adjustment_forms.clear();
         self.team.first_work_day_inputs.clear();

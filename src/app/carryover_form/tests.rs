@@ -367,3 +367,32 @@ async fn the_rows_of_the_card_have_the_same_columns() {
         }
     }
 }
+
+#[test]
+fn a_change_of_the_data_folder_empties_the_form_and_the_new_folder_keeps_its_figures() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut theirs = wheatley(new.path());
+    theirs.save_settings_or_warn();
+    // Over a calculated year the second press saves.
+    save(&mut theirs, ["2025", "7", "8"]);
+    assert_eq!(press_save(&mut theirs), None);
+    let mut app = wheatley(old.path());
+    save(&mut app, ["2025", "3", "1"]);
+    assert_eq!(press_save(&mut app), None);
+    send(&mut app, SettingsMsg::CarryoverEdit(2025));
+    let new = new.path().display().to_string();
+    send(&mut app, SettingsMsg::DataDirChanged(new));
+    send(&mut app, SettingsMsg::SaveDataDir);
+    assert_eq!(typed(&app, 2025), Some((7.0, 8.0)));
+    assert_eq!(press_save(&mut app), None);
+    assert_eq!(typed(&app, 2025), Some((7.0, 8.0)));
+    assert_eq!(fields(&app), ["", "", ""]);
+
+    // Nothing that the form said or asked about the old folder stays.
+    assert!(save(&mut app, ["2025", "cake", "1"]).is_some());
+    let old = old.path().display().to_string();
+    send(&mut app, SettingsMsg::DataDirChanged(old));
+    send(&mut app, SettingsMsg::SaveDataDir);
+    assert_eq!(app.settings_form.carryover_error, None);
+    assert_eq!(app.settings_form.carryover_overwrite_confirm, None);
+}
