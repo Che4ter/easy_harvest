@@ -337,6 +337,82 @@ pub(super) async fn draw(mut element: Element<'_, Message>, size: Size) -> Drawn
     }
 }
 
+/// A window that stays while the app changes, so that a field keeps what iced knows of it: its
+/// focus and cursor, by its place among its neighbours.
+pub(super) struct Typing {
+    renderer: iced::Renderer,
+    cache: Cache,
+}
+
+impl Typing {
+    const SIZE: Size = Size::new(520.0, 6000.0);
+
+    pub(super) async fn new() -> Self {
+        Self {
+            renderer: new_renderer().await,
+            cache: Cache::new(),
+        }
+    }
+
+    /// Lays out what `app` shows now, sends `events` and gives the fields and what was said.
+    fn send(
+        &mut self,
+        app: &EasyHarvest,
+        events: &[Event],
+        cursor: mouse::Cursor,
+    ) -> (Vec<(String, Rectangle)>, Vec<Message>) {
+        let view = app.view(window::Id::unique());
+        let cache = std::mem::take(&mut self.cache);
+        let mut window = UserInterface::build(view, Self::SIZE, cache, &mut self.renderer);
+        let mut messages = Vec::new();
+        let clipboard = &mut clipboard::Null;
+        let _ = window.update(events, cursor, &mut self.renderer, clipboard, &mut messages);
+        let mut parts = Parts::default();
+        window.operate(&self.renderer, &mut parts);
+        self.cache = window.into_cache();
+        (parts.fields, messages)
+    }
+
+    /// What each field shows now.
+    pub(super) fn fields(&mut self, app: &EasyHarvest) -> Vec<String> {
+        let (fields, _) = self.send(app, &[], mouse::Cursor::Unavailable);
+        fields.into_iter().map(|(shown, _)| shown).collect()
+    }
+
+    /// Clicks at the end of the one field that shows `text`.
+    pub(super) fn click_into(&mut self, app: &EasyHarvest, text: &str) {
+        let (fields, _) = self.send(app, &[], mouse::Cursor::Unavailable);
+        let found: Vec<_> = fields.iter().filter(|(shown, _)| shown == text).collect();
+        let [(_, at)] = found[..] else {
+            panic!("not one field shows {text:?}: {fields:?}");
+        };
+        let end = iced::Point::new(at.x + at.width - 3.0, at.center_y());
+        let events = [
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ];
+        self.send(app, &events, mouse::Cursor::Available(end));
+    }
+
+    /// Presses the key of `letter`; the field that has the focus says what it has now.
+    pub(super) fn type_letter(&mut self, app: &mut EasyHarvest, letter: &str) {
+        let key = keyboard::Key::Character(letter.into());
+        let press = Event::Keyboard(keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key,
+            physical_key: key::Physical::Code(key::Code::KeyA),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::default(),
+            text: Some(letter.into()),
+            repeat: false,
+        });
+        let (_, messages) = self.send(app, &[press], mouse::Cursor::Unavailable);
+        for message in messages {
+            drop(app.update(message));
+        }
+    }
+}
+
 /// The texts of the page in a new window of `width`.
 pub(super) async fn texts_of(app: &EasyHarvest, width: f32) -> Vec<(String, Rectangle)> {
     texts_in(app.view(window::Id::unique()), width).await

@@ -12,6 +12,7 @@ use easy_harvest_harvest::client::HarvestClient;
 mod add_buttons;
 mod buttons;
 mod day;
+mod focus;
 mod fonts;
 mod gallery;
 mod hour_forms;
