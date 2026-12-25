@@ -6,10 +6,11 @@ use super::folder::texts;
 use super::*;
 use crate::app::connect::Hosts;
 use crate::app::connect::tests::{MESA, SCIENCE, TOKEN, accounts, chell, has, nothing};
-use crate::app::drawn::{BETWEEN, all, draw, drawn_on, enter_in, fields, place};
+use crate::app::drawn::{BETWEEN, all, click, draw, drawn_on, enter_in, fields, place};
 use crate::app::harvest_stub::{
     self, Log, NO_ANSWER, client, entry_json, entry_list, finish, run, stub,
 };
+use crate::app::leaving::tests::download;
 use crate::app::pensum::tests::{d, old_folder};
 use crate::app::startup::{load_token, setup_start};
 use crate::app::{Clock, ConnectMsg, HarvestClient, NavMsg, Person, TeamMsg, load_start};
@@ -426,6 +427,39 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
     assert_eq!(app.pensum_today(Person::Own).share(), 0.8);
     assert_eq!(app.notices.text(), None);
     assert_tabs(&app, true).await;
+}
+
+/// The restart would take away what is typed on the pages: nothing of it is saved before the end.
+#[tokio::test]
+async fn an_update_waits_until_the_first_setup_is_finished() {
+    for is_finished in [true, false] {
+        let computer = Computer::new();
+        let dir = computer.root.path().join("Portal");
+        let mut app = computer.at_work(&dir).await;
+        for msg in [SetupMsg::Change, SetupMsg::PensumChanged("80".into())] {
+            send(&mut app, msg).await;
+        }
+        download(&mut app);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+        assert!(!app.is_installing());
+        assert_shown(&app, "The update is ready.").await;
+        if is_finished {
+            for msg in [
+                SetupMsg::FitsMe,
+                SetupMsg::Since(Since::ThisYear),
+                SetupMsg::StartDayChanged("01.07.2026".into()),
+                SetupMsg::Next,
+            ] {
+                send(&mut app, msg).await;
+                assert!(!app.is_installing());
+            }
+            // Without running what the last button starts: that is the installation.
+            drop(app.update(Message::Setup(SetupMsg::Finish)));
+        } else {
+            click(&mut app, "Restart now").await;
+        }
+        assert!(app.is_installing(), "{is_finished}");
+    }
 }
 
 /// The heart of the matter: a second computer may still be waiting for the files of the first.

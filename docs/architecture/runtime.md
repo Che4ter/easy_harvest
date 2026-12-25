@@ -526,6 +526,8 @@ whether it is shown.
    button "Restart now" does not wait for it (`page_with_form`, `on_update_pressed` in
    `src/app/leaving.rs`). The pages that ask for the start day count as a form. The forms of members
    count in team lead mode only: without it nobody finds them.
+   The first setup holds the version back until it is finished (`must_update_wait`); the
+   banner names no page then.
 4. `install_and_relaunch` writes and syncs a temporary file next to the executable, swaps
    it in by renaming (`easy_harvest_update::swap`; the previous version stays as
    `<name>.old`), starts the new process and watches it for three seconds; on success the

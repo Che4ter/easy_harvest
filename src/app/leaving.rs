@@ -106,7 +106,8 @@ impl Leaving {
         self.failure = Some((topic, text));
     }
 
-    /// Keeps a downloaded version until the changes are through and no form is open.
+    /// Keeps a downloaded version until the changes are through, no form is open and the setup is
+    /// finished.
     pub(super) fn keep_update(&mut self, bytes: Vec<u8>) {
         self.update = Some(bytes);
         self.is_update_left_to_user = false;
@@ -126,10 +127,11 @@ impl EasyHarvest {
         first.or_else(|| self.is_correcting_bookings().then_some(Change::Correction))
     }
 
-    /// Whether a downloaded version has to wait: for a change under way, or for a form, because the
-    /// restart takes away what is typed in it.
+    /// Whether a downloaded version has to wait: for a change under way, or for a form or the first
+    /// setup, because the restart takes away what is typed there.
     pub(super) fn must_update_wait(&self) -> bool {
-        self.change_under_way().is_some() || self.page_with_form().is_some()
+        let is_typed = self.is_setup_open() || self.page_with_form().is_some();
+        self.change_under_way().is_some() || is_typed
     }
 
     /// The page on which a form is open that can be closed; the fields in the settings always are
