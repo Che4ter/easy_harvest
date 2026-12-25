@@ -10,16 +10,18 @@ use super::{
     field_label, input_style, primary_btn, section_heading, suggestion_btn_style, with_alpha,
 };
 use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
+use easy_harvest_core::search::Search;
 use easy_harvest_core::state::favorites::ProjectOption;
 
 fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
     let opts = &state.cached_project_options;
+    let search = Search::new(&state.template_form.project_query);
     let suggestions: Vec<(usize, &ProjectOption)> = opts
         .iter()
         .enumerate()
         .filter(|(_, o)| {
             state.template_form.project.is_none()
-                && o.matches_query(&state.template_form.project_query)
+                && o.matches_query(&search)
                 && !state.template_form.project_query.is_empty()
         })
         .take(6)

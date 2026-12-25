@@ -2289,6 +2289,7 @@ fn timer_test_app(dir: &std::path::Path) -> EasyHarvest {
         use_count: 0,
         search_text: "C > P — T".into(),
         search_text_lower: "c > p — t".into(),
+        search: easy_harvest_core::search::SearchText::new(["C > P — T"]),
     }];
     let mut form = EntryForm::new();
     form.selected_project_key = Some((10, 1));
@@ -3468,6 +3469,7 @@ fn template_test_app(dir: &std::path::Path, n: usize) -> EasyHarvest {
             use_count: 0,
             search_text: String::new(),
             search_text_lower: String::new(),
+            search: easy_harvest_core::search::SearchText::default(),
         })
         .collect();
     for i in 1..=i64::try_from(n).unwrap() {
@@ -5069,6 +5071,7 @@ fn a_template_keeps_the_picked_project_when_the_list_is_sorted_again() {
         use_count: 0,
         search_text: String::new(),
         search_text_lower: String::new(),
+        search: easy_harvest_core::search::SearchText::default(),
     };
     app.cached_project_options = vec![option(10), option(20)];
     for msg in [

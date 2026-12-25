@@ -44,13 +44,15 @@ pub struct ProjectOption {
     pub search_text: String,
     /// Lowercase of `search_text`, pre-computed for the order of the suggestions.
     pub search_text_lower: String,
+    /// `search_text` made ready for a [`Search`], so that no key press does it again.
+    pub search: SearchText,
 }
 
 impl ProjectOption {
-    /// Whether a [`Search`] for `query` finds the search text: every word, in any order,
-    /// whatever its case and accents. An empty query matches everything.
-    pub fn matches_query(&self, query: &str) -> bool {
-        Search::new(query).matches(&SearchText::new([self.search_text.as_str()]))
+    /// Whether `search` finds the search text: every word, in any order, whatever its case and
+    /// accents. An empty one matches everything.
+    pub fn matches_query(&self, search: &Search) -> bool {
+        search.matches(&self.search)
     }
 }
 
@@ -102,6 +104,7 @@ impl Favorites {
                             pa.client.name, pa.project.name, ta.task.name
                         );
                         let search_text_lower = search_text.to_lowercase();
+                        let search = SearchText::new([search_text.as_str()]);
 
                         ProjectOption {
                             project_id: pa.project.id,
@@ -112,6 +115,7 @@ impl Favorites {
                             use_count: usage.map_or(0, |e| e.use_count),
                             search_text,
                             search_text_lower,
+                            search,
                         }
                     })
             })
@@ -280,11 +284,12 @@ mod tests {
             use_count: 0,
             search_text: "Acme > Website — Backend".into(),
             search_text_lower: "acme > website — backend".into(),
+            search: SearchText::new(["Acme > Website — Backend"]),
         };
-        assert!(opt.matches_query("acme"));
-        assert!(opt.matches_query("BACKEND"));
-        assert!(opt.matches_query(""));
-        assert!(!opt.matches_query("xyz"));
+        assert!(opt.matches_query(&Search::new("acme")));
+        assert!(opt.matches_query(&Search::new("BACKEND")));
+        assert!(opt.matches_query(&Search::new("")));
+        assert!(!opt.matches_query(&Search::new("xyz")));
     }
 
     #[test]
@@ -328,13 +333,14 @@ mod tests {
             use_count: 0,
             search_text: "Acme > Website — Backend".into(),
             search_text_lower: "acme > website — backend".into(),
+            search: SearchText::new(["Acme > Website — Backend"]),
         };
         // Both tokens present → match.
-        assert!(opt.matches_query("acme backend"));
+        assert!(opt.matches_query(&Search::new("acme backend")));
         // Only one of two tokens present → no match.
-        assert!(!opt.matches_query("acme xyz"));
+        assert!(!opt.matches_query(&Search::new("acme xyz")));
         // Three tokens, all present → match.
-        assert!(opt.matches_query("acme website backend"));
+        assert!(opt.matches_query(&Search::new("acme website backend")));
     }
 
     #[test]
@@ -348,10 +354,11 @@ mod tests {
             use_count: 0,
             search_text: "Acme > Website — Backend".into(),
             search_text_lower: "acme > website — backend".into(),
+            search: SearchText::new(["Acme > Website — Backend"]),
         };
         // Partial / substring match is supported.
-        assert!(opt.matches_query("acm"));
-        assert!(opt.matches_query("ack")); // "Backend" contains "ack"
-        assert!(!opt.matches_query("acmez")); // no match when substring not present
+        assert!(opt.matches_query(&Search::new("acm")));
+        assert!(opt.matches_query(&Search::new("ack"))); // "Backend" contains "ack"
+        assert!(!opt.matches_query(&Search::new("acmez"))); // no match when substring not present
     }
 }
