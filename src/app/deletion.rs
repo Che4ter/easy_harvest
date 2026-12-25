@@ -63,6 +63,9 @@ impl EasyHarvest {
     }
 
     /// [`Self::as_listed`] with the files as they are now. Nothing is taken over.
+    ///
+    /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store. All
+    /// five files are read, so that [`Self::said_in`] alone says where an entry is.
     fn as_in_files(&self, who: Person, entry: ListEntry) -> Option<String> {
         let dir = &self.settings.data_dir;
         let mut own = self.overtime_adjustments.clone();
