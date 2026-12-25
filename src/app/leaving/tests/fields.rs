@@ -210,3 +210,18 @@ fn the_saved_address_in_its_field_does_not_hold_an_update() {
     download(&mut app);
     assert!(app.is_installing());
 }
+
+#[test]
+fn a_start_day_typed_back_does_not_hold_an_update_when_another_computer_changes_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = on_settings(dir.path());
+    let day = |month| easy_harvest_core::time::Date::new(2025, month, 1);
+    app.team_settings.members[0].first_work_day = day(7);
+    for text in ["02.07.2025", "01.07.2025"] {
+        let typed = TeamMsg::FirstWorkDayInputChanged(9, text.into());
+        send(&mut app, Message::Team(typed));
+    }
+    app.team_settings.members[0].first_work_day = day(8);
+    download(&mut app);
+    assert!(app.is_installing(), "nothing is typed");
+}

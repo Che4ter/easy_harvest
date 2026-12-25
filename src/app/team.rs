@@ -181,7 +181,7 @@ impl EasyHarvest {
             TeamMsg::ImpersonationExit => self.on_team_impersonation_exit(),
 
             TeamMsg::FirstWorkDayInputChanged(id, v) => {
-                self.team.first_work_day_inputs.insert(id, v);
+                self.on_team_first_work_day_typed(id, v);
                 Task::none()
             }
 
@@ -363,6 +363,18 @@ impl EasyHarvest {
             self.load_stats(),
             self.load_vacation(Wait::Shown),
         ])
+    }
+
+    /// Keeps what is typed into "Counts from" of a member as long as it differs from the saved day.
+    fn on_team_first_work_day_typed(&mut self, id: i64, typed: String) {
+        let mut members = self.team_settings.members.iter();
+        let saved = members.find(|member| member.harvest_user_id == id);
+        let day = parse_first_work_day(&typed).ok();
+        if saved.is_some_and(|member| day == Some(member.first_work_day)) {
+            self.team.first_work_day_inputs.remove(&id);
+        } else {
+            self.team.first_work_day_inputs.insert(id, typed);
+        }
     }
 
     /// Whether the field "Counts from" of a member says another day than the saved one.
