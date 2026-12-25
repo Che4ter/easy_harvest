@@ -1,14 +1,16 @@
 use easy_harvest_core::show::{Decimals, is_nothing, month_abbr, unsigned};
 use iced::alignment::Horizontal;
-use iced::widget::{Row, Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Button, Row, Space, column, container, row};
 use iced::{Alignment, Color, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
+use super::kit::{
+    Ground, accent_card, amount, caption, error_line, field_label, form_buttons, input, list_row,
+    muted, name, outline_btn, page, primary_btn, refresh_btn, stat_chip, toggle, year_switch,
+};
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm,
-    input_style, list_row_style, nav_arrow_btn, primary_btn, refresh_btn, stat_chip,
-    toggle_active_style, toggle_inactive_style,
+    ACCENT, DANGER, FORM_FIELD_GAP, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SUCCESS,
+    SURFACE_RAISED,
 };
 use crate::app::{
     EasyHarvest, ListEntry, Message, Page, Person, VacationForm, VacationMsg, VacationSummary,
@@ -76,7 +78,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         let entries = entries_list(state, &vac_entries, &hours);
         (figures.spacing(SECTION_GAP), Some(entries))
     } else {
-        (column![muted_line("Not loaded.")], None)
+        (column![muted("Not loaded.")], None)
     };
 
     // Add form
@@ -89,68 +91,41 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let figures = column![note, figures].spacing(SECTION_GAP);
     let own_days = column![figures, form_el, entries].spacing(SECTION_GAP);
 
-    scrollable(
-        column![
-            year_row,
-            own_days,
-            super::extra_vacation_view::year_section(state, year),
-        ]
-        .spacing(SECTION_GAP)
-        .padding(PAGE_PADDING_END),
-    )
-    .height(Length::Fill)
-    .into()
+    page(column![
+        year_row,
+        own_days,
+        super::extra_vacation_view::year_section(state, year),
+    ])
 }
 
 /// Year navigation row: previous/next year, refresh, and the add button if vacation can be booked.
 fn year_nav_row(state: &EasyHarvest, can_book: bool) -> Row<'_, Message> {
-    let year = state.vacation.year;
-
     // "Cancel" is in the form: here the second click of a double click would close it again.
     // "Refresh" does not move into this place either.
     let add = (can_book && state.vacation.form.is_none()).then(|| {
         let add = primary_btn("+ Add").on_press(Message::Vacation(VacationMsg::ShowForm));
-        row![add, Space::new().width(8)]
+        row![add, Space::new().width(ITEM_GAP)]
     });
+    let can_refresh = !state.is_loading(&Page::Vacation);
+    let refresh = can_refresh.then_some(Message::Vacation(VacationMsg::Refresh));
 
-    row![
-        nav_arrow_btn("‹").on_press(Message::Vacation(VacationMsg::YearPrev)),
-        Space::new().width(10).height(10),
-        text(year.to_string())
-            .font(FONT_SEMIBOLD)
-            .size(18)
-            .color(TEXT_PRIMARY),
-        Space::new().width(10).height(10),
-        nav_arrow_btn("›").on_press(Message::Vacation(VacationMsg::YearNext)),
-        Space::new().width(Length::Fill),
-        add,
-        refresh_btn("↻  Refresh").on_press_maybe(if state.is_loading(&Page::Vacation) {
-            None
-        } else {
-            Some(Message::Vacation(VacationMsg::Refresh))
-        }),
-    ]
-    .align_y(Alignment::Center)
-}
-
-/// What there is to say in the place of the figures.
-fn muted_line(line: &str) -> text::Text<'_> {
-    text(line).font(FONT_REGULAR).size(13).color(TEXT_MUTED)
+    year_switch(
+        state.vacation.year,
+        Message::Vacation(VacationMsg::YearPrev),
+        Message::Vacation(VacationMsg::YearNext),
+    )
+    .push(Space::new().width(Length::Fill))
+    .push(add)
+    .push(refresh_btn("↻  Refresh").on_press_maybe(refresh))
 }
 
 /// Page showing only the year row, one muted line of text and the button that helps.
 fn year_row_notice<'a>(
     year_row: Row<'a, Message>,
     notice: &'a str,
-    help: Option<button::Button<'a, Message>>,
+    help: Option<Button<'a, Message>>,
 ) -> Element<'a, Message> {
-    scrollable(
-        column![year_row, muted_line(notice), help,]
-            .spacing(SECTION_GAP)
-            .padding(PAGE_PADDING_END),
-    )
-    .height(Length::Fill)
-    .into()
+    page(column![year_row, muted(notice), help])
 }
 
 /// Used / planned / remaining stat chips in days: the first two with the hours of their entries,
@@ -170,14 +145,12 @@ fn summary_row(summary: &VacationSummary, daily_hours: f64) -> Row<'static, Mess
             format!("({:.2}h)", summary.used_hours),
             ACCENT
         ),
-        Space::new().width(8).height(8),
         stat_chip(
             "Planned",
             format!("{:.2}", summary.booked_days),
             format!("({:.2}h)", summary.booked_hours),
             PLANNED_COLOR
         ),
-        Space::new().width(8).height(8),
         stat_chip(
             "Remaining",
             unsigned(days_remaining, Decimals::Two),
@@ -188,6 +161,7 @@ fn summary_row(summary: &VacationSummary, daily_hours: f64) -> Row<'static, Mess
             rem_color
         ),
     ]
+    .spacing(ITEM_GAP)
 }
 
 /// Caption under the summary: total entitlement, with the extra days and the carryover split out
@@ -233,11 +207,7 @@ fn entries_list<'a>(
     hours: &WorkHours,
 ) -> Element<'a, Message> {
     if vac_entries.is_empty() {
-        text("No vacation entries for this year.")
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .into()
+        muted("No vacation entries for this year.").into()
     } else {
         let today = state.now.date();
         let rows: Vec<Element<Message>> = vac_entries
@@ -261,11 +231,6 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
     let (full_label, half_label) = state.day_type_labels();
     let planned_el = planned.map(|planned| caption(planned.to_string()));
 
-    let error_el = form
-        .error
-        .as_ref()
-        .map(|err| text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER));
-
     let submit_label = if form.submitting {
         "Adding…"
     } else if form.allow_double {
@@ -273,38 +238,23 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
     } else {
         "Add vacation"
     };
-    let submit_btn = primary_btn(submit_label);
-    let submit_btn: Element<Message> = if form.submitting {
-        submit_btn.into()
-    } else {
-        submit_btn
-            .on_press(Message::Vacation(VacationMsg::FormSubmit))
-            .into()
-    };
-
+    let submit = (!form.submitting).then_some(Message::Vacation(VacationMsg::FormSubmit));
     // While a booking runs its form stays, so its result has a place.
     let cancel = (!form.submitting).then_some(Message::Vacation(VacationMsg::HideForm));
-    let cancel_btn = card_btn_sm("Cancel").on_press_maybe(cancel);
 
-    let form_content = column![
+    let form = column![
         date_inputs(form),
         day_type_row(form, full_label, half_label),
         task_picker(form, state),
         hint,
         planned_el,
-        error_el,
-        row![submit_btn, cancel_btn]
-            .spacing(8)
-            .align_y(Alignment::Center),
-    ]
-    .spacing(10);
-
-    let card = container(form_content)
-        .style(move |_| super::card_style_bordered(ACCENT))
-        .padding([14, 14])
-        .width(Length::Fill);
-
-    card.into()
+        form.error.as_ref().map(error_line),
+        form_buttons(
+            primary_btn(submit_label).on_press_maybe(submit),
+            outline_btn("Cancel", Ground::Card).on_press_maybe(cancel),
+        ),
+    ];
+    accent_card(form.spacing(10)).padding(14).into()
 }
 
 /// Vacation form: the full-day / half-day toggle.
@@ -313,83 +263,38 @@ fn day_type_row(
     full_label: String,
     half_label: String,
 ) -> Row<'static, Message> {
-    let full_day = form.full_day;
-
-    let full_btn = button(text(full_label).font(FONT_MEDIUM).size(12))
-        .style(move |_, _: button::Status| {
-            if full_day {
-                toggle_active_style(6.0)
-            } else {
-                toggle_inactive_style(6.0)
-            }
-        })
-        .padding([5, 14])
-        .on_press(Message::Vacation(VacationMsg::DayTypeFull));
-    let half_btn = button(text(half_label).font(FONT_MEDIUM).size(12))
-        .style(move |_, _: button::Status| {
-            if full_day {
-                toggle_inactive_style(6.0)
-            } else {
-                toggle_active_style(6.0)
-            }
-        })
-        .padding([5, 14])
-        .on_press(Message::Vacation(VacationMsg::DayTypeHalf));
-
-    row![full_btn, Space::new().width(8).height(8), half_btn].align_y(Alignment::Center)
+    let full = Message::Vacation(VacationMsg::DayTypeFull);
+    let half = Message::Vacation(VacationMsg::DayTypeHalf);
+    row![
+        toggle(full_label, form.full_day, full),
+        toggle(half_label, !form.full_day, half),
+    ]
+    .spacing(ITEM_GAP)
+    .align_y(Alignment::Center)
 }
 
 /// Vacation form: one toggle per vacation task, shown only when several are configured.
 fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Option<Element<'a, Message>> {
-    if state.settings.holiday_task_ids.len() > 1 {
-        let task_buttons: Vec<Element<Message>> = state
-            .settings
-            .holiday_task_ids
-            .iter()
-            .filter_map(|&tid| {
-                // Resolve task name from assignments
-                let name = state.assignments.iter().find_map(|a| {
-                    a.task_assignments
-                        .iter()
-                        .find(|t| t.task.id == tid)
-                        .map(|t| t.task.name.clone())
-                })?;
-                let selected = form.selected_task_id == Some(tid);
-                let btn = button(text(name).font(FONT_MEDIUM).size(12))
-                    .style(move |_, _: button::Status| {
-                        if selected {
-                            toggle_active_style(6.0)
-                        } else {
-                            toggle_inactive_style(6.0)
-                        }
-                    })
-                    .padding([5, 14])
-                    .on_press(Message::Vacation(VacationMsg::TaskSelected(tid)));
-                Some(btn.into())
-            })
-            .collect();
-        (!task_buttons.is_empty()).then(|| {
-            column![
-                text("Vacation task")
-                    .font(FONT_MEDIUM)
-                    .size(12)
-                    .color(TEXT_MUTED),
-                iced::widget::Row::with_children(
-                    task_buttons
-                        .into_iter()
-                        .flat_map(|b: Element<Message>| {
-                            vec![b, Space::new().width(8).height(8).into()]
-                        })
-                        .collect::<Vec<_>>()
-                )
-                .align_y(Alignment::Center),
-            ]
-            .spacing(4)
-            .into()
-        })
-    } else {
-        None
+    let task_ids = &state.settings.holiday_task_ids;
+    if task_ids.len() < 2 {
+        return None;
     }
+    let buttons: Vec<Element<Message>> = task_ids
+        .iter()
+        .filter_map(|&id| {
+            let mut tasks = state.assignments.iter().flat_map(|a| &a.task_assignments);
+            let task = tasks.find(|assigned| assigned.task.id == id)?;
+            let choose = Message::Vacation(VacationMsg::TaskSelected(id));
+            let is_chosen = form.selected_task_id == Some(id);
+            Some(toggle(&task.task.name, is_chosen, choose).into())
+        })
+        .collect();
+    (!buttons.is_empty()).then(|| {
+        let buttons = row(buttons).spacing(ITEM_GAP).align_y(Alignment::Center);
+        column![field_label("Vacation task"), buttons]
+            .spacing(FORM_FIELD_GAP)
+            .into()
+    })
 }
 
 /// What the field "To" shows while it is empty.
@@ -397,38 +302,28 @@ pub(crate) const TO_EXAMPLE: &str = "DD.MM.YYYY, empty for one day";
 
 /// Vacation form: the From / To date inputs.
 fn date_inputs(form: &VacationForm) -> Row<'static, Message> {
+    let from = input("DD.MM.YYYY", &form.from_input)
+        .on_input(|v| Message::Vacation(VacationMsg::FromChanged(v)));
+    let to = input(TO_EXAMPLE, &form.to_input)
+        .on_input(|v| Message::Vacation(VacationMsg::ToChanged(v)));
     row![
-        column![
-            super::field_label("From"),
-            text_input("DD.MM.YYYY", &form.from_input)
-                .style(input_style)
-                .size(13)
-                .padding([8, 10])
-                .on_input(|v| Message::Vacation(VacationMsg::FromChanged(v))),
-        ]
-        .spacing(super::FORM_FIELD_GAP)
-        .width(Length::Fill),
-        Space::new().width(10).height(10),
-        column![
-            super::field_label("To"),
-            text_input(TO_EXAMPLE, &form.to_input)
-                .style(input_style)
-                .size(13)
-                .padding([8, 10])
-                .on_input(|v| Message::Vacation(VacationMsg::ToChanged(v))),
-        ]
-        .spacing(super::FORM_FIELD_GAP)
-        .width(Length::FillPortion(2)),
+        column![field_label("From"), from]
+            .spacing(FORM_FIELD_GAP)
+            .width(Length::Fill),
+        column![field_label("To"), to]
+            .spacing(FORM_FIELD_GAP)
+            .width(Length::FillPortion(2)),
     ]
+    .spacing(10)
     .align_y(Alignment::End)
 }
 
 // ── Entry row ─────────────────────────────────────────────────────────────────
 
+const DATE_WIDTH: f32 = 96.0;
 /// Fits `1.00 days  (8.00h)`.
 const HOURS_WIDTH: f32 = 150.0;
 const DELETE_WIDTH: f32 = 32.0;
-const ROW_GAP: f32 = 8.0;
 
 fn vacation_row<'a>(
     state: &EasyHarvest,
@@ -454,10 +349,7 @@ fn vacation_row<'a>(
     let notes = entry.notes.clone().unwrap_or_default();
     let notes_el = (!notes.is_empty()).then(|| caption(notes));
 
-    let hours = text(day_str)
-        .font(FONT_SEMIBOLD)
-        .size(13)
-        .color(hours_color)
+    let hours = amount(day_str, hours_color)
         .width(HOURS_WIDTH)
         .align_x(Horizontal::Right);
     // Until Harvest has answered nobody knows whether the entry is gone.
@@ -478,34 +370,20 @@ fn vacation_row<'a>(
         .align_x(Horizontal::Right);
 
     let row = row![
-        text(date_str)
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(TEXT_MUTED)
-            .width(96),
-        column![
-            text(entry.task.name.clone())
-                .font(FONT_MEDIUM)
-                .size(13)
-                .color(TEXT_PRIMARY),
-            notes_el,
-        ]
-        .spacing(2)
-        .width(Length::Fill),
+        caption(date_str).width(DATE_WIDTH),
+        column![name(&entry.task.name), notes_el]
+            .spacing(LINE_GAP)
+            .width(Length::Fill),
         hours,
         delete,
     ]
-    .spacing(ROW_GAP)
+    .spacing(ITEM_GAP)
     .align_y(Alignment::Center);
     let row = match deletion {
         Some(deletion) => deletion.over(row, SURFACE_RAISED),
         None => row.into(),
     };
-    container(row)
-        .style(list_row_style)
-        .padding([10, 12])
-        .width(Length::Fill)
-        .into()
+    list_row(row).into()
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
-//! What words and controls stand on.
+//! What words and controls stand on. The colour of a surface is that of the outlines on the page:
+//! see [`super::Ground`] for controls on a card.
 
 use iced::widget::{Column, Container, column, container, scrollable, text};
 use iced::{Alignment, Border, Color, Element, Length};
@@ -6,7 +7,7 @@ use iced::{Alignment, Border, Color, Element, Length};
 use super::caption;
 use crate::app::Message;
 use crate::ui::theme::{
-    FIGURE, FONT_REGULAR, FONT_SEMIBOLD, LINE_GAP, PAGE_PADDING_END, SECTION_GAP, SMALL,
+    ACCENT, FIGURE, FONT_REGULAR, FONT_SEMIBOLD, LINE_GAP, PAGE_PADDING_END, SECTION_GAP, SMALL,
     SURFACE_RAISED,
 };
 
@@ -16,10 +17,27 @@ pub(crate) fn page(sections: Column<'_, Message>) -> Element<'_, Message> {
     scrollable(sections).height(Length::Fill).into()
 }
 
+/// A block of a page with a form or several lines.
+pub(crate) fn card<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    let card = container(content).style(card_style);
+    card.padding(12).width(Length::Fill)
+}
+
+/// [`card`] with an orange border: it is there only now and wants to be seen.
+pub(crate) fn accent_card<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    card(content).style(|_| card_style_bordered(ACCENT))
+}
+
 /// A row of a list with two lines of text.
 pub(crate) fn list_row<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
     let row = container(content).style(list_row_style);
     row.padding([10, 12]).width(Length::Fill)
+}
+
+/// A row of a list with one line of text, or as high as the button in it.
+pub(crate) fn low_row<'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
+    let row = container(content).style(card_style);
+    row.padding([8, 12]).width(Length::Fill)
 }
 
 /// A figure of the page with `subtitle` and its `label` below; those beside each other are

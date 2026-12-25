@@ -6,7 +6,8 @@ use iced::{Color, Element, Font};
 
 use crate::app::Message;
 use crate::ui::theme::{
-    BODY, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, HEADING, SMALL, TEXT_MUTED, TEXT_PRIMARY,
+    BODY, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, HEADING, SMALL, TEXT_MUTED,
+    TEXT_PRIMARY,
 };
 
 /// The heading of a section or a card.
@@ -24,9 +25,19 @@ pub(crate) fn caption<'a>(content: impl std::fmt::Display) -> Text<'a> {
     line(content.to_string(), FONT_REGULAR, SMALL, TEXT_MUTED)
 }
 
+/// Why something cannot be saved or loaded.
+pub(crate) fn error_line<'a>(error: impl std::fmt::Display) -> Text<'a> {
+    caption(error).color(DANGER)
+}
+
 /// What there is to say in the place of a list or of figures.
 pub(crate) fn muted<'a>(content: impl IntoFragment<'a>) -> Text<'a> {
     line(content, FONT_REGULAR, BODY, TEXT_MUTED)
+}
+
+/// Plain text, like a note of the user.
+pub(crate) fn body<'a>(content: impl IntoFragment<'a>) -> Text<'a> {
+    line(content, FONT_REGULAR, BODY, TEXT_PRIMARY)
 }
 
 /// What a row of a list is about.

@@ -27,9 +27,9 @@ mod vacation_tasks_view;
 pub(crate) mod vacation_view;
 
 pub(crate) use kit::{
-    accent_btn_style, caption, card_style, card_style_bordered, field_label, ghost_btn_style,
-    input_style, list_row_style, outline_btn_style, raised_container_style, section_heading,
-    stat_chip, toggle_active_style, toggle_inactive_style,
+    Ground, accent_btn_style, caption, card_style, card_style_bordered, field_label,
+    ghost_btn_style, input_style, list_row_style, outline_btn_style, outline_color,
+    raised_container_style, section_heading, toggle_active_style, toggle_inactive_style,
 };
 pub(crate) use theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, FORM_FIELD_GAP, ITEM_GAP,
@@ -442,7 +442,7 @@ pub(crate) fn card_btn_sm_wide(label: &str, width: f32) -> button::Button<'_, Me
 fn on_card(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
     button.style(|theme, status| {
         let style = outline_btn_style(theme, status);
-        let border = style.border.color(with_alpha(TEXT_MUTED, 0.5));
+        let border = style.border.color(outline_color(Ground::Card));
         button::Style { border, ..style }
     })
 }

@@ -1,14 +1,50 @@
 //! What the user clicks or types into.
 
 use iced::widget::text::{IntoFragment, Text};
-use iced::widget::{Button, Row, Space, button, row, text, text_input};
+use iced::widget::{Button, Row, Space, TextInput, button, row, text, text_input};
 use iced::{Alignment, Border, Color, Length};
 
 use crate::app::Message;
 use crate::ui::theme::{
-    ACCENT, BACKGROUND, BODY, FONT_MEDIUM, FONT_SEMIBOLD, HEADING, SMALL, SURFACE_RAISED,
+    ACCENT, BACKGROUND, BODY, FONT_MEDIUM, FONT_SEMIBOLD, HEADING, ITEM_GAP, SMALL, SURFACE_RAISED,
     TEXT_MUTED, TEXT_PRIMARY, TITLE, with_alpha,
 };
+
+/// What a control stands on. An outline on the page has the colour of a card, so on a card it
+/// would not be seen.
+#[derive(Clone, Copy)]
+pub(crate) enum Ground {
+    Page,
+    Card,
+}
+
+/// The outline of a control on `ground`.
+pub(crate) fn outline_color(ground: Ground) -> Color {
+    match ground {
+        Ground::Page => SURFACE_RAISED,
+        Ground::Card => with_alpha(TEXT_MUTED, 0.5),
+    }
+}
+
+/// What the page or the form is there for: white on orange.
+pub(crate) fn primary_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Message> {
+    let label = text(label)
+        .font(FONT_SEMIBOLD)
+        .size(BODY)
+        .color(Color::WHITE);
+    button(label).style(accent_btn_style).padding([8, 18])
+}
+
+/// Everything else that can be done, as high as [`primary_btn`].
+pub(crate) fn outline_btn<'a>(label: impl IntoFragment<'a>, ground: Ground) -> Button<'a, Message> {
+    let label = quiet(label, SMALL);
+    let style = move |theme: &iced::Theme, status| {
+        let style = outline_btn_style(theme, status);
+        let border = style.border.color(outline_color(ground));
+        button::Style { border, ..style }
+    };
+    button(label).style(style).padding([8, 12])
+}
 
 /// The button of a page that asks Harvest again.
 pub(crate) fn refresh_btn<'a>(label: impl IntoFragment<'a>) -> Button<'a, Message> {
@@ -29,7 +65,16 @@ pub(crate) fn year_switch<'a>(year: i32, previous: Message, next: Message) -> Ro
     .align_y(Alignment::Center)
 }
 
-/// One of many answers of which one is chosen; they share the width of the page.
+/// One of several answers of which one is chosen, or a switch.
+pub(crate) fn toggle<'a>(
+    label: impl IntoFragment<'a>,
+    is_on: bool,
+    press: Message,
+) -> Button<'a, Message> {
+    toggle_of(text(label), 6.0, is_on, press).padding([5, 14])
+}
+
+/// [`toggle`] for many answers, which share the width of the page.
 pub(crate) fn tab<'a>(
     label: impl IntoFragment<'a>,
     is_on: bool,
@@ -50,6 +95,22 @@ fn toggle_of(label: Text<'_>, radius: f32, is_on: bool, press: Message) -> Butto
             }
         })
         .on_press(press)
+}
+
+/// A field to type into, as high as [`primary_btn`].
+pub(crate) fn input<'a>(example: &str, value: &str) -> TextInput<'a, Message> {
+    let input = text_input(example, value).style(input_style);
+    input.size(BODY).padding([8, 10])
+}
+
+/// The end of a form.
+pub(crate) fn form_buttons<'a>(
+    submit: Button<'a, Message>,
+    cancel: Button<'a, Message>,
+) -> Row<'a, Message> {
+    row![submit, cancel]
+        .spacing(ITEM_GAP)
+        .align_y(Alignment::Center)
 }
 
 fn quiet<'a>(label: impl IntoFragment<'a>, size: f32) -> Text<'a> {

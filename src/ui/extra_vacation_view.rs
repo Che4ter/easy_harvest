@@ -3,15 +3,18 @@
 
 use easy_harvest_core::show::{Decimals, signed};
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Space, column, container, row, text, text_input};
+use iced::widget::{Column, Space, column, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
 use super::delete_question::{DeleteButton, Deletion};
+use super::kit::{
+    Ground, amount, body, caption, card, error_line, field_label, form_buttons, input, low_row,
+    muted, outline_btn, primary_btn, section_heading,
+};
 use super::member_card_view::at_the_end;
 use super::{
-    DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, balance_color, caption, card_btn_sm, card_style, field_label,
-    input_style, outline_btn_sm, primary_btn, section_heading,
+    DANGER, FONT_MEDIUM, ITEM_GAP, LIST_ROW_SPACING, SURFACE, SURFACE_RAISED, balance_color,
+    card_btn_sm, input_style,
 };
 use crate::app::{EasyHarvest, ExtraVacationForm, ExtraVacationMsg, ListEntry, Message, Person};
 use easy_harvest_core::state::extra_vacation::ExtraVacation;
@@ -28,7 +31,7 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
     // "Cancel" is in the form: here the second click of a double click would close it again.
     let button = (is_own && form.is_none()).then(|| {
         let open = ExtraVacationMsg::Open(who);
-        outline_btn_sm("+ Add days").on_press(Message::ExtraVacation(open))
+        outline_btn("+ Add days", Ground::Page).on_press(Message::ExtraVacation(open))
     });
     let heading = row![
         section_heading(format!("Extra vacation days {year}")),
@@ -41,11 +44,7 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
         .extra_vacation(who)
         .map_or(&[][..], |list| list.of_year(year));
     let list: Element<Message> = if entries.is_empty() {
-        text(format!("No extra vacation days for {year}."))
-            .font(FONT_REGULAR)
-            .size(13)
-            .color(TEXT_MUTED)
-            .into()
+        muted(format!("No extra vacation days for {year}.")).into()
     } else {
         let rows = entries.iter().map(|entry| {
             let deletion = is_own.then(|| deletion_of(state, who, entry, DeleteButton::Card));
@@ -54,7 +53,7 @@ pub(super) fn year_section(state: &EasyHarvest, year: i32) -> Element<'_, Messag
         Column::with_children(rows).spacing(LIST_ROW_SPACING).into()
     };
     column![heading, form.map(form_card), list]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .into()
 }
 
@@ -75,74 +74,50 @@ fn deletion_of(
 }
 
 fn entry_row(entry: &ExtraVacation, deletion: Option<Deletion>) -> Element<'_, Message> {
-    let days = text(format!("{} days", signed(entry.days, Decimals::Two)))
-        .font(FONT_SEMIBOLD)
-        .size(13)
-        .color(balance_color(entry.days, Decimals::Two))
-        .width(DAYS_WIDTH);
-    let note = text(&entry.note)
-        .font(FONT_REGULAR)
-        .size(13)
-        .color(TEXT_PRIMARY)
+    let days = format!("{} days", signed(entry.days, Decimals::Two));
+    let days = amount(days, balance_color(entry.days, Decimals::Two)).width(DAYS_WIDTH);
+    let note = body(&entry.note)
         .wrapping(Wrapping::WordOrGlyph)
         .width(Length::Fill);
     let row = row![days, note, deletion.as_ref().map(Deletion::button)]
-        .spacing(8)
+        .spacing(ITEM_GAP)
         .align_y(Alignment::Center);
     let row = match deletion {
         Some(deletion) => deletion.over(row, SURFACE_RAISED),
         None => row.into(),
     };
-    container(row)
-        .style(card_style)
-        .padding([8, 12])
-        .width(Length::Fill)
-        .into()
+    low_row(row).into()
 }
 
 fn form_card(form: &ExtraVacationForm) -> Element<'_, Message> {
     let save = || Message::ExtraVacation(ExtraVacationMsg::Save);
     let input = |example, value, typed: fn(String) -> ExtraVacationMsg| {
-        text_input(example, value)
+        input(example, value)
             .on_input(move |v| Message::ExtraVacation(typed(v)))
             .on_submit(save())
-            .style(input_style)
-            .size(13)
-            .padding([8, 10])
     };
-    let error = form.error.as_deref();
-    let error = error.map(|e| text(e).font(FONT_REGULAR).size(12).color(DANGER));
-    container(
-        column![
-            field_label(format!(
-                "Days in {} (negative to take away)",
-                form.year_input
-            )),
-            input(
-                "e.g. 5 or -2.5",
-                &form.days_input,
-                ExtraVacationMsg::DaysChanged
-            ),
-            field_label("Note"),
-            input(
-                "e.g. service anniversary",
-                &form.note_input,
-                ExtraVacationMsg::NoteChanged
-            ),
-            error,
-            row![
-                primary_btn("Add days").on_press(save()),
-                card_btn_sm("Cancel").on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        ]
-        .spacing(8),
-    )
-    .style(card_style)
-    .padding(14)
-    .width(Length::Fill)
-    .into()
+    let days_of = format!("Days in {} (negative to take away)", form.year_input);
+    let form = column![
+        field_label(days_of),
+        input(
+            "e.g. 5 or -2.5",
+            &form.days_input,
+            ExtraVacationMsg::DaysChanged
+        ),
+        field_label("Note"),
+        input(
+            "e.g. service anniversary",
+            &form.note_input,
+            ExtraVacationMsg::NoteChanged
+        ),
+        form.error.as_ref().map(error_line),
+        form_buttons(
+            primary_btn("Add days").on_press(save()),
+            outline_btn("Cancel", Ground::Card)
+                .on_press(Message::ExtraVacation(ExtraVacationMsg::Cancel)),
+        ),
+    ];
+    card(form.spacing(ITEM_GAP)).padding(14).into()
 }
 
 /// The part of a member's card: the entries of every year, the newest first. `None` while the
