@@ -88,6 +88,7 @@ fn field<'a>(
         .on_input(move |v| Message::Setup(on_input(v)))
         .on_submit(Message::Setup(SetupMsg::Next))
         .size(13)
+        .line_height(CONTROL_LINE)
         .padding([7, 8])
         .width(width)
         .align_x(side)

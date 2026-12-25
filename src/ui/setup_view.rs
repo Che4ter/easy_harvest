@@ -5,8 +5,8 @@ use iced::{Alignment, Element, Length};
 
 use super::search_field::search_field;
 use super::{
-    ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground, SECTION_GAP, TEXT_PRIMARY,
-    WARNING, accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
+    ACCENT, CONTROL_LINE, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, Ground, SECTION_GAP,
+    TEXT_PRIMARY, WARNING, accent_btn_style, accent_chip_style, caption, card_btn_sm, card_style,
     dropdown_container_style, field_label, input, input_style, outline_btn, outline_btn_style,
     primary_btn, suggestion_btn_style, with_alpha,
 };
@@ -255,6 +255,7 @@ fn field<'a>(
         .on_input(move |v| Message::Setup(on_input(v)))
         .on_submit(Message::Setup(SetupMsg::FitsMe))
         .size(13)
+        .line_height(CONTROL_LINE)
         .padding([7, 8])
         .align_x(Alignment::End)
         .style(input_style)
@@ -355,15 +356,15 @@ fn task_list(state: &EasyHarvest, has_search: bool) -> Element<'_, Message> {
     let search = state.setup.task_search.trim();
     let none = tasks.is_empty().then(|| -> Element<'_, Message> {
         let none = caption(format!("No task matches \"{search}\"."));
-        container(none).padding([6, 10]).into()
+        container(none).padding([8, 12]).into()
     });
     let rows = tasks.into_iter().map(|(id, name, project)| {
         let name = text(name).font(FONT_MEDIUM).size(13).color(TEXT_PRIMARY);
         let pick = SetupMsg::TaskPicked(TaskChoice::Task(*id));
         let is_chosen = state.setup.task == TaskChoice::Task(*id);
-        let choice = button(column![name, caption(project)].spacing(1))
+        let choice = button(column![name, caption(project)].spacing(2))
             .style(suggestion_btn_style)
-            .padding([6, 10])
+            .padding([8, 12])
             .width(Length::Fill)
             .on_press(Message::Setup(pick));
         let row = container(choice).width(Length::Fill);
@@ -374,7 +375,7 @@ fn task_list(state: &EasyHarvest, has_search: bool) -> Element<'_, Message> {
         }
     });
     let bar = scrollable::Scrollbar::new().width(4).scroller_width(4);
-    let list = scrollable(column(rows).push(none).spacing(1).padding(4))
+    let list = scrollable(column(rows).push(none).spacing(2).padding(4))
         .direction(scrollable::Direction::Vertical(bar));
     let height = if has_search {
         Length::Fixed(LIST_HEIGHT)
