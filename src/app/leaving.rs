@@ -240,7 +240,7 @@ impl EasyHarvest {
         let is_in_banner = self.notices.is_told(topic, failure);
         self.leaving.is_update_left_to_user = is_in_banner || self.page_with_form().is_none();
         if self.leaving.wish.take().is_some() {
-            self.notices.add_once(topic, failure);
+            self.notices.add(topic, failure);
             self.show_window()
         } else {
             Task::none()

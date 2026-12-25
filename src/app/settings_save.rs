@@ -113,7 +113,7 @@ impl EasyHarvest {
     /// Add [`SETTINGS_UNREADABLE`] to the error banner unless it shows already.
     pub(super) fn warn_settings_blocked(&mut self) {
         self.notices
-            .add_once(Topic::SettingsUnreadable, SETTINGS_UNREADABLE);
+            .add(Topic::SettingsUnreadable, SETTINGS_UNREADABLE);
     }
 
     /// [`Self::save_settings`]; a write error is added to the error banner.
@@ -122,7 +122,7 @@ impl EasyHarvest {
         let result = self.save_settings();
         if let Err(SettingsSaveError::Store(e)) = &result {
             self.notices
-                .add(Topic::SettingsSave, format!("Failed to save settings: {e}"));
+                .tell(Topic::SettingsSave, format!("Failed to save settings: {e}"));
         }
         result.is_ok()
     }

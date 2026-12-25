@@ -53,7 +53,7 @@ impl EasyHarvest {
                 into: *into,
                 is_calculated,
             };
-            self.notices.add_once(topic, line);
+            self.notices.add(topic, line);
             return Task::none();
         }
         if self.change_history_or_warn(|history| stale_years_of(history, who, Some(year))) {

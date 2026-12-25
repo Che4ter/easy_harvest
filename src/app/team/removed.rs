@@ -35,7 +35,7 @@ impl EasyHarvest {
     fn warn_member_removed(&mut self, name: &str) {
         let line =
             format!("{name} was removed on another computer, so nothing was changed for them.");
-        self.notices.add_once(Topic::MemberRemoved, line);
+        self.notices.add(Topic::MemberRemoved, line);
     }
 
     /// Takes over what other computers wrote into the team file. Returns whether it could be read.

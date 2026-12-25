@@ -42,7 +42,7 @@ fn open_month(
     let corrupt = problem.and_then(LoadProblem::into_corrupt);
     notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     if !fresh.is_loaded() {
-        notices.add(Topic::WorkDaySave(date), not_loaded(&fresh));
+        notices.tell(Topic::WorkDaySave(date), not_loaded(&fresh));
         return None;
     }
     if !fresh.was_read() && holds(in_memory, date) && in_memory.is_loaded() {
@@ -73,8 +73,10 @@ impl EasyHarvest {
     /// tried again, so its failure stays told.
     pub(super) fn save_work_month(&mut self, month: WorkDayStore, day: Option<Date>) -> bool {
         if let Err(e) = month.save(&self.settings.data_dir) {
-            let topic = day.map_or(Topic::Midnight, Topic::WorkDaySave);
-            self.notices.add(topic, save_failed(&e));
+            match day {
+                Some(day) => self.notices.tell(Topic::WorkDaySave(day), save_failed(&e)),
+                None => self.notices.add(Topic::Midnight, save_failed(&e)),
+            }
             return false;
         }
         if let Some(day) = day {

@@ -321,15 +321,16 @@ impl EasyHarvest {
 
     /// Adds an error to the error banner; returns whether there was none.
     pub(super) fn warn_history_not_saved(&mut self, saved: Result<(), HistorySaveError>) -> bool {
-        let (topic, text) = match saved {
+        match saved {
             Ok(()) => return true,
-            Err(e @ HistorySaveError::Unusable(_)) => (Topic::History, e.to_string()),
-            Err(e) => (
-                Topic::HistorySave,
-                format!("Failed to save the pensum history: {e}"),
-            ),
-        };
-        self.notices.add_once(topic, text);
+            Err(e @ HistorySaveError::Unusable(_)) => {
+                self.notices.add(Topic::History, e.to_string());
+            }
+            Err(e) => {
+                let text = format!("Failed to save the pensum history: {e}");
+                self.notices.tell(Topic::HistorySave, text);
+            }
+        }
         false
     }
 
@@ -410,7 +411,7 @@ impl EasyHarvest {
     /// Uses the history just loaded with `change`, or says that it cannot be used.
     fn use_loaded_history(&mut self, change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>)) {
         if let Some(banner) = self.pensum.banner() {
-            self.notices.add_once(Topic::History, banner);
+            self.notices.add(Topic::History, banner);
         }
         self.bring_pensum_up_to_date(change);
         self.fill_profile_form();

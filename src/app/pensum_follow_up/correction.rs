@@ -138,7 +138,7 @@ impl EasyHarvest {
         };
         if self.is_installing() {
             self.notices
-                .add_once(Topic::UpdateRuns, crate::app::leaving::UPDATE_RUNS);
+                .add(Topic::UpdateRuns, crate::app::leaving::UPDATE_RUNS);
             return Task::none();
         }
         let (client, user_id) = match self.own_requests(self.harvest_user_id) {

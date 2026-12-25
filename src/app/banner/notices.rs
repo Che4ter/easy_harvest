@@ -90,17 +90,11 @@ pub(crate) struct Notices {
 pub(crate) struct Closed(Vec<Line>);
 
 impl Notices {
-    /// `text` at the end.
+    /// `text` at the end, beside what is there about `topic`; a line that is there stays one.
     pub(crate) fn add(&mut self, topic: Topic, text: impl Into<String>) {
         let text = text.into();
-        self.lines.push(Line { topic, text });
-    }
-
-    /// [`Self::add`], unless this line is there already.
-    pub(crate) fn add_once(&mut self, topic: Topic, text: impl Into<String>) {
-        let text = text.into();
         if !self.is_told(topic, &text) {
-            self.add(topic, text);
+            self.lines.push(Line { topic, text });
         }
     }
 

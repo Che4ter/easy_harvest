@@ -147,7 +147,7 @@ impl EasyHarvest {
         if now != before {
             self.clear_history_banner();
             if let Some(notice) = now {
-                self.notices.add_once(Topic::History, notice);
+                self.notices.add(Topic::History, notice);
             }
         }
     }
@@ -193,7 +193,7 @@ impl EasyHarvest {
         if let Some(e) = &problem {
             tracing::warn!(error = %e, "could not take over the pensum history");
             if !was_told {
-                self.notices.add_once(Topic::HistoryNotRead, NOT_READ);
+                self.notices.add(Topic::HistoryNotRead, NOT_READ);
             }
         } else if was_told {
             self.notices.remove(Topic::HistoryNotRead);

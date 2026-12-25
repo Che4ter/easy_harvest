@@ -153,7 +153,7 @@ impl EasyHarvest {
     ) -> Task<Message> {
         // The banner has the notice about the history already, or gets it as it is elsewhere.
         if let (Err(YearError::NoHistory(_)), Some(notice)) = (&result, self.history_notice()) {
-            self.notices.add_once(Topic::History, notice);
+            self.notices.add(Topic::History, notice);
             return Task::none();
         }
         self.note_outcome(Topic::Overtime, "Could not load the overtime", &result);

@@ -346,6 +346,22 @@ fn a_save_of_the_pensum_history_that_works_takes_the_line_away() {
     assert_eq!(app.notices.text(), None);
 }
 
+/// The same failure again says nothing new.
+#[test]
+fn a_failure_that_comes_again_is_one_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.page = Page::Settings;
+    std::fs::create_dir(dir.path().join("settings.json")).unwrap();
+    std::fs::write(dir.path().join("work_days"), "not a folder").unwrap();
+    for _ in 0..2 {
+        drop(app.update(Message::Settings(SettingsMsg::TeamLeadModeToggle)));
+        drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    }
+    let shown = lines(&app);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+}
+
 /// An app that was started without a network, and the network.
 async fn started_offline(dir: &std::path::Path) -> (EasyHarvest, Log, Arc<AtomicBool>) {
     let (url, log, is_online) = harvest();

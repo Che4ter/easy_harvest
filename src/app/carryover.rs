@@ -239,7 +239,7 @@ impl EasyHarvest {
             }
             Person::Member(_) => {
                 self.notices
-                    .add_once(Topic::TeamCarryover, TEAM_CARRYOVER_FAILED);
+                    .add(Topic::TeamCarryover, TEAM_CARRYOVER_FAILED);
             }
         }
         self.notices.hide_closed();
