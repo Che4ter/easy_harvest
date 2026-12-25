@@ -377,6 +377,26 @@ fn the_same_note_of_a_later_split_is_no_new_line() {
     assert_eq!(shown.iter().filter(of_split).count(), 1, "{shown:?}");
 }
 
+/// What may be left in Harvest under another account says nothing about the one in use.
+#[tokio::test]
+async fn a_failure_of_an_account_that_was_left_stays_when_the_same_action_works_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let refused = |text: &str| Err(SaveError::Refused(text.into()));
+    let answer = EntryMsg::Deleted(5, refused("The lift is stuck."));
+    let late = app.answer_for_account(iced::Task::done(entry_msg(answer)));
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    finish(&mut app, late).await;
+    let left = "A booking was not deleted: The lift is stuck.";
+    assert_eq!(lines(&app), [left]);
+    drop(app.update(entry_msg(EntryMsg::Deleted(
+        5,
+        refused("The cake is a lie."),
+    ))));
+    drop(app.update(entry_msg(EntryMsg::Deleted(5, Ok(())))));
+    assert_eq!(lines(&app), [left]);
+}
+
 /// What the start reports and that logging is off are two things; each can go without the other.
 #[test]
 fn two_notices_of_the_start_are_two_lines_and_close_alone() {
