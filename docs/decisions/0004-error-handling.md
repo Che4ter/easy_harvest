@@ -207,7 +207,7 @@ Rules:
   file stays as it is, so the next kept load reports it.
 * When `settings.json` could not be read at startup (`SettingsFile::Unreadable`),
   the app runs on defaults and never writes the file that session: every
-  settings save, which goes through `EasyHarvest::save_settings`, and every
+  settings save, which goes through `EasyHarvest::change_settings`, and every
   data-folder change (in Settings or on the setup's first page after a log
   out, which then stays open) writes nothing and appends, once, `Settings file could
   not be read: changes are not saved. Restart the app once the file is

@@ -1,7 +1,6 @@
 //! The carryover somebody types for themselves: an official figure, or what they bring along from
 //! the time before the app. Its vacation is typed and kept in days.
 
-use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use super::pensum::{entry_mut, stale_from};
@@ -105,14 +104,6 @@ pub(super) fn typed_vacation_days(text: &str) -> Result<f64, CarryoverFormError>
         Some(_) => CarryoverFormError::VacationRange,
         None => CarryoverFormError::Vacation,
     })
-}
-
-/// Gives `year` the value it had before.
-fn put_back<T>(years: &mut BTreeMap<i32, T>, year: i32, before: Option<T>) {
-    match before {
-        Some(before) => drop(years.insert(year, before)),
-        None => drop(years.remove(&year)),
-    }
 }
 
 impl EasyHarvest {
@@ -258,13 +249,17 @@ impl EasyHarvest {
                 stale_from(own, is_change.then_some(year));
             }
         })?;
-        let entry_before = self.settings.carryover.insert(year, entry);
-        if let Err(e) = self.save_settings() {
-            put_back(&mut self.settings.carryover, year, entry_before);
+        let saved = self.change_settings(|settings| {
+            settings.carryover.insert(year, entry);
+        });
+        if let Err(e) = saved {
             // The days typed before belong to the entry that stays.
             self.change_history_or_warn(|history| {
                 if let Some(own) = entry_mut(history, Person::Own) {
-                    put_back(&mut own.typed_vacation, year, days_before);
+                    match days_before {
+                        Some(days) => own.typed_vacation.insert(year, days),
+                        None => own.typed_vacation.remove(&year),
+                    };
                 }
             });
             return Err(e.into());

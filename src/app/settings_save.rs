@@ -1,5 +1,5 @@
-//! The one way the app saves `settings.json`: only what this session changed, and
-//! never while the file could not be read at startup.
+//! The one way the app changes and saves `settings.json`: only what this session changed, and never
+//! while the file could not be read at startup.
 
 use super::{EasyHarvest, Topic};
 use easy_harvest_core::state::settings::Settings;
@@ -59,23 +59,36 @@ fn profile_of(settings: &Settings) -> Profile {
 }
 
 impl EasyHarvest {
-    /// Save the settings to `settings.json`, unless the file could not be
-    /// read at startup: then nothing is written and [`SETTINGS_UNREADABLE`]
-    /// is added to the error banner (once). Before the setup is finished nothing is written either.
-    pub(super) fn save_settings(&mut self) -> Result<(), SettingsSaveError> {
+    /// [`Self::change_store`] for the settings: `change` is made on a copy, which is saved and only
+    /// then takes the place of the ones in memory.
+    ///
+    /// # Errors
+    ///
+    /// The settings stay as they were, in memory too:
+    ///
+    /// - [`SettingsSaveError::Blocked`] while the file could not be read at startup: nothing is
+    ///   written, and [`SETTINGS_UNREADABLE`] is added to the error banner (once).
+    /// - [`SettingsSaveError::Store`] when the save failed.
+    pub(super) fn change_settings(
+        &mut self,
+        change: impl FnOnce(&mut Settings),
+    ) -> Result<(), SettingsSaveError> {
         if self.settings_writes == SettingsWrites::Blocked {
             self.warn_settings_blocked();
             return Err(SettingsSaveError::Blocked);
         }
+        let mut next = self.settings.clone();
+        change(&mut next);
         if self.is_setup_open() {
             // Kept in memory: the last button of the setup saves it.
+            self.settings = next;
             return Ok(());
         }
-        let profile = profile_of(&self.settings);
-        let corrupt = easy_harvest_store::settings::save_changes(
-            &mut self.settings,
-            &mut self.settings_seen,
-        )?;
+        let profile = profile_of(&next);
+        let mut seen = self.settings_seen.clone();
+        let corrupt = easy_harvest_store::settings::save_changes(&mut next, &mut seen)?;
+        self.settings = next;
+        self.settings_seen = seen;
         self.notices.remove(Topic::SettingsSave);
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.reread_history_if_changed_outside();
@@ -116,10 +129,25 @@ impl EasyHarvest {
             .add(Topic::SettingsUnreadable, SETTINGS_UNREADABLE);
     }
 
+    /// Saves what the app changed in the settings in memory; that stays there also after an error.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::change_settings`].
+    pub(super) fn save_settings(&mut self) -> Result<(), SettingsSaveError> {
+        self.change_settings(|_| {})
+    }
+
     /// [`Self::save_settings`]; a write error is added to the error banner.
     /// Returns whether the settings were saved.
     pub(super) fn save_settings_or_warn(&mut self) -> bool {
-        let result = self.save_settings();
+        self.change_settings_or_warn(|_| {})
+    }
+
+    /// [`Self::change_settings`]; a write error is added to the error banner. Returns whether the
+    /// settings were saved.
+    pub(super) fn change_settings_or_warn(&mut self, change: impl FnOnce(&mut Settings)) -> bool {
+        let result = self.change_settings(change);
         if let Err(SettingsSaveError::Store(e)) = &result {
             self.notices
                 .tell(Topic::SettingsSave, format!("Failed to save settings: {e}"));
