@@ -144,12 +144,7 @@ fn day_lock_badge(entries: &[TimeEntry]) -> Option<Element<'static, Message>> {
     };
     let badge = container(text(label).font(FONT_MEDIUM).size(12).color(color))
         .style(move |_| container::Style {
-            background: Some(iced::Background::Color(Color {
-                r: color.r,
-                g: color.g,
-                b: color.b,
-                a: 0.15,
-            })),
+            background: Some(iced::Background::Color(with_alpha(color, 0.12))),
             border: iced::Border {
                 color,
                 width: 1.0,
@@ -767,7 +762,7 @@ fn entry_form_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Element<'
         "New Entry"
     };
 
-    let heading = text(title).font(FONT_SEMIBOLD).size(16).color(TEXT_PRIMARY);
+    let heading = text(title).font(FONT_SEMIBOLD).size(14).color(TEXT_PRIMARY);
 
     let templates_section = template_chips(state, form);
 
@@ -1119,7 +1114,7 @@ fn date_picker_header<'a>(year: i32, month: u32) -> Element<'a, Message> {
         Space::new().width(Length::Fill),
         text(format!("{} {year}", month_name(month)))
             .font(FONT_SEMIBOLD)
-            .size(15)
+            .size(14)
             .color(TEXT_PRIMARY),
         Space::new().width(Length::Fill),
         nav_arrow_btn("›").on_press(Message::Nav(NavMsg::DatePickerMonthNext)),
@@ -1191,7 +1186,7 @@ fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
     container(
         text(label.to_string())
             .font(FONT_MEDIUM)
-            .size(11)
+            .size(12)
             .color(color)
             .wrapping(iced::widget::text::Wrapping::None),
     )
@@ -1200,11 +1195,11 @@ fn status_badge(label: &str, color: Color) -> Element<'static, Message> {
         border: iced::Border {
             color,
             width: 1.0,
-            radius: 3.0.into(),
+            radius: 4.0.into(),
         },
         ..Default::default()
     })
-    .padding([1, 5])
+    .padding([1, 6])
     .into()
 }
 
