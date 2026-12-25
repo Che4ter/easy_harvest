@@ -21,4 +21,4 @@ long-files 126 0  # took the place of file-size-budget.txt
 dates-as-text 13 0
 system-branches 12 10
 unused-public 8 0
-empty-spaces 17 0
+empty-spaces 13 0

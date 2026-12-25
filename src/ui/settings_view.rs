@@ -355,15 +355,10 @@ fn team_lead_mode_section(state: &EasyHarvest) -> Element<'_, Message> {
 fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
     let add_form = &state.team.add_form;
 
-    let error_el: Element<Message> = if let Some(err) = &add_form.error {
-        text(err.clone())
-            .font(FONT_REGULAR)
-            .size(12)
-            .color(DANGER)
-            .into()
-    } else {
-        Space::new().into()
-    };
+    let error_el = add_form
+        .error
+        .as_ref()
+        .map(|err| text(err.clone()).font(FONT_REGULAR).size(12).color(DANGER));
 
     let add_row = column![
         row![
@@ -476,8 +471,8 @@ fn roster_picker_el(state: &EasyHarvest) -> Element<'_, Message> {
 }
 
 /// Roster picker: the status line for a failed, loading or empty team directory.
-fn roster_status(state: &EasyHarvest) -> Element<'_, Message> {
-    if let Some(err) = &state.team.directory_error {
+fn roster_status(state: &EasyHarvest) -> Option<Element<'_, Message>> {
+    let status = if let Some(err) = &state.team.directory_error {
         text(format!("Could not load directory: {err}"))
             .font(FONT_REGULAR)
             .size(12)
@@ -496,16 +491,15 @@ fn roster_status(state: &EasyHarvest) -> Element<'_, Message> {
             .color(TEXT_MUTED)
             .into()
     } else {
-        Space::new().into()
-    }
+        return None;
+    };
+    Some(status)
 }
 
 /// Roster picker: the dropdown of active directory users matching the query who are not on the team yet.
-fn roster_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
+fn roster_suggestions(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let query = state.team.directory_query.trim().to_lowercase();
-    if query.is_empty() {
-        Space::new().into()
-    } else {
+    (!query.is_empty()).then(|| {
         let existing_ids: std::collections::HashSet<i64> = state
             .team_settings
             .members
@@ -558,7 +552,7 @@ fn roster_suggestions(state: &EasyHarvest) -> Element<'_, Message> {
                 .width(Length::Fill)
                 .into()
         }
-    }
+    })
 }
 
 // ── Harvest web address ──────────────────────────────────────────────────────

@@ -59,11 +59,8 @@ fn member_card<'a>(
 ) -> Element<'a, Message> {
     let member_stats = state.team.stats.get(&member.harvest_user_id);
 
-    let warn: Element<Message> = if member.missing_carryover_for(year) {
-        text("⚠").size(14).color(WARNING).into()
-    } else {
-        Space::new().into()
-    };
+    let is_missing = member.missing_carryover_for(year);
+    let warn = is_missing.then(|| text("⚠").size(14).color(WARNING));
 
     let name = text(member.display_name.clone())
         .font(FONT_SEMIBOLD)
