@@ -1,19 +1,14 @@
+use easy_harvest_core::show::{h_mm, month_abbr, percent};
 use iced::alignment::Horizontal;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Color, Element, Length};
 
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
-    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, format_hhmm, list_row_style,
-    nav_arrow_btn, percent, progress_bar, refresh_btn, stat_chip, toggle_active_style,
-    toggle_inactive_style,
+    SECTION_GAP, SUCCESS, TEXT_MUTED, TEXT_PRIMARY, caption, list_row_style, nav_arrow_btn,
+    progress_bar, refresh_btn, stat_chip, toggle_active_style, toggle_inactive_style,
 };
 use crate::app::{BillableMsg, BillableSummary, EasyHarvest, Message, Page};
-
-/// Month abbreviations for the month selector.
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let year_row = year_selector(state);
@@ -92,10 +87,10 @@ fn month_selector<'a>(selected_month: Option<u32>) -> Element<'a, Message> {
         let active = selected_month.is_none();
         month_tab_btn("All", active, Message::Billable(BillableMsg::MonthClear))
     })
-    .chain((1_u32..).zip(MONTHS).map(|(m, abbr)| {
+    .chain((1..=12).map(|m| {
         let active = selected_month == Some(m);
         month_tab_btn(
-            abbr,
+            month_abbr(m),
             active,
             Message::Billable(BillableMsg::MonthSelected(m)),
         )
@@ -141,14 +136,14 @@ fn summary_chips<'a>(summary: &BillableSummary, tint: Color) -> Element<'a, Mess
     row![
         stat_chip(
             "Billable",
-            format_hhmm(billable_hours),
+            h_mm(billable_hours),
             format!("({billable_hours:.1}h)"),
             ACCENT
         ),
         Space::new().width(8).height(8),
         stat_chip(
             "Non-billable",
-            format_hhmm(non_billable_hours),
+            h_mm(non_billable_hours),
             format!("({non_billable_hours:.1}h)"),
             TEXT_MUTED
         ),
@@ -190,16 +185,12 @@ fn project_row<'a>(
                 .spacing(2)
                 .width(Length::Fill),
                 column![
-                    text(format!(
-                        "{} / {}",
-                        format_hhmm(billable_h),
-                        format_hhmm(total_h)
-                    ))
-                    .font(FONT_SEMIBOLD)
-                    .size(13)
-                    .color(ACCENT)
-                    .width(Length::Fill)
-                    .align_x(Horizontal::Right),
+                    text(format!("{} / {}", h_mm(billable_h), h_mm(total_h)))
+                        .font(FONT_SEMIBOLD)
+                        .size(13)
+                        .color(ACCENT)
+                        .width(Length::Fill)
+                        .align_x(Horizontal::Right),
                     text(format!("{} billable", percent(pct, 0)))
                         .font(FONT_REGULAR)
                         .size(12)

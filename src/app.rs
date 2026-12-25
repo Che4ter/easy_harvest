@@ -1,10 +1,5 @@
-use iced::widget::{button, container, row, text};
-use iced::{self, Color, Element, Subscription, Task, Theme, keyboard, window};
+use iced::{self, Element, Subscription, Task, keyboard, window};
 
-use crate::ui::{
-    ACCENT, BACKGROUND, DANGER, SUCCESS, TEXT_PRIMARY, billable_view, bookings_view, day_view,
-    project_tracking_view, settings_view, stats_view, team_view, vacation_view,
-};
 use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, UpdateTimeEntry};
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
@@ -399,22 +394,6 @@ pub(crate) struct EasyHarvest {
     pub tray: Option<TrayLink>,
 }
 
-// ── Theme ─────────────────────────────────────────────────────────────────────
-
-fn app_theme() -> Theme {
-    Theme::custom(
-        "EasyHarvest".to_string(),
-        iced::theme::Palette {
-            background: BACKGROUND,
-            text: TEXT_PRIMARY,
-            primary: ACCENT,
-            success: SUCCESS,
-            warning: ACCENT,
-            danger: DANGER,
-        },
-    )
-}
-
 // ── Run ───────────────────────────────────────────────────────────────────────
 
 /// The Inter weights the app uses.
@@ -447,10 +426,6 @@ fn window_title(_state: &EasyHarvest, _window: window::Id) -> String {
     "Easy Harvest".to_string()
 }
 
-fn window_theme(_state: &EasyHarvest, _window: window::Id) -> Theme {
-    app_theme()
-}
-
 /// Run the application until its last window closes. `no_guard` is why a second running copy
 /// cannot be noticed, for the log.
 ///
@@ -465,10 +440,10 @@ pub fn run(no_guard: Option<String>) -> iced::Result {
     let boot = move || EasyHarvest::new(no_guard.as_deref());
     iced::daemon(boot, EasyHarvest::update, EasyHarvest::view)
         .title(window_title)
-        .theme(window_theme)
+        .theme(view::window_theme)
         .font(regular)
         .font(medium)
-        .default_font(crate::ui::FONT_REGULAR)
+        .default_font(view::DEFAULT_FONT)
         .subscription(EasyHarvest::subscription)
         .run()
 }

@@ -1,5 +1,6 @@
 //! The Bookings page: what is booked on the chosen projects, by day.
 
+use easy_harvest_core::show::h_mm;
 use iced::widget::{
     Space, button, column, container, pick_list, row, scrollable, text, text_input,
 };
@@ -12,7 +13,7 @@ use super::settings_view::card_switch;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     PAGE_PADDING_END, SECTION_GAP, SUCCESS, SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, WARNING, caption, card_btn_sm, fmt_hm, input_style, list_row_style, refresh_btn,
+    TEXT_PRIMARY, WARNING, caption, card_btn_sm, input_style, list_row_style, refresh_btn,
     toggle_active_style, toggle_inactive_style, with_alpha,
 };
 use crate::app::{
@@ -283,7 +284,7 @@ fn sums(page: &BookingsPageState) -> Element<'_, Message> {
 }
 
 fn hours<'a>(hours: f64) -> text::Text<'a, iced::Theme, iced::Renderer> {
-    text(fmt_hm(hours)).size(13).color(TEXT_PRIMARY)
+    text(h_mm(hours)).size(13).color(TEXT_PRIMARY)
 }
 
 /// What went wrong, and the button to load again.

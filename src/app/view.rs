@@ -1,15 +1,16 @@
 use super::banner::Notice;
 use super::{
-    Color, ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg,
-    UnsubmittedMsg, UpdateState, billable_view, bookings_view, button, container, day_view,
-    project_tracking_view, row, settings_view, stats_view, team_view, text, vacation_view, window,
-    without_full_stop,
+    ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg, UnsubmittedMsg,
+    UpdateState, window, without_full_stop,
 };
-// Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use crate::ui::{
-    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SURFACE, SURFACE_RAISED, TEXT_MUTED,
-    WARNING,
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SUCCESS, SURFACE, SURFACE_RAISED,
+    TEXT_MUTED, TEXT_PRIMARY, WARNING, billable_view, bookings_view, day_view,
+    project_tracking_view, settings_view, stats_view, team_view, vacation_view,
 };
+use iced::widget::{button, container, row, text};
+use iced::{Color, Theme};
+// Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use easy_harvest_core::unsubmitted::harvest_site;
 use iced::widget::column;
 
@@ -20,6 +21,26 @@ mod tests;
 const UNKNOWN_ZONE_NOTICE: &str = "The time zone of this computer is not known, so the app counts in UTC. Work times can be wrong by hours. Set the time zone in the system settings.";
 
 // ── View ──────────────────────────────────────────────────────────────────────
+
+pub(super) const DEFAULT_FONT: iced::Font = FONT_REGULAR;
+
+pub(super) fn window_theme(_state: &EasyHarvest, _window: window::Id) -> Theme {
+    app_theme()
+}
+
+pub(super) fn app_theme() -> Theme {
+    Theme::custom(
+        "EasyHarvest".to_string(),
+        iced::theme::Palette {
+            background: BACKGROUND,
+            text: TEXT_PRIMARY,
+            primary: ACCENT,
+            success: SUCCESS,
+            warning: ACCENT,
+            danger: DANGER,
+        },
+    )
+}
 
 impl EasyHarvest {
     pub(crate) fn view(&self, _window: window::Id) -> Element<'_, Message> {

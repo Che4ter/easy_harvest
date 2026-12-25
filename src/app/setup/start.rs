@@ -8,7 +8,7 @@ use crate::app::carryover_form::{
 };
 use crate::app::profile::{check_start_day, field_text, parse_day};
 use crate::app::settings::ProfileError;
-use crate::ui::month_name;
+use easy_harvest_core::show::month_name;
 use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 

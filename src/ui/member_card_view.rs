@@ -1,6 +1,7 @@
 //! The card of a team member in the settings: pensum, first work day, carryovers, overtime
 //! adjustments and extra vacation days.
 
+use easy_harvest_core::show::{Decimals, signed};
 use iced::widget::{Row, Space, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -8,8 +9,8 @@ use super::carryover_view::{carried_vacation_color, empty_years_note};
 use super::delete_question::{DeleteButton, Deletion};
 use super::settings_view::surface_style;
 use super::{
-    DANGER, Decimals, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY, WARNING,
-    balance_color, caption, card_btn_sm, field_label, input_style, signed,
+    DANGER, FONT_MEDIUM, FONT_SEMIBOLD, LIST_ROW_SPACING, SURFACE, TEXT_PRIMARY, WARNING,
+    balance_color, caption, card_btn_sm, field_label, input_style,
 };
 use super::{extra_vacation_view, pensum_view};
 use crate::app::{EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, Person, TeamMsg};

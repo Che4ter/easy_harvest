@@ -63,10 +63,6 @@ pub enum Weekday {
     Sunday,
 }
 
-const MONTH_ABBREV: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
 const SECONDS_PER_DAY: i64 = 86_400;
 
 impl Weekday {
@@ -239,11 +235,7 @@ impl Date {
     /// English three-letter month name (`Jan` .. `Dec`).
     #[must_use]
     pub(crate) fn month_abbrev(self) -> &'static str {
-        usize::from(self.0.month().unsigned_abs())
-            .checked_sub(1)
-            .and_then(|index| MONTH_ABBREV.get(index))
-            .copied()
-            .unwrap_or_default()
+        crate::show::month_abbr(self.month())
     }
 
     /// Parses `YYYY-MM-DD` (single-digit month and day accepted; chrono's

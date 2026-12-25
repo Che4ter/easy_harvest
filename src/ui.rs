@@ -30,9 +30,7 @@ pub(crate) use theme::{
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 
-use amount::percent;
-pub(crate) use amount::{Decimals, is_negative, signed, unsigned};
-use amount::{balance_color, is_nothing};
+use amount::balance_color;
 use iced::widget::{Space, button, column, container, row, stack, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding};
 
@@ -60,59 +58,6 @@ pub(crate) const SECTION_GAP: f32 = 12.0;
 pub(crate) const LIST_ROW_SPACING: f32 = 4.0;
 /// Spacing between a field label and its input in paired `column![label, input]` patterns.
 pub(crate) const FORM_FIELD_GAP: f32 = 4.0;
-
-// ── Date helpers ─────────────────────────────────────────────────────────────
-
-/// Format decimal hours as `h:mm` (e.g. 6.6 → "6:36", -0.25 → "-0:15").
-pub(crate) fn fmt_hm(hours: f64) -> String {
-    let sign = if hours < 0.0 { "-" } else { "" };
-    let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(hours.abs());
-    let h = total_mins / 60;
-    let m = total_mins % 60;
-    format!("{sign}{h}:{m:02}")
-}
-
-pub(crate) fn month_name(m: u32) -> &'static str {
-    match m {
-        1 => "January",
-        2 => "February",
-        3 => "March",
-        4 => "April",
-        5 => "May",
-        6 => "June",
-        7 => "July",
-        8 => "August",
-        9 => "September",
-        10 => "October",
-        11 => "November",
-        _ => "December",
-    }
-}
-
-pub fn month_abbr(m: u32) -> &'static str {
-    match m {
-        1 => "Jan",
-        2 => "Feb",
-        3 => "Mar",
-        4 => "Apr",
-        5 => "May",
-        6 => "Jun",
-        7 => "Jul",
-        8 => "Aug",
-        9 => "Sep",
-        10 => "Oct",
-        11 => "Nov",
-        _ => "Dec",
-    }
-}
-
-// ── Time helpers ──────────────────────────────────────────────────────────────
-
-/// Convert decimal hours to "H:MM" string (e.g. 2.5 → "2:30").
-/// Always non-negative; delegates to `fmt_hm` which handles the arithmetic.
-pub(crate) fn format_hhmm(hours: f64) -> String {
-    fmt_hm(hours)
-}
 
 // ── Shared style functions ────────────────────────────────────────────────────
 
@@ -793,65 +738,5 @@ mod tests {
         assert_eq!(permille(-0.3), 0);
         assert_eq!(permille(f64::NAN), 0);
         assert_eq!(permille(f64::INFINITY), 1000);
-    }
-
-    // --- format_hhmm ---
-
-    #[test]
-    fn format_hhmm_whole_hours() {
-        assert_eq!(format_hhmm(0.0), "0:00");
-        assert_eq!(format_hhmm(1.0), "1:00");
-        assert_eq!(format_hhmm(8.0), "8:00");
-    }
-
-    #[test]
-    fn format_hhmm_half_hours() {
-        assert_eq!(format_hhmm(0.5), "0:30");
-        assert_eq!(format_hhmm(2.5), "2:30");
-    }
-
-    #[test]
-    fn format_hhmm_quarter_hours() {
-        assert_eq!(format_hhmm(1.25), "1:15");
-        assert_eq!(format_hhmm(1.75), "1:45");
-    }
-
-    #[test]
-    fn format_hhmm_arbitrary_decimals() {
-        // 7.75h = 7:45
-        assert_eq!(format_hhmm(7.75), "7:45");
-        // 0.1h = 6 minutes
-        assert_eq!(format_hhmm(0.1), "0:06");
-    }
-
-    #[test]
-    fn format_hhmm_large_values() {
-        assert_eq!(format_hhmm(12.0), "12:00");
-        assert_eq!(format_hhmm(100.5), "100:30");
-    }
-
-    #[test]
-    fn what_is_shown_is_read_back() {
-        // format_hhmm(2.5) = "2:30", hours("2:30") = 2.5
-        let original = 2.5;
-        let formatted = format_hhmm(original);
-        let parsed = easy_harvest_core::typed::hours(&formatted).unwrap();
-        assert!((parsed - original).abs() < 1e-9);
-    }
-
-    // --- fmt_hm negative values ---
-
-    #[test]
-    fn fmt_hm_negative() {
-        assert_eq!(fmt_hm(-2.5), "-2:30");
-        assert_eq!(fmt_hm(-0.25), "-0:15");
-        assert_eq!(fmt_hm(-8.0), "-8:00");
-    }
-
-    #[test]
-    fn fmt_hm_positive_unchanged() {
-        // Positive values must not get a sign prefix.
-        assert_eq!(fmt_hm(1.5), "1:30");
-        assert_eq!(fmt_hm(0.0), "0:00");
     }
 }

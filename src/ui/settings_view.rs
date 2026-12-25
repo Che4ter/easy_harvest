@@ -1,12 +1,13 @@
+use easy_harvest_core::show::{h_mm, month_abbr};
 use iced::widget::{Column, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length, Padding};
 
 use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, PAGE_PADDING_END,
     SECTION_GAP, SUCCESS, SURFACE, TEXT_MUTED, TEXT_PRIMARY, caption, card_btn_sm, card_style,
-    card_style_bordered, dropdown_container_style, field_label, input_style, month_abbr,
-    nav_arrow_btn, primary_btn, section_heading, suggestion_btn_style, toggle_active_style,
-    toggle_inactive_style, with_alpha,
+    card_style_bordered, dropdown_container_style, field_label, input_style, nav_arrow_btn,
+    primary_btn, section_heading, suggestion_btn_style, toggle_active_style, toggle_inactive_style,
+    with_alpha,
 };
 use super::{
     carryover_view, connect_view, data_folder_view, member_card_view, pensum_view, setup_view,
@@ -100,8 +101,8 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let today = state.now.date();
     let hours = state.work_hours(Person::Own);
-    let daily = super::format_hhmm(hours.daily_hours(today));
-    let weekly = super::format_hhmm(hours.weekly_hours(today));
+    let daily = h_mm(hours.daily_hours(today));
+    let weekly = h_mm(hours.weekly_hours(today));
     let vacation = state
         .vacation_entitlement(Person::Own, today.year())
         .map_or_default(|days| format!(" · {days:.1} vacation days"));

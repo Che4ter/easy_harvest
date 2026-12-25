@@ -9,6 +9,7 @@ pub mod models;
 pub mod pensum;
 pub mod search;
 pub mod secret;
+pub mod show;
 pub mod state;
 pub mod stats;
 pub mod time;

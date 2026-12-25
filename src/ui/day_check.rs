@@ -1,6 +1,7 @@
 //! The entries of the day below the entry form, after a create request without an answer: the user
 //! sees whether the entry exists without losing what was typed.
 
+use easy_harvest_core::show::h_mm;
 use iced::Element;
 use iced::widget::{column, text};
 
@@ -18,7 +19,7 @@ pub(super) fn view<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Element<'a, 
         list = list.push(caption("No entries"));
     }
     for entry in &state.entries {
-        let hours = super::format_hhmm(state.live_hours(entry));
+        let hours = h_mm(state.live_hours(entry));
         let note = entry.notes.as_deref().unwrap_or_default();
         list = list.push(
             text(format!(

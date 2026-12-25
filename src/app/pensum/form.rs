@@ -8,8 +8,8 @@ use super::{
     EasyHarvest, HistorySaveError, Message, Page, Person, Task, entry_mut, old_carryover,
     percentage_text,
 };
-use crate::ui::month_name;
 use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
+use easy_harvest_core::show::month_name;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 

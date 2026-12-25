@@ -753,7 +753,7 @@ async fn test_month_summaries_match_ytd_total() {
     for (month, m) in (1_u32..).zip(months.iter()) {
         println!(
             "  {:>3}: booked={:.2}h  expected={:.2}h  delta={:+.2}h",
-            easy_harvest::month_abbr(month),
+            easy_harvest_core::show::month_abbr(month),
             m.total_hours,
             m.expected_hours,
             m.balance_hours

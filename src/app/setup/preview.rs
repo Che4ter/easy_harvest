@@ -1,5 +1,6 @@
 //! The balance on the last page of the setup, calculated before anything is saved.
 
+use easy_harvest_core::show::{Decimals, is_negative, signed};
 use std::pin::pin;
 use std::time::Duration;
 
@@ -12,7 +13,6 @@ use crate::app::pensum::{JustRead, entry_mut, remove_before_start};
 use crate::app::person::YearInputs;
 use crate::app::tasks::{calculate_year, load_bookings};
 use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, without_full_stop};
-use crate::ui::{Decimals, is_negative, signed};
 use easy_harvest_core::state::pensum_history::CalculatedWith;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};

@@ -5,6 +5,7 @@ use super::{
     TimeEntry,
 };
 use crate::app::Topic;
+use easy_harvest_core::show::{h_mm, minutes};
 use easy_harvest_core::typed;
 
 // ── Entry form ──────────────────────────────────────────────────────────────
@@ -71,7 +72,7 @@ impl EntryForm {
             .find(|(_, o)| o.project_id == entry.project.id && o.task_id == entry.task.id);
         let idx = found.map(|(i, _)| i);
         let key = Some((entry.project.id, entry.task.id));
-        let shown = crate::ui::format_hhmm(hours);
+        let shown = h_mm(hours);
         Self {
             editing_id: Some(entry.id),
             project_query: found.map_or(display, |(_, o)| o.search_text.clone()),
@@ -441,11 +442,9 @@ impl EasyHarvest {
             return Task::none();
         }
         let remaining = self.hours_to_fill();
-        let total_mins = easy_harvest_core::state::work_day::hours_to_minutes(remaining);
-        let h = total_mins / 60;
-        let m = total_mins % 60;
+        let total = easy_harvest_core::state::work_day::hours_to_minutes(remaining);
         if let Some(form) = &mut self.entry_form {
-            form.hours_input = format!("{h}:{m:02}");
+            form.hours_input = minutes(total);
         }
         Task::none()
     }

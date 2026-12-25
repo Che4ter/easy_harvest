@@ -1,3 +1,4 @@
+use easy_harvest_core::show::{h_mm, percent};
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::state::project_tracking_layout::CardKey;
 use iced::widget::{
@@ -11,10 +12,9 @@ use super::search_field::search_field;
 use super::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING,
     OTHERS_COLOR, PAGE_PADDING, SECTION_GAP, SPLIT_PALETTE, SUCCESS, SURFACE_RAISED, TEXT_MUTED,
-    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, format_hhmm, input_style,
-    nav_arrow_btn, outline_btn_sm, percent, primary_btn, progress_bar, refresh_btn,
-    section_heading, stacked_progress_bar, toggle_active_style, toggle_inactive_style,
-    unseen_badge,
+    TEXT_PRIMARY, badge, caption, card_btn_sm, card_style, field_label, input_style, nav_arrow_btn,
+    outline_btn_sm, primary_btn, progress_bar, refresh_btn, section_heading, stacked_progress_bar,
+    toggle_active_style, toggle_inactive_style, unseen_badge,
 };
 use crate::app::{
     AccountRequest, BudgetForm, BudgetSummary, DragState, EasyHarvest, ListEntry, ManagedLoad,
@@ -312,15 +312,9 @@ fn usage_color(pct: f64) -> Color {
 
 fn remaining_label(remaining_hours: f64) -> Element<'static, Message> {
     let (label, color) = if remaining_hours >= 0.0 {
-        (
-            format!("{} remaining", format_hhmm(remaining_hours)),
-            SUCCESS,
-        )
+        (format!("{} remaining", h_mm(remaining_hours)), SUCCESS)
     } else {
-        (
-            format!("{} over budget", format_hhmm(-remaining_hours)),
-            DANGER,
-        )
+        (format!("{} over budget", h_mm(-remaining_hours)), DANGER)
     };
     text(label).font(FONT_SEMIBOLD).size(13).color(color).into()
 }
@@ -382,7 +376,7 @@ fn split_legend<'a>(segments: &[(&'a Segment, Color)], approximate: bool) -> Ele
         .map(|(s, color)| {
             row![
                 text("■").font(FONT_REGULAR).size(12).color(*color),
-                text(format!("{} {prefix}{}", s.label, format_hhmm(s.hours)))
+                text(format!("{} {prefix}{}", s.label, h_mm(s.hours)))
                     .font(FONT_REGULAR)
                     .size(12)
                     .color(TEXT_MUTED),
@@ -452,7 +446,7 @@ fn managed_card<'a>(
     let mut body = column![header].spacing(8);
     // What is used of a personal budget is known only from the user's own hours.
     if m.personal && !matches!(split, Some(SplitState::Ready(_))) {
-        let budget = text(format!("Budget: {}", format_hhmm(m.budget_hours)))
+        let budget = text(format!("Budget: {}", h_mm(m.budget_hours)))
             .font(FONT_REGULAR)
             .size(13)
             .color(TEXT_MUTED);
@@ -497,8 +491,8 @@ fn managed_card<'a>(
             Space::new().width(Length::Fill),
             text(format!(
                 "{} / {}",
-                format_hhmm(m.spent_hours),
-                format_hhmm(m.budget_hours)
+                h_mm(m.spent_hours),
+                h_mm(m.budget_hours)
             ))
             .font(FONT_REGULAR)
             .size(13)
@@ -605,8 +599,8 @@ fn budget_card<'a>(
         row![
             text(format!(
                 "{} of {} used",
-                format_hhmm(summary.used_hours),
-                format_hhmm(summary.budget.budget_hours),
+                h_mm(summary.used_hours),
+                h_mm(summary.budget.budget_hours),
             ))
             .font(FONT_REGULAR)
             .size(13)
@@ -645,7 +639,7 @@ fn empty_budget_card<'a>(
     hours: Hours<'_>,
     place: Place,
 ) -> Element<'a, Message> {
-    let budget = format!("Budget: {}", format_hhmm(budget_hours));
+    let budget = format!("Budget: {}", h_mm(budget_hours));
     let (budget, note) = match hours {
         Hours::Loading => (format!("{budget} — loading…"), None),
         Hours::Missing(None) => (format!("{budget} — press Refresh to load data"), None),

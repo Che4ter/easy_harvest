@@ -15,7 +15,8 @@ use iced::{Event, Point, Rectangle, Renderer, Size, Theme, mouse, window};
 use iced_runtime::user_interface::{Cache, State, UserInterface};
 
 use super::drawn::new_renderer;
-use super::{EasyHarvest, Message, app_theme};
+use super::view::app_theme;
+use super::{EasyHarvest, Message};
 
 /// The smallest window and a new one.
 const WIDTHS: [u16; 2] = [480, 520];

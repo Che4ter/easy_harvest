@@ -1,3 +1,4 @@
+use easy_harvest_core::show::{h_mm, minutes, month_name};
 use iced::widget::{
     Space, button, column, combo_box, container, row, scrollable, text, text_input,
 };
@@ -17,8 +18,8 @@ use super::{
     ACCENT, DANGER, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, LIST_ROW_SPACING, SUCCESS, SURFACE,
     SURFACE_HOVER, SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING, caption, compact_ghost_btn,
     delete_question::delete_question, dropdown_container_style, field_label, ghost_btn_lg,
-    list_row_style, month_name, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker,
-    section_heading, suggestion_btn_style, with_alpha,
+    list_row_style, nav_arrow_btn, primary_btn_lg, progress_bar_with_marker, section_heading,
+    suggestion_btn_style, with_alpha,
 };
 
 /// Border shared by the template chips and the "More" list.
@@ -183,7 +184,7 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let (worked_text, font, worked_color) = if phase == WorkPhase::NotStarted {
         ("Not started".to_owned(), FONT_REGULAR, TEXT_MUTED)
     } else {
-        let worked = format!("{} worked", super::fmt_hm(worked_h));
+        let worked = format!("{} worked", h_mm(worked_h));
         (worked, FONT_MEDIUM, TEXT_PRIMARY)
     };
     let worked_label = text(worked_text).font(font).size(13).color(worked_color);
@@ -216,12 +217,12 @@ fn booked_label(phase: WorkPhase, worked: f64, booked: f64, booked_work: f64) ->
     let to_book = worked - booked_work;
     if phase == WorkPhase::NotStarted {
         let has_hours = booked >= 0.01;
-        let sum = has_hours.then(|| format!("{} booked", super::fmt_hm(booked)));
+        let sum = has_hours.then(|| format!("{} booked", h_mm(booked)));
         (sum.unwrap_or_default(), SUCCESS)
     } else if to_book > 0.01 {
-        (format!("{} to book", super::fmt_hm(to_book)), DANGER)
+        (format!("{} to book", h_mm(to_book)), DANGER)
     } else if to_book < -0.01 {
-        (format!("{} overbooked", super::fmt_hm(-to_book)), WARNING)
+        (format!("{} overbooked", h_mm(-to_book)), WARNING)
     } else {
         ("All hours booked".to_owned(), SUCCESS)
     }
@@ -358,8 +359,9 @@ fn timeline_summary<'a>(work_day: &WorkDay, zone: &Zone) -> Element<'a, Message>
         Some(start) => {
             let end_part = work_day.day_end().map_or("…".into(), DayEnd::hh_mm);
             let break_mins = work_day.break_duration(zone).minutes();
+            let break_mins = u32::try_from(break_mins).unwrap_or(0);
             let break_part = if break_mins > 0 {
-                format!("  ·  {}:{:02} break", break_mins / 60, break_mins % 60)
+                format!("  ·  {} break", minutes(break_mins))
             } else {
                 String::new()
             };
@@ -647,7 +649,7 @@ fn entry_row<'a>(state: &EasyHarvest, entry: &'a TimeEntry) -> Element<'a, Messa
         _ => Space::new().into(),
     };
 
-    let hours = text(super::format_hhmm(state.live_hours(entry)))
+    let hours = text(h_mm(state.live_hours(entry)))
         .font(FONT_SEMIBOLD)
         .size(13)
         .color(ACCENT);
@@ -991,7 +993,7 @@ fn hours_label<'a>(state: &EasyHarvest) -> Element<'a, Message> {
 
     if fill_remaining > 0.01 {
         let fill_btn: Element<Message> = button(
-            text(format!("Fill {}", super::fmt_hm(fill_remaining)))
+            text(format!("Fill {}", h_mm(fill_remaining)))
                 .font(FONT_MEDIUM)
                 .size(11)
                 .color(ACCENT),
@@ -1244,17 +1246,9 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
         SUCCESS
     };
     let left_label = if left_now >= 0.0 {
-        format!(
-            "{} left of {}",
-            super::format_hhmm(left_now),
-            super::format_hhmm(p.budget_hours)
-        )
+        format!("{} left of {}", h_mm(left_now), h_mm(p.budget_hours))
     } else {
-        format!(
-            "{} over {}",
-            super::format_hhmm(-left_now),
-            super::format_hhmm(p.budget_hours)
-        )
+        format!("{} over {}", h_mm(-left_now), h_mm(p.budget_hours))
     };
     let mut col = column![
         row![
@@ -1278,7 +1272,7 @@ fn budget_preview_view<'a>(state: &'a EasyHarvest, form: &'a EntryForm) -> Eleme
             text(format!(
                 "⚠ This puts {} over budget by {}",
                 p.title,
-                super::format_hhmm(-p.remaining_after)
+                h_mm(-p.remaining_after)
             ))
             .font(FONT_MEDIUM)
             .size(12)

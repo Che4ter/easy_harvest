@@ -1,10 +1,10 @@
 //! Whose hours and vacation are calculated, and what a calculation needs to know of them.
 
+use easy_harvest_core::show::{Decimals, unsigned};
 use std::collections::BTreeMap;
 
 use super::EasyHarvest;
 use super::pensum::{old_carryover, old_percentage};
-use crate::ui::{Decimals, unsigned};
 use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::state::pensum_history::{Carried, ComputedCarryover};
