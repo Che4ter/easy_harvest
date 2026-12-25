@@ -466,7 +466,7 @@ mod tests {
         );
     }
 
-    /// RSSEC-16: the release's size is the limit, and no size lifts it past the hard cap.
+    /// EHSEC-16: the release's size is the limit, and no size lifts it past the hard cap.
     #[test]
     fn download_limit_is_the_expected_size_at_most_the_cap() {
         assert_eq!(download_limit(Some(1234)), 1234);

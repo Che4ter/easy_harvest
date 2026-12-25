@@ -1,4 +1,4 @@
-//! The paths banned only in crates/easy_harvest_core/clippy.toml (RSDESIGN-04). Under the root
+//! The paths banned only in crates/easy_harvest_core/clippy.toml (EHDESIGN-04). Under the root
 //! clippy.toml clippy reports none of them; under core's it must report each.
 
 use std::path::Path;

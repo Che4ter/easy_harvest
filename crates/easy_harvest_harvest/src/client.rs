@@ -882,7 +882,7 @@ mod tests {
         assert!(!HarvestError::Unauthorized.outcome_unknown());
     }
 
-    /// RSSEC-09: an unreachable host fails after the connect limit, not the request limit.
+    /// EHSEC-09: an unreachable host fails after the connect limit, not the request limit.
     #[test]
     fn client_builder_sets_both_timeouts() {
         let config = format!("{:?}", client_builder());
@@ -890,7 +890,7 @@ mod tests {
         assert!(config.contains("timeout: 30s"), "{config}");
     }
 
-    /// RSSEC-10: the production client refuses a plain-HTTP URL before connecting, even to a
+    /// EHSEC-10: the production client refuses a plain-HTTP URL before connecting, even to a
     /// server that would answer.
     #[tokio::test]
     async fn production_client_rejects_plain_http() {
@@ -917,7 +917,7 @@ mod tests {
         }
     }
 
-    /// RSSEC-12: a huge `Retry-After` reaches the retry loop already capped, so no sleep can
+    /// EHSEC-12: a huge `Retry-After` reaches the retry loop already capped, so no sleep can
     /// exceed the cap. The stub answers one 429; nothing sleeps.
     #[tokio::test]
     async fn check_response_caps_a_huge_retry_after() {
@@ -947,7 +947,7 @@ mod tests {
         }
     }
 
-    /// RSSEC-12: the server cannot make the client wait longer than the cap.
+    /// EHSEC-12: the server cannot make the client wait longer than the cap.
     #[test]
     fn retry_wait_is_capped() {
         assert_eq!(retry_wait(5), Duration::from_secs(5));

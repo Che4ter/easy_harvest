@@ -176,7 +176,7 @@ seven groups has 0 hits and is on through its group, among them
 `unused_dependencies` (cargo) is **rebuild theme `ci-hardening`**, not `now`: cargo
 1.100.1 does not implement it on stable, so an unused dependency gives no warning
 (checked with an unused `itoa`). The `[lints.cargo]` entry stays, inert and marked
-so in `Cargo.toml`; the theme adds cargo-machete or cargo-shear to CI (rule RSDEP-03).
+so in `Cargo.toml`; the theme adds cargo-machete or cargo-shear to CI (rule EHDEP-03).
 
 Not decided here: `clippy.toml` settings (test allowances, `disallowed-methods`,
 the clock rule) come with the next task as an amendment;
@@ -239,7 +239,7 @@ paths above cover the calls app code would make.
 Not listed: `reqwest::Client::default`. It builds the same timeout-less
 client as `Client::new`, but it is a `Default` trait method, and clippy
 0.1.100 does not resolve the path (`does not refer to a reachable
-function`, checked with the probe). Review covers it (rule RSSEC-09).
+function`, checked with the probe). Review covers it (rule EHSEC-09).
 
 No `disallowed-types` entry and no threshold change: the research found no
 type to ban crate-wide, and the clippy defaults for `too-many-lines-threshold`
@@ -268,7 +268,7 @@ such bans (a per-crate file replaces the root one; shared keys are copied).
 | `clippy::disallowed_methods`: `std::thread::sleep` | style (config) | 2 (count) | rebuild theme `async` (done) | both in the tray thread's polling loop; the theme replaces the loop with a blocking channel, then bans the call |
 | `clippy::too_many_arguments` | complexity | 2 (`#[expect]`) | rebuild theme `structure` | `year_balance_and_holidays` (`src/app/tasks.rs`) and `year_to_date_balance` (`src/stats.rs`) take a parameter struct; the lint is on, the theme removes the two `#[expect]` |
 | `dead_code` | rustc | 2 (`#[expect]`) | rebuild theme `structure` | the two unused fields of `LegacyProjectBudget` (`src/state/project_budgets.rs`) are deleted; serde ignores unknown fields there (no `deny_unknown_fields`), so old files still load |
-| `clippy::mod_module_files` | restriction | 4 (`mod.rs` files: `src/app`, `src/harvest`, `src/state`, `src/ui`) | rebuild theme `structure` (done: 2174b70) | one layout per crate, `foo.rs` plus `foo/` (rule RSDESIGN-16); the theme renames the four files at the crate split, then switches the lint on |
+| `clippy::mod_module_files` | restriction | 4 (`mod.rs` files: `src/app`, `src/harvest`, `src/state`, `src/ui`) | rebuild theme `structure` (done: 2174b70) | one layout per crate, `foo.rs` plus `foo/` (rule EHDESIGN-16); the theme renames the four files at the crate split, then switches the lint on |
 
 `(count)`: call sites counted with `rg` on 2026-12-16, not clippy findings;
 "non-test" excludes `tests/`, `*/tests.rs` and `#[cfg(test)]` items.
@@ -289,22 +289,22 @@ checks to `ci-hardening` (defined in the theme table above).
 
 | Rule | Planned check | Theme |
 |---|---|---|
-| RSDEP-03 | cargo-machete or cargo-shear in CI | `ci-hardening` |
-| RSDEP-08 | `cargo deny check bans` with `openssl-sys` and `native-tls` | `ci-hardening` |
-| RSDEP-09 | a test over `.github/workflows` (`--locked` on every cargo step) | `ci-hardening` |
-| RSDEP-13 | zizmor `artipacked` | `ci-hardening` |
-| RSDEP-14, RSDEP-18 | zizmor `excessive-permissions` | `ci-hardening` |
-| RSDEP-15 | `cargo::missing_lints_inheritance` | `structure` (done: dd8d4fe, fatal under `CARGO_BUILD_WARNINGS=deny`) |
-| RSDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` (done: Task 33, `tests/layering.rs`, commit 49c193a; the test removed at the end of the crate split, 96bafba, cargo checks the crate edges) |
-| RSDESIGN-03 | `cargo tree -p <core crate> -e normal` | `structure` |
-| RSDESIGN-04 | `clippy::disallowed_methods` in the core crate's `clippy.toml` | `structure` |
-| RSDESIGN-05 | `cargo tree -p <core crate> -e dev` | `structure` |
-| RSDESIGN-15 | a line-count test over `src/` | `structure` |
+| EHDEP-03 | cargo-machete or cargo-shear in CI | `ci-hardening` |
+| EHDEP-08 | `cargo deny check bans` with `openssl-sys` and `native-tls` | `ci-hardening` |
+| EHDEP-09 | a test over `.github/workflows` (`--locked` on every cargo step) | `ci-hardening` |
+| EHDEP-13 | zizmor `artipacked` | `ci-hardening` |
+| EHDEP-14, EHDEP-18 | zizmor `excessive-permissions` | `ci-hardening` |
+| RSDEP-07 | `cargo::missing_lints_inheritance` | `structure` (done: dd8d4fe, fatal under `CARGO_BUILD_WARNINGS=deny`) |
+| EHDESIGN-02 | a test over `use crate::` paths, then cargo | `structure` (done: Task 33, `tests/layering.rs`, commit 49c193a; the test removed at the end of the crate split, 96bafba, cargo checks the crate edges) |
+| EHDESIGN-03 | `cargo tree -p <core crate> -e normal` | `structure` |
+| EHDESIGN-04 | `clippy::disallowed_methods` in the core crate's `clippy.toml` | `structure` |
+| EHDESIGN-05 | `cargo tree -p <core crate> -e dev` | `structure` |
+| EHDESIGN-15 | a line-count test over `src/` | `structure` |
 
-Enforced now, so annotated `check`: RSDEP-06 and RSDEP-07 (`cargo deny check`,
-CI job `deny` and `scripts/quality-gate.sh`), RSDEP-12 (`cargo fmt --check`,
+Enforced now, so annotated `check`: EHDEP-06 and RSDEP-02 (`cargo deny check`,
+CI job `deny` and `scripts/quality-gate.sh`), EHDEP-12 (`cargo fmt --check`,
 CI job `linux` and the gate script).
-Theme `ci-hardening` turned RSDEP-03, RSDEP-08, RSDEP-09, RSDEP-13 and RSDEP-14 into checks and RSDEP-18 into
+Theme `ci-hardening` turned EHDEP-03, EHDEP-08, EHDEP-09, EHDEP-13 and EHDEP-14 into checks and EHDEP-18 into
 check plus review; see the theme log.
 
 ## Amendment 3 (2026-12-16): theme log
@@ -323,7 +323,7 @@ sites (for `numerics` c1020d9); the commit that switches the lint on follows it.
 | `numerics` | `clippy::cast_sign_loss` | 9 | 0 | c1020d9 |
 | `numerics` | `clippy::float_cmp` | 3 | 0 | c1020d9 |
 | `api-shape` | `clippy::needless_pass_by_value` | 2 | +1 | ed97e42 |
-| `ci-hardening` | unused dependencies: `cargo shear` (RSDEP-03) | 0 | 0 | 74b3e53 |
+| `ci-hardening` | unused dependencies: `cargo shear` (EHDEP-03) | 0 | 0 | 74b3e53 |
 | `docs` | `clippy::missing_errors_doc` | 43 | 0 | `fc2e71f` |
 | `panics` | `clippy::unwrap_used` | 2 | 0 | d1ad600 |
 | `panics` | `clippy::expect_used` | 21 | 0 | d1ad600 |

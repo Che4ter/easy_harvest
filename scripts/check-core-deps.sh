@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The dependency boundary of easy_harvest_core (RSDESIGN-03, RSDESIGN-05, ADR-0006), on the host
+# The dependency boundary of easy_harvest_core (EHDESIGN-03, EHDESIGN-05, ADR-0006), on the host
 # and on the Windows target (target-specific dependencies differ per target):
 # - its normal dependency tree holds no runtime, I/O, GUI or OS crate, and its direct normal
 #   dependencies are exactly serde and jiff;
@@ -27,7 +27,7 @@ for target in "${TARGETS[@]}"; do
     normal=$(names -e normal "${args[@]}")
     for crate in "${FORBIDDEN[@]}"; do
         if grep -Fxq "$crate" <<<"$normal"; then
-            echo "check-core-deps ($label): $CORE depends on $crate (RSDESIGN-03)" >&2
+            echo "check-core-deps ($label): $CORE depends on $crate (EHDESIGN-03)" >&2
             fail=1
         fi
     done
@@ -42,7 +42,7 @@ for target in "${TARGETS[@]}"; do
 
     dev=$(names -e normal,dev "${args[@]}")
     if grep -Fxq tempfile <<<"$dev"; then
-        echo "check-core-deps ($label): $CORE has tempfile among its dev dependencies (RSDESIGN-05)" >&2
+        echo "check-core-deps ($label): $CORE has tempfile among its dev dependencies (EHDESIGN-05)" >&2
         fail=1
     fi
 done

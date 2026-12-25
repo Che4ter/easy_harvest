@@ -104,9 +104,9 @@ and `async` removed one of them; `match_same_arms` 2, `api-shape` 1, `clock` 1 a
 `review`. The last hit was item 1 of `rust-digest.md`, which explained the annotation; it
 now says what `check` and `review` mean.
 
-Two rules state what their check does not cover. RSDESIGN-02: a new internal dependency in a
+Two rules state what their check does not cover. EHDESIGN-02: a new internal dependency in a
 member's `Cargo.toml` other than core's, and the direction between `app` and `ui` inside the
-root package, are reviewed, not checked. RSDESIGN-10: `unreachable_pub` reaches only the
+root package, are reviewed, not checked. EHDESIGN-10: `unreachable_pub` reaches only the
 library crates' private modules; the root package's `pub mod app`, `ui` and `logging` keep
 about 165 items outside it.
 
@@ -152,7 +152,7 @@ reason. Tests behind `#[cfg(windows)]` are not in these counts.
 
 ## File-size budget
 
-RSDESIGN-15 limits a non-test source file to 800 lines; `tests/file_size.rs` checks `src/`
+EHDESIGN-15 limits a non-test source file to 800 lines; `tests/file_size.rs` checks `src/`
 and each `crates/*/src/` and holds the files over the limit to `file-size-budget.txt`, which
 only goes down. At the ratchet's first commit 8 files were listed; now 6, all in the root
 package:

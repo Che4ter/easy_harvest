@@ -162,7 +162,7 @@ mod tests {
     use super::*;
     use crate::client::stub_builder;
 
-    /// RSSEC-10: refused before connecting, even to a server that would answer.
+    /// EHSEC-10: refused before connecting, even to a server that would answer.
     #[tokio::test]
     async fn plain_http_is_refused() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

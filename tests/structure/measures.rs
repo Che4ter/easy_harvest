@@ -50,7 +50,7 @@ pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "ui-in-logic",
         counts: ui_in_logic,
-        instead: "Formats and names that both need belong in core, not in `ui` (RSDESIGN-02).",
+        instead: "Formats and names that both need belong in core, not in `ui` (EHDESIGN-02).",
     },
     Measure {
         name: "open-modules",
@@ -60,7 +60,7 @@ pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "errors-as-text",
         counts: errors_as_text,
-        instead: "Return an error enum; `app::report` makes the text at the `Task` (RSERR-01, RSUI-03).",
+        instead: "Return an error enum; `app::report` makes the text at the `Task` (EHERR-01, RSUI-03).",
     },
     Measure {
         name: "bool-structs",
@@ -70,7 +70,7 @@ pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "bool-functions",
         counts: bool_functions,
-        instead: "Use an enum per meaning (RS-11). At 0 (then the tests too): `max-fn-params-bools = 1` in both clippy.toml, and this line goes.",
+        instead: "Use an enum per meaning (EH-11). At 0 (then the tests too): `max-fn-params-bools = 1` in both clippy.toml, and this line goes.",
     },
     Measure {
         name: "many-arguments",
@@ -85,17 +85,17 @@ pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "long-files",
         counts: long_files,
-        instead: "Split the file, or its tests, by topic (RSDESIGN-15).",
+        instead: "Split the file, or its tests, by topic (EHDESIGN-15).",
     },
     Measure {
         name: "dates-as-text",
         counts: dates_as_text,
-        instead: "Use `core::time` and read the text once, where it comes in (RS-16). What a user is typing is named `*_input`.",
+        instead: "Use `core::time` and read the text once, where it comes in (EH-16). What a user is typing is named `*_input`.",
     },
     Measure {
         name: "system-branches",
         counts: system_branches,
-        instead: "The platform crate offers the same function on every system (RSDESIGN-07).",
+        instead: "The platform crate offers the same function on every system (EHDESIGN-07).",
     },
     Measure {
         name: "unused-public",

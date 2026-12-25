@@ -1,4 +1,4 @@
-//! The Harvest client names the app and its version in every request (RSDESIGN-13).
+//! The Harvest client names the app and its version in every request (EHDESIGN-13).
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};

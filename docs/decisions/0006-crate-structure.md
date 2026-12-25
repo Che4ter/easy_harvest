@@ -20,14 +20,14 @@ I/O only as long as nobody adds it.
 The rebuild ([design](../superpowers/specs/2026-12-16-rust-quality-design.md),
 section 4, Sources) names Cargo workspace crates as the enforcement: a crate that does
 not list tokio, reqwest or iced cannot use them, and the compiler holds that
-line. RSDESIGN-02, RSDESIGN-03, RSDESIGN-04, RSDESIGN-05, RSDESIGN-13, RSDESIGN-14, RSDESIGN-15, RSDESIGN-16 (`.claude/rules/rust-design.md`) depend
+line. EHDESIGN-02, EHDESIGN-03, EHDESIGN-04, EHDESIGN-05, EHDESIGN-13, RSDESIGN-10, EHDESIGN-15, EHDESIGN-16 (`.claude/rules/rust-design.md`) depend
 on this record. The design of the move is in the
 [crate-split spec](../superpowers/specs/2026-12-17-crate-split-design.md).
 
 ## Decision Drivers
 
-* Dependencies point one way (RSDESIGN-02), checked by a tool, not by review.
-* Domain code and persisted-data types build without a runtime, I/O, GUI or OS crate (RSDESIGN-03).
+* Dependencies point one way (EHDESIGN-02), checked by a tool, not by review.
+* Domain code and persisted-data types build without a runtime, I/O, GUI or OS crate (EHDESIGN-03).
 * Domain tests run without a file system, network or display; the one
   environment read left in core (the system time zone, see **Clock**) is named.
 * The release build, the bundle metadata and the binary name stay as they are.
@@ -90,7 +90,7 @@ Further decisions:
   package depends on all. Until the split, `tests/layering.rs` checked the same
   edges over `crate::` paths (table in the spec); since Task 42 cargo does: a
   crate names only the crates its `[dependencies]` list. A new internal edge in
-  a member's `Cargo.toml` is a review item (RSDESIGN-02); `scripts/check-core-deps.sh`
+  a member's `Cargo.toml` is a review item (EHDESIGN-02); `scripts/check-core-deps.sh`
   holds core's direct dependencies to serde and jiff.
 * **Root package stays a package.** `[workspace]` goes into today's
   `Cargo.toml`; no virtual manifest. `cargo build --release --locked`,
@@ -103,7 +103,7 @@ Further decisions:
   `[workspace.package]` sets `license = "GPL-3.0-or-later"` (owner decision,
   2026-12-17), matching `LICENSE`.
   A crate that reads `env!("CARGO_PKG_VERSION")` therefore reads the app's
-  version (RSDESIGN-13). The update crate reads no `env!`: the app passes the
+  version (EHDESIGN-13). The update crate reads no `env!`: the app passes the
   version and the repository URL, because they decide whether to update.
 * **Clock.** `time::system_now` moves to the app as ADR-0005 says. The core
   facade gets a pure `Timestamp::from_system_time(std::time::SystemTime)`, so
@@ -123,7 +123,7 @@ Further decisions:
   `easy_harvest_store::settings::load`, and so on for each store. The JSON does
   not change. `WorkDayStore` is not plain data: its private `load_failed` flag
   makes `save` refuse to overwrite a month whose file could not be read
-  (RSDESIGN-11). A constructor in core would have to be `pub` and could build
+  (RS-06). A constructor in core would have to be `pub` and could build
   a saveable store from nothing, so `WorkDayStore` stays in the store crate,
   where `load` remains its only constructor; core keeps `WorkDay`,
   `WorkPhase` and the day logic.
@@ -132,7 +132,7 @@ Further decisions:
   user text, as today.
 * **Test helpers.** An item that is `#[cfg(test)]` today and is used by the
   app's tests becomes reachable without a blanket `pub`:
-  `HarvestClient::with_base_url` becomes `pub` (RSDESIGN-08 wants it), and a
+  `HarvestClient::with_base_url` becomes `pub` (EHDESIGN-08 wants it), and a
   stub test builds its client with `HarvestClient::for_stub`, behind the harvest
   crate's feature `test-utils`, the one client that accepts `http://`;
   the update crate's feature `test-utils` lets its downloads reach a plain-HTTP
@@ -152,10 +152,10 @@ Further decisions:
   `budget_split::{managed_hour_budgets, personal_hour_budgets,
   compute_person_split}`. Everything else keeps its visibility; a further item
   is a `pub` decision in the task that needs it.
-* **Layout.** Crates live flat in `crates/<crate_name>/` (RSDESIGN-14). A new
+* **Layout.** Crates live flat in `crates/<crate_name>/` (RSDESIGN-10). A new
   module with submodules is created as `foo.rs` plus `foo/` (`src/store` in
   Task 35, core's `state` in Task 38); Task 42 renames the root's remaining
-  `mod.rs` files and turns `clippy::mod_module_files` on (RSDESIGN-16).
+  `mod.rs` files and turns `clippy::mod_module_files` on (EHDESIGN-16).
 
 ### Consequences
 

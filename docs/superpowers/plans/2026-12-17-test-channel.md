@@ -19,7 +19,7 @@
 - Branch `feat/test-channel`; never push, never merge. Commits: unsigned work commits unless the worktree config signs, no `Co-Authored-By` or other trailer, no stash.
 - **Gate:** `scripts/quality-gate.sh` exits 0 after every commit (fmt, clippy `-D warnings` on host and `x86_64-pc-windows-gnu`, disallowed-path probe, `cargo test --locked`, hook test, `cargo deny check`, and `uvx zizmor@1.33.1 .github/workflows`, which CI also runs as job `zizmor`; the gate skips zizmor and shellcheck only when `uvx` is missing, so run with `uvx` available). Test count (`cargo test --locked -- --list 2>/dev/null | grep -c ': test$'`) never falls: change a test by editing or renaming it, never delete.
 - `tests/expect_budget.rs` and `tests/file_size.rs` are exact ratchets (over or under fails). `src/ui/settings_view.rs`, `src/app/settings.rs`, `src/app/tasks.rs` are in `file-size-budget.txt` and must not grow; new code goes in new small modules, and a budget that shrinks is lowered in the same commit. No new `#[expect]`.
-- Persisted JSON is byte-identical for every existing fixture; no `deny_unknown_fields` (RSSEC-19); the new field carries `#[serde(default)]` (RSSEC-18).
+- Persisted JSON is byte-identical for every existing fixture; no `deny_unknown_fields` (EHSEC-19); the new field carries `#[serde(default)]` (EHSEC-18).
 - No new dependency (a dev-dependency edge on the existing workspace `tokio` for the update crate's stub tests is not a new dependency; the lockfile must not change).
 - Public repo: no private paths, private branch names, bug-register ids, or description of an unfixed weakness in any file or commit message.
 - Workflow changes: top-level `permissions: contents: read` stays; only the new job elevates, to `contents: write` and nothing else; actions pinned by full SHA with `persist-credentials: false` where checked out; no `${{ }}` interpolation of untrusted values inside `run:` (pass via `env:`); zizmor clean without a new `ignore`. `tests/workflows.rs` stays green.
@@ -60,7 +60,7 @@ Grouping: three gates, one per task (est. 250 / 200 / 130 changed lines).
 **Interfaces:**
 - Produces, in `release.rs`:
   - `#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct Version { pub major: u32, pub minor: u32, pub patch: u32, pub beta: Option<u32> }` with manual `Ord`/`PartialOrd`: compare `(major, minor, patch)`, then `beta` where `Some(_) < None` and `Some(a)` vs `Some(b)` compares numerically.
-  - `fn parse_semver(v: &str) -> Option<Version>` (private; name kept so the RSSEC-15 marker stays valid): accepts an optional leading `v`, `M.m.p`, optionally `-beta.N` with N a canonical decimal >= 1 (no leading zero, no sign); rejects everything else including `+` build metadata.
+  - `fn parse_semver(v: &str) -> Option<Version>` (private; name kept so the EHSEC-15 marker stays valid): accepts an optional leading `v`, `M.m.p`, optionally `-beta.N` with N a canonical decimal >= 1 (no leading zero, no sign); rejects everything else including `+` build metadata.
   - `#[derive(Debug, Clone, Copy, PartialEq, Eq)] pub enum Channel { Stable, Test }` with `pub fn from_setting(receive_test_versions: bool) -> Channel`.
   - `pub fn release_url(repository: &str, channel: Channel) -> Option<String>`: replaces `latest_release_url`; `Stable` gives `.../repos/<slug>/releases/latest`, `Test` gives `.../repos/<slug>/releases?per_page=30`.
   - `pub async fn newer_release(url: &str, app_version: &str, channel: Channel) -> Option<(String, Option<UpdateAssets>)>`.
@@ -158,7 +158,7 @@ git commit -m "feat: receive-test-versions setting with re-check on toggle"
 
 ---
 
-### Task 3: Release cleanup job and RSSEC-15
+### Task 3: Release cleanup job and EHSEC-15
 
 **Files:**
 - Create: `scripts/prune-prereleases.sh`, `tests/prune_prereleases.rs`
@@ -174,7 +174,7 @@ git commit -m "feat: receive-test-versions setting with re-check on toggle"
   - `prune_rejects_a_non_stable_argument`: arg `v1.13.0-beta.1` and arg `foo` each exit code 2, stdout empty.
 - [ ] **Step 2: Run to verify it fails:** `cargo test --locked --test prune_prereleases`. Expected: FAIL (script missing).
 - [ ] **Step 3: Implement** the script (`#!/usr/bin/env bash`, `set -euo pipefail`, shellcheck clean, executable bit set) and the workflow job after `build`. Update the `prerelease:` comment in `release.yml` ("mirrors the app's parse_semver, which ignores such tags") to say the app offers `-beta.N` tags only to users who turned test versions on.
-- [ ] **Step 4: Update RSSEC-15** in `.claude/rules/rust-security.md` to: "Install only a strictly greater `MAJOR.MINOR.PATCH` than the running version: a stable release, or a `-beta.N` pre-release when the user turned on test versions." Marker: `*(test: `parse_semver` and `newer_release` tests in `crates/easy_harvest_update/src/release.rs` and `crates/easy_harvest_update/tests/channel_selection.rs` cover equal, lower, beta ordering, malformed versions, and that a beta is never offered with the setting off)*`. Check that no test or doc elsewhere quotes the old wording: `grep -rn "RSSEC-15\|stable \`MAJOR" .`.
+- [ ] **Step 4: Update EHSEC-15** in `.claude/rules/rust-security.md` to: "Install only a strictly greater `MAJOR.MINOR.PATCH` than the running version: a stable release, or a `-beta.N` pre-release when the user turned on test versions." Marker: `*(test: `parse_semver` and `newer_release` tests in `crates/easy_harvest_update/src/release.rs` and `crates/easy_harvest_update/tests/channel_selection.rs` cover equal, lower, beta ordering, malformed versions, and that a beta is never offered with the setting off)*`. Check that no test or doc elsewhere quotes the old wording: `grep -rn "EHSEC-15\|stable \`MAJOR" .`.
 - [ ] **Step 5: Run** `cargo test --locked`, then `scripts/quality-gate.sh` with `uvx` available so zizmor and shellcheck run. Expected: PASS, exit 0, zizmor reports no findings and no new `zizmor: ignore`.
 - [ ] **Step 6: Commit**
 

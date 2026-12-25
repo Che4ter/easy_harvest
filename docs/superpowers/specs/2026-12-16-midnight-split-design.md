@@ -118,7 +118,7 @@ split per calendar day, which this design provides.
 - jiff is built with a bundled tz database (`tzdb-bundle-platform`,
   ADR-0005), so tests can use `Europe/Zurich` on every platform.
 - Domain calculations stay pure (`.claude/rules/rust-design.md`
-  RSDESIGN-01): the time zone is an argument, never read inside them.
+  EHDESIGN-01): the time zone is an argument, never read inside them.
 - Zero warnings, the crate's lint profile (ADR-0002), error handling per
   ADR-0004.
 

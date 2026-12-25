@@ -25,7 +25,7 @@ same update banner.
 - Builds of arbitrary branches from CI (Actions artifacts need a GitHub token
   the app does not have). A test version is always a tagged pre-release.
 - Downgrades, including from a beta back to the lower stable version.
-- Signed updates (RSSEC-14, planned separately).
+- Signed updates (EHSEC-14, planned separately).
 
 ## Anti-goals
 
@@ -59,7 +59,7 @@ same update banner.
 - **Cleanup.** When the release workflow publishes a stable `vX.Y.Z`, a step
   deletes every pre-release whose version is `≤ X.Y.Z` (GitHub release and
   tag), after the stable release is published. Betas of a higher version stay.
-- **Rule.** RSSEC-15 becomes: install only a strictly greater
+- **Rule.** EHSEC-15 becomes: install only a strictly greater
   `MAJOR.MINOR.PATCH` — stable, or `-beta.N` when the user turned on test
   versions — than the running version; its tests cover beta ordering and that
   a beta is never offered with the setting off.

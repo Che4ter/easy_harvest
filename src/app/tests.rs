@@ -4142,7 +4142,7 @@ fn localhost_stub(body: &'static str) -> String {
     url
 }
 
-/// RSSEC-10: the update download refuses a plain-HTTP URL before connecting.
+/// EHSEC-10: the update download refuses a plain-HTTP URL before connecting.
 #[tokio::test]
 async fn update_download_rejects_plain_http() {
     let url = localhost_stub("bytes");
@@ -4154,7 +4154,7 @@ async fn update_download_rejects_plain_http() {
     }
 }
 
-/// RSSEC-10: the release check refuses a plain-HTTP URL, so a newer release there is not seen.
+/// EHSEC-10: the release check refuses a plain-HTTP URL, so a newer release there is not seen.
 #[tokio::test]
 async fn release_check_rejects_plain_http() {
     let url = localhost_stub(r#"{"tag_name":"v999.0.0","assets":[]}"#);
@@ -4197,7 +4197,7 @@ fn download_stub(body: &'static [u8], with_length: bool) -> String {
     url
 }
 
-/// RSSEC-16: a body longer than the release's size is refused, with or without a length.
+/// EHSEC-16: a body longer than the release's size is refused, with or without a length.
 #[tokio::test]
 async fn oversized_download_is_stopped() {
     for with_length in [true, false] {
@@ -4242,7 +4242,7 @@ fn stalled_download_stub(
     (url, release)
 }
 
-/// RSSEC-16: the download stops as soon as the body passes the limit. The stub sends
+/// EHSEC-16: the download stops as soon as the body passes the limit. The stub sends
 /// limit + 1 bytes without a length and never ends the body, so only a loop that checks each
 /// chunk returns; one that buffers the whole body waits for the timeout.
 #[tokio::test]
@@ -4264,7 +4264,7 @@ async fn oversized_download_stops_without_waiting_for_the_end() {
     );
 }
 
-/// RSSEC-16: a declared length past the limit is refused before any body byte arrives.
+/// EHSEC-16: a declared length past the limit is refused before any body byte arrives.
 #[tokio::test]
 async fn declared_oversize_is_refused_before_the_body() {
     let (url, _held) = stalled_download_stub(Some(6), b"");
@@ -4284,7 +4284,7 @@ async fn declared_oversize_is_refused_before_the_body() {
     );
 }
 
-/// RSSEC-16: a body of exactly the release's size passes whole.
+/// EHSEC-16: a body of exactly the release's size passes whole.
 #[tokio::test]
 async fn exact_size_download_passes() {
     for with_length in [true, false] {

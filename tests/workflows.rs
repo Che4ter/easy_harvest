@@ -18,7 +18,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-/// Cargo subcommands that must run with `--locked` (RSDEP-09).
+/// Cargo subcommands that must run with `--locked` (EHDEP-09).
 const LOCKED_SUBCOMMANDS: [&str; 6] = ["build", "check", "test", "clippy", "bundle", "install"];
 
 /// Cargo subcommands that must run with `--workspace`, so that every workspace member is

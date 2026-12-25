@@ -61,7 +61,7 @@ fn is_stub(url: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// RSSEC-09: an unreachable host fails after the connect limit, not the request limit.
+    /// EHSEC-09: an unreachable host fails after the connect limit, not the request limit.
     #[test]
     fn client_builder_sets_both_timeouts() {
         let timeout = std::time::Duration::from_secs(42);
@@ -70,7 +70,7 @@ mod tests {
         assert!(config.contains("timeout: 42s"), "{config}");
     }
 
-    /// RSSEC-10: the test-only exception covers a loopback stub and nothing else.
+    /// EHSEC-10: the test-only exception covers a loopback stub and nothing else.
     #[test]
     fn plain_http_is_allowed_only_to_a_loopback_stub() {
         assert!(is_stub("http://127.0.0.1:8080/bin"));

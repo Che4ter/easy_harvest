@@ -39,7 +39,7 @@ Inventory on the tree after merging `main` into the integration branch (clippy 0
 * No secret ever reaches a log, a message, a `Debug` print or the synced folder.
 * An error that crosses a `Message` is `Clone`, because iced messages are.
 * Behaviour unchanged: user-facing texts stay as they are unless a task names the change.
-* Few dependencies; each one needs a reason (RSDEP-05).
+* Few dependencies; each one needs a reason (EHDEP-05).
 * A lint that is switched on stays clean on both targets without blanket `#[expect]`.
 
 ## Considered Options
@@ -171,7 +171,7 @@ Rules:
   `reqwest::Error` is not, so it crosses as its `Display` string. A `Clone` enum
   crosses only where the receiver matches on the variant (today:
   `InstallError`, to tell a retryable failure from one after the binary was replaced).
-* No `anyhow` (RSERR-04): the app has few error kinds, each named by a module
+* No `anyhow` (EHERR-04): the app has few error kinds, each named by a module
   enum, and an error that crosses a `Message` has to become text there anyway,
   so a type-erased error type would pay for nothing. `anyhow` may stay in
   `Cargo.lock` as a transitive dependency; it is never a direct dependency and
@@ -290,7 +290,7 @@ The API token lives in a newtype `ApiToken(String)` (new, in a leaf module
 Both the client (`HarvestClient::new`) and the token store (`state::token`)
 use it, and in the planned crate split (plan 2, Task 32) the API client and the
 store are both infrastructure on the core crate and neither depends on the
-other (RSDESIGN-02). So the type can live in neither of them: in `state::token`
+other (EHDESIGN-02). So the type can live in neither of them: in `state::token`
 the client would depend on the store, in `harvest` the store would depend on
 the client. A leaf module moves to the core crate unchanged.
 Its `Debug` and `Display` print `<redacted>`; `expose(&self) -> &str` is the
@@ -299,10 +299,10 @@ only access to the value. It is used in `SettingsFormState.token_input`,
 `token::save` and `CredentialStore::set`. Because the field redacts itself, the
 settings form state and the settings messages keep their `derive(Debug)`; a
 test checks that `format!("{:?}", …)` of the form state and of a
-`TokenChanged` message contains no token. This satisfies RSSEC-01 and replaces
+`TokenChanged` message contains no token. This satisfies EHSEC-01 and replaces
 a hand-written `Debug` per type that holds a token. `HarvestClient::new` marks
 the `Authorization` header value with `HeaderValue::set_sensitive(true)`
-(RSSEC-03). `TokenStoreError` keeps its hand-written redacting `Debug` (the
+(RS-64). `TokenStoreError` keeps its hand-written redacting `Debug` (the
 exception above).
 
 ### Deliberate discards

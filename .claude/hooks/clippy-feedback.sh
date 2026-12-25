@@ -132,7 +132,7 @@ if [[ $count -gt 0 ]]; then
 	[[ $count -gt $max_items ]] && more=$'\n'"... and $((count - max_items)) more."
 	errors="$(grep -c ': error\[' <<<"$findings")"
 	tail_msg=""
-	[[ $errors -lt $count ]] && tail_msg="Fix each warning, or keep one with #[expect(<lint>, reason = \"...\")] (RS-01)."
+	[[ $errors -lt $count ]] && tail_msg="Fix each warning, or keep one with #[expect(<lint>, reason = \"...\")] (RS-02)."
 	[[ $errors -gt 0 ]] && tail_msg="${tail_msg:+$tail_msg }$errors error(s) do not compile: fix them, an #[expect] does not help."
 	emit "clippy on the lines you just changed in $rel ($count):"$'\n'"$(head -n "$max_items" <<<"$findings")$more"$'\n'"$tail_msg"
 elif [[ $status -ne 0 ]]; then

@@ -14,7 +14,7 @@ step "cargo fmt --check"
 cargo fmt --check
 
 # CARGO_BUILD_WARNINGS=deny fails the step on a cargo lint (`missing_lints_inheritance`,
-# `unused_dependencies`); `-D warnings` reaches only rustc and clippy (RSDEP-15).
+# `unused_dependencies`); `-D warnings` reaches only rustc and clippy (RSDEP-07).
 step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D warnings"
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D warnings
 

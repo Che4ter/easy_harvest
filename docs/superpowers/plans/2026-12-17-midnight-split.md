@@ -49,17 +49,17 @@
 
 - "A record open longer than [the previous month] … a banner tells the user to correct it": the app reads only today's and the previous month file, so such a record is never seen and no banner can name it. It is left as is (and counts to its own 24:00 when viewed). The "correct it" banner fires only for an open record before `midnight_split_since`. Recorded here and in Task 7's commit message.
 - "`crate::time` stays the only module that touches jiff": now the core module `time` and its child `time/zone.rs`; the root app names no jiff (codemap invariant unchanged in substance).
-- The codemap / RSDESIGN-04 / ADR-0005 say the only environment read in core is `Timestamp::to_local`; `Zone::system` becomes a second one. Task 1 updates all three texts.
+- The codemap / EHDESIGN-04 / ADR-0005 say the only environment read in core is `Timestamp::to_local`; `Zone::system` becomes a second one. Task 1 updates all three texts.
 
 ## Global Constraints
 
 - **Gate after every commit:** `scripts/quality-gate.sh` exits 0 (fmt, clippy host and `--target x86_64-pc-windows-gnu` with `-D warnings`, `cargo doc` with `-D warnings`, disallowed-path probes, core dependency boundary, `cargo test --workspace --locked`, `cargo deny check`). Zero warnings on Linux and Windows.
 - **Test count never falls:** `cargo test --workspace --locked -- --list 2>/dev/null | grep -c ': test$'`, recorded before Task 1; a replaced test is replaced by at least one.
 - **`#[expect]` budget** (`expect-budget.txt`, checked by `tests/expect_budget.rs`) only falls; no task adds an `#[expect]`. If one seems needed, stop and report (a rise needs the owner and a row in ADR-0002). Moving `system_now` (Task 2) keeps its one `clippy::disallowed_methods` site.
-- **File size (RSDESIGN-15):** a non-test file stays under 800 lines (`tests/file_size.rs`); `file-size-budget.txt` is an exact ratchet: `src/ui/day_view.rs` (1381), `src/app/tasks.rs` (1068 at 79c9c1b; read `file-size-budget.txt` for current values), `src/app/settings.rs`, `src/app/team.rs`, `src/app/project_tracking.rs`, `src/ui/settings_view.rs` may not grow, and when a task shrinks one, the same commit lowers its line to the new count. New logic goes into new focused files (`time/zone.rs`, `state/midnight_split.rs`, `src/app/clock.rs`, `src/app/midnight.rs`, `src/app/work_day_edit.rs`, `src/app/running_timer.rs`, `src/ui/running_notice.rs`). `src/app.rs` is ~760 non-test lines: Task 2 moves `Clock` out before anything is added to it.
-- **Persisted JSON byte-identical** for every existing fixture: `persisted_files_round_trip_byte_identical` stays green unchanged; `generate_persisted_fixtures` is never re-run; the settings fixture gets no `midnight_split_since`. New fields are `#[serde(default, skip_serializing_if = …)]`; no `deny_unknown_fields` (RSSEC-18, RSSEC-19).
-- **No new dependency.** (Otherwise RSDEP-05 justification in the adding commit and ≥3 days' age.) jiff's existing features (`tzdb-bundle-platform`) give `Europe/Zurich` on every platform.
-- **Layers:** core takes the zone and the instant as arguments (RSDESIGN-01) and reads no clock (`crates/easy_harvest_core/clippy.toml`); core tests never call `Zone::system` or `Timestamp::to_local` (use `Zone::named`/`Zone::utc`); only `crates/easy_harvest_core/src/time*` names jiff; the root app never does (ADR-0005).
+- **File size (EHDESIGN-15):** a non-test file stays under 800 lines (`tests/file_size.rs`); `file-size-budget.txt` is an exact ratchet: `src/ui/day_view.rs` (1381), `src/app/tasks.rs` (1068 at 79c9c1b; read `file-size-budget.txt` for current values), `src/app/settings.rs`, `src/app/team.rs`, `src/app/project_tracking.rs`, `src/ui/settings_view.rs` may not grow, and when a task shrinks one, the same commit lowers its line to the new count. New logic goes into new focused files (`time/zone.rs`, `state/midnight_split.rs`, `src/app/clock.rs`, `src/app/midnight.rs`, `src/app/work_day_edit.rs`, `src/app/running_timer.rs`, `src/ui/running_notice.rs`). `src/app.rs` is ~760 non-test lines: Task 2 moves `Clock` out before anything is added to it.
+- **Persisted JSON byte-identical** for every existing fixture: `persisted_files_round_trip_byte_identical` stays green unchanged; `generate_persisted_fixtures` is never re-run; the settings fixture gets no `midnight_split_since`. New fields are `#[serde(default, skip_serializing_if = …)]`; no `deny_unknown_fields` (EHSEC-18, EHSEC-19).
+- **No new dependency.** (Otherwise EHDEP-05 justification in the adding commit and ≥3 days' age.) jiff's existing features (`tzdb-bundle-platform`) give `Europe/Zurich` on every platform.
+- **Layers:** core takes the zone and the instant as arguments (EHDESIGN-01) and reads no clock (`crates/easy_harvest_core/clippy.toml`); core tests never call `Zone::system` or `Timestamp::to_local` (use `Zone::named`/`Zone::utc`); only `crates/easy_harvest_core/src/time*` names jiff; the root app never does (ADR-0005).
 - **Errors (ADR-0004):** user-facing validation errors are an enum with `Display` (RSUI-03); async errors cross as the string from `app::report`; no `Result<_, String>` in new signatures except the existing `Message` convention.
 - **RSUI-08 exception:** the split and the today's-month transition I/O run synchronously in `update`; each such function's doc comment says "Synchronous in `update`: named exception to RSUI-08 (midnight-split spec), precedent `sync_tray_phase`."
 - **Tests:** a test that passes with its change reverted is a defect; disk tests use `tempfile::tempdir()`; a new integration test file under `crates/<member>/tests/` starts with `#![cfg(test)]` (see the comment in `persisted_format.rs`).
@@ -98,7 +98,7 @@
 **Files:**
 - Create: `crates/easy_harvest_core/src/time/zone.rs` (types, impls, inline `#[cfg(test)] mod tests`)
 - Modify: `crates/easy_harvest_core/src/time.rs` (`mod zone; pub use zone::{UtcOffset, Zone};`, `Time::LAST_SECOND`, module doc names `Zone`/`UtcOffset`)
-- Modify: `docs/decisions/0005-time-handling.md` (new `## Amendment 3 (2026-12-17, midnight split)`), `docs/architecture/building-blocks.md` (`time` row; the core-I/O invariant row), `.claude/rules/rust-design.md` (RSDESIGN-04 text)
+- Modify: `docs/decisions/0005-time-handling.md` (new `## Amendment 3 (2026-12-17, midnight split)`), `docs/architecture/building-blocks.md` (`time` row; the core-I/O invariant row), `.claude/rules/rust-design.md` (EHDESIGN-04 text)
 
 **Interfaces:**
 - Produces (all in `easy_harvest_core::time`):
@@ -168,7 +168,7 @@
 - [ ] **Step 2: Run** `cargo test -p easy_harvest_core time::zone` — Expected: FAIL to compile (`Zone` not found).
 - [ ] **Step 3: Implement** the Interfaces in `zone.rs`; parse `±HH:MM` with the existing `Scan` helper of `time/scan.rs` where it fits. `instant` with an offset: `offset.to_timestamp(date.to_datetime(time))`; without: `tz.to_ambiguous_zoned(dt).compatible()`. `offset_of_wall_time`: `tz.to_ambiguous_timestamp(dt)` — gap → `None`, fold → the earlier offset, unambiguous → its offset.
 - [ ] **Step 4: Run** `cargo test -p easy_harvest_core time::` — Expected: PASS.
-- [ ] **Step 5: Docs.** ADR-0005 Amendment 3: the facade gains `Zone` and `UtcOffset`; stored work-day times carry an optional offset; `Zone::system` is the second (and only other) core read of the system zone, app-only, core tests use `Zone::named`/`Zone::utc`. Same sentence change in the building-blocks invariant row ("…except the system time-zone lookup in `Timestamp::to_local` and `Zone::system`…") and in RSDESIGN-04. `time` row: add `time/zone.rs` and the two key types.
+- [ ] **Step 5: Docs.** ADR-0005 Amendment 3: the facade gains `Zone` and `UtcOffset`; stored work-day times carry an optional offset; `Zone::system` is the second (and only other) core read of the system zone, app-only, core tests use `Zone::named`/`Zone::utc`. Same sentence change in the building-blocks invariant row ("…except the system time-zone lookup in `Timestamp::to_local` and `Zone::system`…") and in EHDESIGN-04. `time` row: add `time/zone.rs` and the two key types.
 - [ ] **Step 6: Gate and commit** — `scripts/quality-gate.sh` exits 0.
 
 ```bash
