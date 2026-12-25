@@ -531,3 +531,23 @@ async fn no_correction_starts_while_an_update_is_installed() {
     let told = Some(crate::app::leaving::UPDATE_RUNS);
     assert_eq!(app.notices.text().as_deref(), told);
 }
+
+/// Only the list of the correction keeps the error, so a restart would take it away unread.
+#[tokio::test]
+async fn an_update_is_left_to_the_user_after_a_failed_correction_also_with_a_typed_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _, _) = harvest(&full_days(), Some((1, Fault::Refused)));
+    let mut app = app(dir.path(), &url);
+    changed(&mut app, OWN, "01.02.2025", "50").await;
+    // The fields of the page are filled when it is opened.
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+    let typed = |text: &str| Message::Settings(SettingsMsg::CarryoverOvertimeChanged(text.into()));
+    drop(app.update(typed("1")));
+    crate::app::leaving::tests::download(&mut app);
+    press(&mut app).await;
+    let listed = app.pensum_follow_up(OWN).unwrap();
+    assert!(!listed.problems.is_empty());
+    drop(app.update(typed("")));
+    assert!(!app.is_installing());
+    assert!(app.is_update_ready());
+}

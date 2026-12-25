@@ -130,13 +130,12 @@ impl EasyHarvest {
     /// Whether a downloaded version has to wait: for a change under way, or for a form or the first
     /// setup, because the restart takes away what is typed there.
     pub(super) fn must_update_wait(&self) -> bool {
-        let is_typed = self.is_setup_open() || self.page_with_form().is_some();
-        self.change_under_way().is_some() || is_typed
+        let is_typed = self.page_with_form().is_some() || self.has_unsaved_field();
+        self.change_under_way().is_some() || self.is_setup_open() || is_typed
     }
 
-    /// The page on which a form is open that can be closed, or the settings with something typed
-    /// in one of their fields. The forms of members are on the settings page, in team lead mode
-    /// only.
+    /// The page on which a form is open that can be closed. The forms of members are on the
+    /// settings page, in team lead mode only.
     pub(super) fn page_with_form(&self) -> Option<Page> {
         let is_lead = self.settings.team_lead_mode;
         let mut adjusted = self.adjustment_forms.keys();
@@ -158,12 +157,11 @@ impl EasyHarvest {
         let open = forms.into_iter().find(|(is_open, _)| *is_open);
         open.map(|(_, page)| page)
             .or_else(|| self.page_with_pensum_edit())
-            .or_else(|| self.has_unsaved_field().then_some(Page::Settings))
     }
 
     /// Whether a field that is always there in the settings holds what is not saved. The first
     /// setup shows some of them on its own pages.
-    fn has_unsaved_field(&self) -> bool {
+    pub(super) fn has_unsaved_field(&self) -> bool {
         // These are filled again when the page is opened, so elsewhere nothing of them is left.
         let is_on_page = self.page == Page::Settings;
         let of_page = is_on_page && (self.is_profile_typed() || self.is_data_dir_typed());

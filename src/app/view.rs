@@ -117,7 +117,8 @@ impl EasyHarvest {
         }
 
         let update = if self.is_update_ready() {
-            let text = ready_text(self.page_with_form().as_ref());
+            let field = || self.has_unsaved_field().then_some(Page::Settings);
+            let text = ready_text(self.page_with_form().or_else(field).as_ref());
             Some(update_strip(text, Some(("Restart now", true))))
         } else {
             update_banner(&self.update_state)
