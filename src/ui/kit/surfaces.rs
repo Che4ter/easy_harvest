@@ -75,7 +75,7 @@ pub(crate) fn unseen_badge<'a>(label: impl IntoFragment<'a>) -> Element<'a, Mess
 }
 
 fn badge_in<'a>(label: impl IntoFragment<'a>, color: Color) -> Element<'a, Message> {
-    container(text(label).font(FONT_MEDIUM).size(11).color(color))
+    container(text(label).font(FONT_MEDIUM).size(SMALL).color(color))
         .style(move |_: &iced::Theme| container::Style {
             border: Border {
                 color: with_alpha(color, color.a * 0.5),
