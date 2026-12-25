@@ -224,17 +224,23 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         { "id": 0, "date": "2024-12-10", "hours": 2.0, "reason": "Cake" }
     ] } });
     let actions = [
-        (FILE, Message::Adjustment(Person::Own, AdjustmentMsg::Save)),
         (
+            "own save",
+            FILE,
+            Message::Adjustment(Person::Own, AdjustmentMsg::Save),
+        ),
+        (
+            "own delete",
             FILE,
             Message::Adjustment(Person::Own, AdjustmentMsg::Delete(0)),
         ),
         (
+            "member delete",
             "team_settings.json",
             Message::Adjustment(SAM, AdjustmentMsg::Delete(0)),
         ),
     ];
-    for (name, action) in actions {
+    for (what, name, action) in actions {
         let dir = old_folder();
         std::fs::write(dir.path().join(FILE), cake.to_string()).unwrap();
         edit(dir.path(), "team_settings.json", |team| {
@@ -249,7 +255,7 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         plan_on(&mut there, Person::Own);
         let planned = read(dir.path(), HISTORY);
         while_locked(dir.path(), name, || drop(here.handle(action.clone())));
-        assert!(here.notices.text().is_some(), "{action:?}");
+        assert!(here.notices.text().is_some(), "{what}");
         assert!(here.adjustment_forms.contains_key(&Person::Own));
         assert_history(dir.path(), &here, &planned);
 

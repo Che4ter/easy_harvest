@@ -432,7 +432,8 @@ fn a_member_who_is_unknown_here_gets_no_adjustment() {
 fn nobody_gets_an_adjustment_while_the_setup_is_open() {
     let dir = old_folder();
     let dir = dir.path();
-    let mut app = started_on(dir, d(2025, 1, 15));
+    let mut app = both_with_cake(dir, 2025);
+    app.adjustment_forms.clear();
     app.setup.step = Some(SetupStep::Work);
     app.setup.reason = SetupReason::First;
     assert!(app.is_setup_open());
@@ -441,6 +442,7 @@ fn nobody_gets_an_adjustment_while_the_setup_is_open() {
         type_adjustment(&mut app, who, new_in(2025));
         assert!(!app.adjustment_forms.contains_key(&who), "{who:?}");
         drop(app.update(save(who)));
+        drop(app.update(delete(who, cake_of(2025))));
     }
     assert_eq!(state_of(dir), files);
 }

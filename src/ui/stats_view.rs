@@ -34,7 +34,7 @@ pub(crate) fn view<'a>(
         let [outdated, empty_years] = notes;
         // One part: what comes with an answer must not move the form of the adjustments.
         let figures =
-            column![outdated, empty_years, balance_card, monthly_section,].spacing(SECTION_GAP);
+            column![outdated, empty_years, balance_card, monthly_section].spacing(SECTION_GAP);
         let sections = column![figures, year_section(adjustments)].spacing(SECTION_GAP);
         scrollable(sections).height(Length::Fill).into()
     } else {
