@@ -6,7 +6,7 @@ use super::member_card::with_wheatley;
 use super::not_loaded::{self, opened};
 use super::projects::{manual_budget, projects_page};
 use crate::app::drawn::draw;
-use crate::app::harvest_stub::{NOBODY, answer_to, connected};
+use crate::app::harvest_stub::{NOBODY, answer_to, assignment, connected};
 use crate::app::setup::SetupReason;
 use crate::app::tests::team_member;
 use crate::app::{
@@ -82,8 +82,11 @@ fn member(dir: &std::path::Path, open: impl IntoIterator<Item = Message>) -> Eas
     after(app, open)
 }
 
-fn vacation(dir: &std::path::Path) -> EasyHarvest {
+/// Both forms open, the one for vacation with two tasks to choose from.
+pub(super) fn vacation(dir: &std::path::Path) -> EasyHarvest {
     let mut app = opened(dir, &Page::Vacation);
+    app.settings.holiday_task_ids = vec![1, 2];
+    app.assignments = vec![assignment(10, "Alpha", 1), assignment(20, "Off", 2)];
     let loaded = not_loaded::vacation(&app, Ok(Vec::new()));
     let open = [
         loaded,
@@ -234,6 +237,7 @@ const PAGES: [(&str, Open, &[&str]); 15] = [
             "!\u{2039}, \u{203a}, \u{21bb}  Refresh (26.2, 26.2, 24.9)",
             "field, field",
             "Full day, Half day",
+            "T1, T2",
             "!Add vacation, Cancel (32.9, 31.6)",
             "!Add days, Cancel (32.9, 31.6)",
         ],

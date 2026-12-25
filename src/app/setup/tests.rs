@@ -33,6 +33,9 @@ mod question;
 mod second_computer;
 mod work_page;
 
+/// The width of the card of the setup.
+pub(in crate::app) const CARD: f32 = 460.0;
+
 /// The page with the values after a log in, with everything answered that has no usual value. An
 /// app without a client gets one that reaches nothing.
 pub(in crate::app) fn open_work(app: &mut EasyHarvest) {

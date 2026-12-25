@@ -150,7 +150,8 @@ impl Drawn {
     }
 
     /// The controls, line by line from the top and from the left: each field, and each box higher
-    /// than the only text in it. A line without a second control is left out.
+    /// than the only text in it. A line without a second control is left out, and so is a button
+    /// without padding above and below its text, like the links of the setup.
     pub(super) fn control_rows(&self) -> Vec<Vec<(&str, Rectangle)>> {
         let fields = self.fields.iter().map(|(_, at, _)| ("field", *at));
         let buttons = self.texts.iter().enumerate().filter_map(|(at, (text, _))| {

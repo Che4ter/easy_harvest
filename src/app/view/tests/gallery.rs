@@ -153,6 +153,7 @@ async fn gallery_vacation() {
         wrong.map(Message::Vacation),
     )
     .await;
+    save(&super::rows::vacation(dir.path()), "vacation-both-forms").await;
 }
 
 #[tokio::test]

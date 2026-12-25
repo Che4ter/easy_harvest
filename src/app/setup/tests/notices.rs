@@ -36,9 +36,6 @@ pub(super) async fn pages(computer: &Computer) -> (EasyHarvest, [(SetupStep, &'s
     (app, pages)
 }
 
-/// The width of the card of the setup.
-pub(crate) const CARD: f32 = 460.0;
-
 /// Where the number of the page starts and where its main button starts and ends.
 async fn sides(app: &EasyHarvest, size: iced::Size, button: &str) -> [f32; 3] {
     let drawn = draw(app.view(iced::window::Id::unique()), size).await;
