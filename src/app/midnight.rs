@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::work_day_save::{holds, not_loaded, save_failed};
-use super::{EasyHarvest, Message, NavMsg, Notices, Page, Topic, WorkDayEditState};
+use super::{EasyHarvest, Message, NavMsg, Notices, Page, Person, Topic, WorkDayEditState};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
@@ -373,7 +373,8 @@ impl EasyHarvest {
     pub(super) fn idle_pages_of(&self, year: i32) -> Vec<Page> {
         let has_edit_on = |page| self.page == page && self.pensum.is_list_busy();
         let is_vacation_busy = self.vacation.form.is_some() || has_edit_on(Page::Vacation);
-        let is_overtime_busy = self.overtime_adj_form.is_some() || has_edit_on(Page::Stats);
+        let is_overtime_busy =
+            self.adjustment_forms.contains_key(&Person::Own) || has_edit_on(Page::Stats);
         let projects = &self.project_tracking;
         [
             (Page::Vacation, self.vacation.year, is_vacation_busy),

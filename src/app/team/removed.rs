@@ -120,7 +120,7 @@ impl EasyHarvest {
         self.settle_carryover(who);
         self.drop_entries_of_old_team();
         let open = [
-            self.team.adjustment_forms.remove(&id).is_some(),
+            self.adjustment_forms.remove(&who).is_some(),
             self.team.first_work_day_inputs.remove(&id).is_some(),
             self.close_pensum_edit_of(who),
         ];

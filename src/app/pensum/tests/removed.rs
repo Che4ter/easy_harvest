@@ -40,7 +40,7 @@ fn assert_gone(dir: &Path, app: &EasyHarvest, what: &str) {
     assert_eq!(history["members"], serde_json::json!({}), "{what}");
     assert!(app.team_settings.members.is_empty(), "{what}");
     assert!(!app.pensum.is_list_busy(), "{what}");
-    assert!(app.team.adjustment_forms.is_empty(), "{what}");
+    assert!(app.adjustment_forms.is_empty(), "{what}");
     assert!(app.team.first_work_day_inputs.is_empty(), "{what}");
 }
 

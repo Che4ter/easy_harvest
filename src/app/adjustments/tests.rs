@@ -6,10 +6,7 @@ use super::super::harvest_stub::{
 use super::super::pensum::tests::{HISTORY, d, json, old_folder, read, started_on, state_of};
 use super::super::setup::SetupReason;
 use super::super::tests::team_member;
-use super::super::{
-    AccountRequest, ListEntry, NavMsg, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page,
-    PensumMsg, SetupStep,
-};
+use super::super::{AccountRequest, NavMsg, Page, PensumMsg, SetupStep};
 use super::*;
 use std::path::Path;
 
@@ -23,14 +20,6 @@ const fn save(who: Person) -> Message {
 
 const fn delete(who: Person, id: u64) -> Message {
     Message::Adjustment(who, AdjustmentMsg::Delete(id))
-}
-
-/// The open form of `who`.
-fn form(app: &EasyHarvest, who: Person) -> Option<&OvertimeAdjustmentForm> {
-    match who {
-        Person::Own => app.overtime_adj_form.as_ref(),
-        Person::Member(id) => app.team.adjustment_forms.get(&id),
-    }
 }
 
 fn typed(form: &OvertimeAdjustmentForm) -> [&str; 3] {
@@ -231,7 +220,7 @@ async fn assert_outcome(
 
     for person in [Person::Own, SAM] {
         let closes = person == who && action == Action::Save && outcome.is_saved;
-        let open = form(&app, person);
+        let open = app.adjustment_forms.get(&person);
         let expected = (!closes).then_some(new_in(year));
         assert_eq!(open.map(typed), expected, "{what}: {person:?}");
         // Only the wrong date is said in the form.
@@ -250,6 +239,110 @@ async fn assert_outcome(
     let is_read_again = [0, 1].map(|request| after[request] > before[request]);
     let expected = [Person::Own, SAM].map(|person| person == who && outcome.is_read_again);
     assert_eq!(is_read_again, expected, "{what}");
+}
+
+/// Another computer deleted it meanwhile; the question about it closes by itself.
+#[tokio::test]
+async fn deleting_an_adjustment_that_is_gone_only_reads_the_figures_again() {
+    for (who, loads) in [
+        (Person::Own, AccountRequest::Overtime),
+        (SAM, AccountRequest::Member(9)),
+    ] {
+        let dir = old_folder();
+        let dir = dir.path();
+        let mut app = both_with_cake(dir, 2025);
+        let files = state_of(dir);
+        let before = numbers_of(&app, [loads]);
+        let task = app.update(delete(who, 7));
+        for message in messages(task).await {
+            drop(app.update(message));
+        }
+        assert!(numbers_of(&app, [loads]) > before, "{who:?}");
+        assert_eq!(state_of(dir), files, "{who:?}");
+        assert_eq!(app.notices.text(), None, "{who:?}");
+    }
+}
+
+/// The page shows one year; an entry of another one may have the same number.
+#[test]
+fn the_adjustment_in_the_year_of_the_page_is_deleted() {
+    let dir = old_folder();
+    let mut app = both_with_cake(dir.path(), 2024);
+    app.overtime_adjustments.adjustments_for_mut(2025)[0].id = 0;
+    drop(app.update(delete(Person::Own, 0)));
+    let left = [2024, 2025].map(|year| reasons(stored(&app, Person::Own), year));
+    assert_eq!(left, [vec![], vec!["cake"]]);
+}
+
+fn form_with([date, hours, reason]: [&str; 3]) -> OvertimeAdjustmentForm {
+    OvertimeAdjustmentForm {
+        date_input: date.into(),
+        hours_input: hours.into(),
+        reason_input: reason.into(),
+        error: None,
+    }
+}
+
+#[test]
+fn a_form_for_2025_is_accepted() {
+    for (inputs, date, hours, reason) in [
+        (
+            ["15.06.2025", "-8,5", " Hours payout "],
+            d(2025, 6, 15),
+            -8.5,
+            "Hours payout",
+        ),
+        (["2025-03-01", "4", "Bonus"], d(2025, 3, 1), 4.0, "Bonus"),
+        (["01.01.2025", "4", "Test"], d(2025, 1, 1), 4.0, "Test"),
+        (["31.12.2025", "4", "Test"], d(2025, 12, 31), 4.0, "Test"),
+        (["15.01.2025", "1,5", "x"], d(2025, 1, 15), 1.5, "x"),
+    ] {
+        let valid = form_with(inputs).validate(2025).unwrap();
+        assert_eq!((valid.date, valid.hours), (date, hours), "{inputs:?}");
+        assert_eq!(valid.reason, reason);
+    }
+}
+
+#[test]
+fn a_form_for_2025_is_refused_with_the_reason() {
+    const DATE: &str = "Enter a valid date (DD.MM.YYYY).";
+    const YEAR: &str = "Date must be in year 2025.";
+    const HOURS: &str = "Enter a non-zero number of hours (negative to subtract).";
+    const REASON: &str = "Enter a reason for the adjustment.";
+    for (inputs, error) in [
+        (["not-a-date", "4", "Test"], DATE),
+        (["x", "1", "r"], DATE),
+        (["15.06.2024", "4", "Test"], YEAR),
+        (["01.01.2024", "1", "r"], YEAR),
+        (["15.06.2025", "0", "Test"], HOURS),
+        (["01.01.2025", "0", "r"], HOURS),
+        (["15.01.2025", "nan", "x"], HOURS),
+        (["15.01.2025", "inf", "x"], HOURS),
+        (["15.01.2025", "-inf", "x"], HOURS),
+        (["15.06.2025", "4", "  "], REASON),
+        (["01.01.2025", "1", " "], REASON),
+    ] {
+        let refused = form_with(inputs).validate(2025).unwrap_err();
+        assert_eq!(refused.to_string(), error, "{inputs:?}");
+    }
+}
+
+/// It is about what was there before.
+#[test]
+fn typing_in_a_field_takes_the_error_away() {
+    for msg in [
+        AdjustmentMsg::DateChanged("10.01.2025".into()),
+        AdjustmentMsg::HoursChanged("4.5".into()),
+        AdjustmentMsg::ReasonChanged("neurotoxin".into()),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        type_adjustment(&mut app, Person::Own, ["", "", ""]);
+        drop(app.update(save(Person::Own)));
+        assert!(app.adjustment_forms[&Person::Own].error.is_some());
+        drop(app.update(Message::Adjustment(Person::Own, msg)));
+        assert_eq!(app.adjustment_forms[&Person::Own].error, None);
+    }
 }
 
 /// Nothing of the user is on the page of a member, and nothing they can press there.
@@ -273,7 +366,7 @@ fn no_message_about_the_own_adjustments_does_anything_while_a_member_is_viewed()
         let files = state_of(dir);
         drop(app.handle(Message::Adjustment(Person::Own, message)));
         assert_eq!(reasons(stored(&app, Person::Own), 2025), ["cake"], "{what}");
-        let own = form(&app, Person::Own).map(typed);
+        let own = app.adjustment_forms.get(&Person::Own).map(typed);
         assert_eq!(own, Some(new_in(2025)), "{what}");
         assert_eq!(app.notices.text(), None, "{what}");
         assert_eq!(state_of(dir), files, "{what}");
@@ -290,7 +383,7 @@ fn a_form_of_a_member_that_is_open_at_new_year_is_for_the_new_year() {
     app.clock = new_year.clock;
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
     drop(app.update(save(SAM)));
-    let error = form(&app, SAM).unwrap().error.as_deref();
+    let error = app.adjustment_forms.get(&SAM).unwrap().error.as_deref();
     assert_eq!(error, Some("Date must be in year 2026."));
     type_adjustment(&mut app, SAM, ["02.01.2026", "1", "potato"]);
     drop(app.update(save(SAM)));
@@ -306,7 +399,7 @@ fn a_member_who_is_unknown_here_gets_no_adjustment() {
     let glados = Person::Member(11);
     type_adjustment(&mut app, glados, new_in(2025));
     drop(app.update(save(glados)));
-    assert!(form(&app, glados).is_some());
+    assert!(app.adjustment_forms.contains_key(&glados));
     drop(app.update(delete(glados, 0)));
     assert_eq!(state_of(dir.path()), []);
 }
@@ -323,7 +416,7 @@ fn nobody_gets_an_adjustment_while_the_setup_is_open() {
     let files = state_of(dir);
     for who in [Person::Own, SAM] {
         type_adjustment(&mut app, who, new_in(2025));
-        assert!(form(&app, who).is_none(), "{who:?}");
+        assert!(!app.adjustment_forms.contains_key(&who), "{who:?}");
         drop(app.update(save(who)));
     }
     assert_eq!(state_of(dir), files);

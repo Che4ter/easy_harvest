@@ -30,7 +30,7 @@ pub(super) fn member_card<'a>(
     let recalc_btn = outline_btn("↺ Recalculate All", Ground::Card)
         .on_press(Message::Team(TeamMsg::CarryoverReset(id)));
 
-    let new_adjustment = match state.team.adjustment_forms.get(&id) {
+    let new_adjustment = match state.adjustment_forms.get(&Person::Member(id)) {
         Some(form) => member_adjustment_form(form, id),
         None => at_the_end(
             outline_btn("+ Add Adjustment", Ground::Card)

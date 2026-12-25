@@ -180,7 +180,8 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     };
 
     // "Cancel" is in the form: here the second click of a double click would close it again.
-    let may_open = state.impersonating.is_none() && state.overtime_adj_form.is_none();
+    let form = state.adjustment_forms.get(&Person::Own);
+    let may_open = state.impersonating.is_none() && form.is_none();
     let button = may_open.then(|| {
         outline_btn("+ Add Adjustment", Ground::Page)
             .on_press(Message::Adjustment(Person::Own, AdjustmentMsg::Open))
@@ -195,7 +196,7 @@ fn build_adjustments_section(state: &EasyHarvest, year: i32) -> Element<'_, Mess
     let mut content = column![heading_row].spacing(8);
 
     // Form
-    if let Some(form) = &state.overtime_adj_form {
+    if let Some(form) = form {
         content = content.push(adjustment_form(form));
     }
 

@@ -214,26 +214,6 @@ fn budget_summary_running_timer_uses_hours_field() {
     );
 }
 
-#[test]
-fn adj_form_validate_year_boundary_dates() {
-    // Jan 1 and Dec 31 of the target year must both be accepted.
-    let jan1 = OvertimeAdjustmentForm {
-        date_input: "01.01.2025".into(),
-        hours_input: "4".into(),
-        reason_input: "Test".into(),
-        ..Default::default()
-    };
-    jan1.validate(2025).unwrap();
-
-    let dec31 = OvertimeAdjustmentForm {
-        date_input: "31.12.2025".into(),
-        hours_input: "4".into(),
-        reason_input: "Test".into(),
-        ..Default::default()
-    };
-    dec31.validate(2025).unwrap();
-}
-
 // ── BudgetForm::validate tests ─────────────────────────────────────────────
 
 #[test]
@@ -310,77 +290,6 @@ fn budget_form_validate_preserves_editing_id() {
         ..Default::default()
     };
     assert_eq!(form.validate().unwrap().editing_id, Some(42));
-}
-
-// ── OvertimeAdjustmentForm::validate tests ─────────────────────────────────
-
-#[test]
-fn adj_form_validate_valid() {
-    let form = OvertimeAdjustmentForm {
-        date_input: "15.06.2025".into(),
-        hours_input: "-8,5".into(),
-        reason_input: " Hours payout ".into(),
-        ..Default::default()
-    };
-    let v = form.validate(2025).unwrap();
-    assert_eq!(v.date, Date::new(2025, 6, 15).unwrap());
-    assert!((v.hours - (-8.5)).abs() < f64::EPSILON);
-    assert_eq!(v.reason, "Hours payout");
-}
-
-#[test]
-fn adj_form_validate_iso_date() {
-    let form = OvertimeAdjustmentForm {
-        date_input: "2025-03-01".into(),
-        hours_input: "4".into(),
-        reason_input: "Bonus".into(),
-        ..Default::default()
-    };
-    form.validate(2025).unwrap();
-}
-
-#[test]
-fn adj_form_validate_bad_date() {
-    let form = OvertimeAdjustmentForm {
-        date_input: "not-a-date".into(),
-        hours_input: "4".into(),
-        reason_input: "Test".into(),
-        ..Default::default()
-    };
-    form.validate(2025).unwrap_err();
-}
-
-#[test]
-fn adj_form_validate_wrong_year() {
-    let form = OvertimeAdjustmentForm {
-        date_input: "15.06.2024".into(),
-        hours_input: "4".into(),
-        reason_input: "Test".into(),
-        ..Default::default()
-    };
-    form.validate(2025).unwrap_err();
-}
-
-#[test]
-fn adj_form_validate_zero_hours() {
-    let form = OvertimeAdjustmentForm {
-        date_input: "15.06.2025".into(),
-        hours_input: "0".into(),
-        reason_input: "Test".into(),
-        ..Default::default()
-    };
-    form.validate(2025).unwrap_err();
-}
-
-#[test]
-fn adj_form_validate_empty_reason() {
-    let form = OvertimeAdjustmentForm {
-        date_input: "15.06.2025".into(),
-        hours_input: "4".into(),
-        reason_input: "  ".into(),
-        ..Default::default()
-    };
-    form.validate(2025).unwrap_err();
 }
 
 // ── BudgetForm::validate must reject infinity ─────────────────────────
@@ -1183,13 +1092,13 @@ fn remove_member_clears_stats_and_forms() {
         .stats
         .insert(7, crate::app::team::TeamMemberStats::default());
     type_adjustment(&mut app, Person::Member(7), ["15.01.2025", "2", "cake"]);
-    assert!(app.team.adjustment_forms.contains_key(&7));
+    assert!(app.adjustment_forms.contains_key(&Person::Member(7)));
 
     drop(app.update_team(TeamMsg::RemoveMember(7)));
 
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&7));
-    assert!(!app.team.adjustment_forms.contains_key(&7));
+    assert!(!app.adjustment_forms.contains_key(&Person::Member(7)));
     let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
     assert!(
         reloaded.members.is_empty(),
@@ -1378,7 +1287,7 @@ fn impersonation_start_clears_open_forms_and_the_delete_question() {
     app.team_settings.members.push(team_member(9, "Sam"));
     app.entry_form = Some(EntryForm::new());
     type_adjustment(&mut app, Person::Own, ["15.01.2025", "2", "cake"]);
-    assert!(app.overtime_adj_form.is_some());
+    assert!(app.adjustment_forms.contains_key(&Person::Own));
     app.pensum.question = Some((Person::Own, ListEntry::DayEntry(1)));
     app.vacation.form = Some(VacationForm::new());
 
@@ -1386,7 +1295,7 @@ fn impersonation_start_clears_open_forms_and_the_delete_question() {
 
     assert!(app.entry_form.is_none());
     assert!(app.pensum.question.is_none());
-    assert!(app.overtime_adj_form.is_none());
+    assert!(!app.adjustment_forms.contains_key(&Person::Own));
     assert!(app.vacation.form.is_none());
 }
 
@@ -1440,7 +1349,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     let mut app = connected(dir.path(), NOBODY);
     app.team_settings.members.push(team_member(9, "Sam"));
     type_adjustment(&mut app, Person::Own, ["15.01.2025", "2", "cake"]);
-    assert!(app.overtime_adj_form.is_some());
+    assert!(app.adjustment_forms.contains_key(&Person::Own));
     app.impersonating = Some(9);
 
     // Seed the cached state that belongs to the impersonated member.
@@ -1481,7 +1390,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
     assert!(shown_year(&app).is_none());
     assert!(app.entry_form.is_none());
     assert!(app.pensum.question.is_none());
-    assert!(app.overtime_adj_form.is_none());
+    assert!(!app.adjustment_forms.contains_key(&Person::Own));
     assert!(app.vacation.form.is_none());
 }
 
@@ -1736,7 +1645,7 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
 
     drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Save));
 
-    assert!(app.team.adjustment_forms.get(&9).unwrap().error.is_some());
+    assert!(app.adjustment_forms[&Person::Member(9)].error.is_some());
     assert!(
         app.team_settings
             .member(9)
@@ -1802,7 +1711,7 @@ fn adj_submit_rolls_back_on_save_failure() {
         "the pushed adjustment must be rolled back when the save fails"
     );
     assert!(
-        app.team.adjustment_forms.contains_key(&9),
+        app.adjustment_forms.contains_key(&Person::Member(9)),
         "the form must stay open on a failed save instead of silently closing"
     );
     assert!(app.notices.text().is_some());
@@ -3869,31 +3778,6 @@ fn profile_first_work_day_error_is_its_own_variant() {
 }
 
 #[test]
-fn adjustment_error_texts_are_unchanged() {
-    let text = |d: &str, h: &str, r: &str| {
-        OvertimeAdjustmentForm {
-            date_input: d.into(),
-            hours_input: h.into(),
-            reason_input: r.into(),
-            ..Default::default()
-        }
-        .validate(2025)
-        .unwrap_err()
-        .to_string()
-    };
-    assert_eq!(text("x", "1", "r"), "Enter a valid date (DD.MM.YYYY).");
-    assert_eq!(text("01.01.2024", "1", "r"), "Date must be in year 2025.");
-    assert_eq!(
-        text("01.01.2025", "0", "r"),
-        "Enter a non-zero number of hours (negative to subtract)."
-    );
-    assert_eq!(
-        text("01.01.2025", "1", " "),
-        "Enter a reason for the adjustment."
-    );
-}
-
-#[test]
 fn budget_error_texts_are_unchanged() {
     let text = |n: &str, h: &str, sel: bool| {
         BudgetForm {
@@ -4846,20 +4730,6 @@ fn a_check_result_during_a_download_changes_nothing() {
         drop(app.update(Message::UpdateCheckResult(Channel::Stable, newer)));
         assert_eq!(format!("{:?}", app.update_state), before);
     }
-}
-
-#[test]
-fn an_adjustment_that_is_not_a_number_is_refused() {
-    let form = |hours: &str| OvertimeAdjustmentForm {
-        date_input: "15.01.2025".into(),
-        hours_input: hours.into(),
-        reason_input: "x".into(),
-        error: None,
-    };
-    for hours in ["nan", "inf", "-inf"] {
-        form(hours).validate(2025).unwrap_err();
-    }
-    assert_eq!(form("1,5").validate(2025).unwrap().hours, 1.5);
 }
 
 /// The app with a client that reaches nothing, on the page with the values after a log in.

@@ -2,8 +2,7 @@ use super::account::Wait;
 use super::pensum::PensumFormError;
 use super::profile::{parse_percentage, parse_start_day, percentage_text};
 use super::{
-    EasyHarvest, ListEntry, Message, OvertimeAdjustmentForm, OvertimeAdjustmentStore, Page, Person,
-    Task, YearBalance,
+    EasyHarvest, ListEntry, Message, OvertimeAdjustmentStore, Page, Person, Task, YearBalance,
 };
 use crate::app::Topic;
 use easy_harvest_core::pensum::Percentage;
@@ -57,7 +56,6 @@ pub(crate) struct TeamMemberStats {
 pub(crate) struct TeamPageState {
     pub add_form: TeamMemberForm,
     pub stats: HashMap<i64, TeamMemberStats>,
-    pub adjustment_forms: HashMap<i64, OvertimeAdjustmentForm>,
     pub first_work_day_inputs: HashMap<i64, String>,
 
     /// The company's users; `None` until they are loaded.
@@ -411,42 +409,6 @@ impl EasyHarvest {
         }
     }
 
-    pub(super) fn on_team_adj_show_form(&mut self, id: i64) -> Task<Message> {
-        self.team
-            .adjustment_forms
-            .insert(id, OvertimeAdjustmentForm::default());
-        Task::none()
-    }
-
-    pub(super) fn on_team_adj_hide_form(&mut self, id: i64) -> Task<Message> {
-        self.team.adjustment_forms.remove(&id);
-        Task::none()
-    }
-
-    pub(super) fn on_team_adj_date_changed(&mut self, id: i64, v: String) -> Task<Message> {
-        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-            f.date_input = v;
-            f.error = None;
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_team_adj_hours_changed(&mut self, id: i64, v: String) -> Task<Message> {
-        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-            f.hours_input = v;
-            f.error = None;
-        }
-        Task::none()
-    }
-
-    pub(super) fn on_team_adj_reason_changed(&mut self, id: i64, v: String) -> Task<Message> {
-        if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-            f.reason_input = v;
-            f.error = None;
-        }
-        Task::none()
-    }
-
     /// [`Self::change_store`] for one member of the team.
     pub(super) fn change_member(&mut self, id: i64, change: impl FnOnce(&mut TeamMember)) -> bool {
         self.change_team_settings(|team| {
@@ -454,67 +416,5 @@ impl EasyHarvest {
                 change(member);
             }
         })
-    }
-
-    /// Saves an overtime adjustment on the member and refreshes the team; the form closes with the
-    /// save.
-    pub(super) fn on_team_adj_submit(&mut self, id: i64) -> Task<Message> {
-        let current_year = self.now.date().year();
-        let Some(form) = self.team.adjustment_forms.get(&id).cloned() else {
-            return Task::none();
-        };
-        let validated = match form.validate(current_year) {
-            Ok(v) => v,
-            Err(e) => {
-                if let Some(f) = self.team.adjustment_forms.get_mut(&id) {
-                    f.error = Some(e.to_string());
-                }
-                return Task::none();
-            }
-        };
-        if !self.is_still_in_team_or_warn(Person::Member(id)) {
-            return Task::none();
-        }
-        let adj_year = validated.date.year();
-        let Some(before) = self.stale_adjusted_year(Person::Member(id), adj_year) else {
-            return Task::none();
-        };
-        if !self.change_member(id, |member| {
-            let adjustments = &mut member.overtime_adjustments;
-            adjustments.add(validated.date, validated.hours, validated.reason);
-        }) {
-            self.take_back(before);
-            return Task::none();
-        }
-        self.team.adjustment_forms.remove(&id);
-        self.follow_adjusted_year(
-            Person::Member(id),
-            adj_year,
-            Message::Team(TeamMsg::Refresh),
-        )
-    }
-
-    /// Deletes the member's overtime adjustment and refreshes the team. Right after midnight on
-    /// 31 December the card still shows those of last year.
-    pub(super) fn on_team_adj_delete(&mut self, id: i64, adj_id: u64) -> Task<Message> {
-        if !self.is_still_in_team_or_warn(Person::Member(id)) {
-            return Task::none();
-        }
-        self.close_delete_question(Person::Member(id), ListEntry::Adjustment(adj_id));
-        let member = self.team_settings.member(id);
-        let Some(year) = member.and_then(|m| m.overtime_adjustments.year_of(adj_id)) else {
-            // Another computer deleted it.
-            return Task::done(Message::Team(TeamMsg::Refresh));
-        };
-        let Some(before) = self.stale_adjusted_year(Person::Member(id), year) else {
-            return Task::none();
-        };
-        if !self.change_member(id, |member| {
-            member.overtime_adjustments.remove(year, adj_id);
-        }) {
-            self.take_back(before);
-            return Task::none();
-        }
-        self.follow_adjusted_year(Person::Member(id), year, Message::Team(TeamMsg::Refresh))
     }
 }

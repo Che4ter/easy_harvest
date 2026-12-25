@@ -250,7 +250,7 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         let planned = read(dir.path(), HISTORY);
         while_locked(dir.path(), name, || drop(here.handle(action.clone())));
         assert!(here.notices.text().is_some(), "{action:?}");
-        assert!(here.overtime_adj_form.is_some());
+        assert!(here.adjustment_forms.contains_key(&Person::Own));
         assert_history(dir.path(), &here, &planned);
 
         drop(here.handle(action));

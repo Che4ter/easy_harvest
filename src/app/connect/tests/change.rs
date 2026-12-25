@@ -490,8 +490,7 @@ async fn nothing_is_open_or_on_its_way_after_a_change() {
             let is_open = |app: &EasyHarvest| {
                 app.pensum.question.is_some()
                     || app.pensum.edit.is_some()
-                    || app.overtime_adj_form.is_some()
-                    || !app.team.adjustment_forms.is_empty()
+                    || !app.adjustment_forms.is_empty()
             };
             drop(app.update(open));
             assert!(is_open(app), "{what}");

@@ -18,6 +18,7 @@ use easy_harvest_store::{Seen, Tracked};
 use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
+use std::collections::HashMap;
 
 mod account;
 mod adjustments;
@@ -82,7 +83,7 @@ mod work_day_edit;
 mod work_day_save;
 
 pub(crate) use account::AccountRequest;
-pub(crate) use adjustments::AdjustmentMsg;
+pub(crate) use adjustments::{AdjustmentMsg, OvertimeAdjustmentForm};
 pub(crate) use assignments::AssignmentsLoad;
 pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub(crate) use booked_hours::BookingState;
@@ -122,7 +123,7 @@ use startup::StartupStores;
 use startup::{
     initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
 };
-pub(crate) use stats::{OvertimeAdjustmentForm, StatsMsg, StatsPageState, YearError};
+pub(crate) use stats::{StatsMsg, StatsPageState, YearError};
 use subscription::TrayLink;
 pub(crate) use team::{TeamMsg, TeamPageState};
 pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
@@ -387,7 +388,8 @@ pub(crate) struct EasyHarvest {
     // Overtime tab
     pub stats: StatsPageState,
     pub overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
-    pub overtime_adj_form: Option<OvertimeAdjustmentForm>,
+    /// The open forms, one per person.
+    pub adjustment_forms: HashMap<Person, OvertimeAdjustmentForm>,
 
     // Cached computations
     pub cached_project_options: Vec<ProjectOption>,
@@ -551,7 +553,7 @@ impl EasyHarvest {
             setup: SetupState::new(pointer, company_folder()),
             stats: StatsPageState::new(today.year()),
             overtime_adjustments: stores.overtime_adjustments,
-            overtime_adj_form: None,
+            adjustment_forms: HashMap::new(),
             templates: stores.templates,
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
@@ -712,7 +714,7 @@ impl EasyHarvest {
             setup: SetupState::new(data_dir.join("config").join("bootstrap.json"), None),
             stats: StatsPageState::new(today.year()),
             overtime_adjustments,
-            overtime_adj_form: None,
+            adjustment_forms: HashMap::new(),
             templates: Tracked::default(),
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),

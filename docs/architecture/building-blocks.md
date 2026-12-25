@@ -54,7 +54,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `managed_budgets.rs` | loads the hour budgets of the managed projects for the Projects page, which says "none" only after a load that succeeded | `ManagedLoad`, `start_managed_budgets_load` |
 | `read_only.rs` | which messages are held back while the pages show a member of the team; asked once, before the dispatch | `is_from_user` |
 | `entries.rs`, `work_day.rs`, `settings.rs`, `stats.rs`, `vacation.rs`, `billable.rs`, `project_tracking.rs`, `team.rs`, `unsubmitted_warning.rs` | one area each: its messages and handlers | |
-| `adjustments.rs` | the manual overtime adjustments of the user, on the Overtime page, and of the members, on their cards: one message for both, which says whose it is | `AdjustmentMsg` |
+| `adjustments.rs` | the manual overtime adjustments of the user, on the Overtime page, and of the members, on their cards: one form for each person, one message and one handler. The two differ in the year, the file and what is read again after a save | `AdjustmentMsg`, `OvertimeAdjustmentForm`, `change_adjusted_year` |
 | `project_search.rs` | the search on the Projects page: which cards are listed while something is in its field | `listed_cards` |
 | `bookings.rs` | the Bookings page: its choice, its loads and what the filters leave | `BookingsPageState`, `Period`, `BookingsMsg` |
 | `bookings/people.rs` | whose bookings the page lists: the user's own at first, the choice, and the sentence when it hides everything | `Whose`, `PersonChoice` |

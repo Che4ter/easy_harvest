@@ -8,7 +8,7 @@ use crate::app::harvest_stub::{
     shown_year, stub, type_adjustment,
 };
 use crate::app::{
-    AccountRequest, AdjustmentMsg, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg, Person,
+    AccountRequest, AdjustmentMsg, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg,
     ProjectTrackingMsg, StatsMsg, VacationMsg,
 };
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
@@ -248,7 +248,7 @@ fn an_open_form_keeps_its_page_on_the_year() {
             let case = format!("{open:?}, first click {is_first_click}");
             let is_open = app.vacation.form.is_some()
                 || app.extra_vacation_form(Person::Own).is_some()
-                || app.overtime_adj_form.is_some();
+                || app.adjustment_forms.contains_key(&Person::Own);
             assert!(is_open, "{case}");
             assert_eq!(years(&app), want, "{case}");
         }

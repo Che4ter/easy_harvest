@@ -295,6 +295,7 @@ impl EasyHarvest {
         *self.bookings = self.bookings.for_next_account();
         self.template_form = TemplateFormState::default();
         self.empty_overtime();
+        self.adjustment_forms.clear();
         self.entry_form = None;
         self.booking.forget_deletions();
         self.pensum.close_lists();

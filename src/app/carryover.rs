@@ -319,22 +319,6 @@ impl EasyHarvest {
         self.warn_history_not_saved(saved)
     }
 
-    /// After that change was saved: calculates the years after a past one again and sends
-    /// `refresh` to the page.
-    pub(super) fn follow_adjusted_year(
-        &mut self,
-        who: Person,
-        year: i32,
-        refresh: Message,
-    ) -> Task<Message> {
-        let job = if year < self.now.date().year() {
-            self.start_carryover_job(who)
-        } else {
-            Task::none()
-        };
-        Task::batch([Task::done(refresh), job])
-    }
-
     /// Takes over the user's adjustments that another computer changed. Without an adjustment there
     /// is no file, which looks as if it were still being synced: after a week there is none.
     pub(super) fn take_over_own_adjustments(&mut self) -> AdjustmentsFile {

@@ -4,8 +4,8 @@ use super::super::harvest_stub::{
 };
 use super::super::vacation_booking::VacationBookingError;
 use super::super::{
-    AdjustmentMsg, EntryMsg, ExtraVacationMsg, NavMsg, Person, ProjectTrackingMsg, SaveError,
-    SettingsMsg, VacationMsg, WindowState, WorkDayMsg,
+    AdjustmentMsg, EntryMsg, ExtraVacationMsg, NavMsg, ProjectTrackingMsg, SaveError, SettingsMsg,
+    VacationMsg, WindowState, WorkDayMsg,
 };
 use super::*;
 use crate::app::drawn::{click, double_click, shown};

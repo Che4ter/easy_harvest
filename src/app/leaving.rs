@@ -1,7 +1,9 @@
 //! Quitting while a change of several requests is under way in Harvest: the app stays until the
 //! answer is there, so that no vacation is booked in part without anybody being told.
 
-use super::{EasyHarvest, Message, Page, Task, Topic, UpdateState, window, window_settings};
+use super::{
+    EasyHarvest, Message, Page, Person, Task, Topic, UpdateState, window, window_settings,
+};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -134,7 +136,8 @@ impl EasyHarvest {
     /// there. The forms of members are on the settings page, in team lead mode only.
     pub(super) fn page_with_form(&self) -> Option<Page> {
         let is_lead = self.settings.team_lead_mode;
-        let has_adjustment = is_lead && !self.team.adjustment_forms.is_empty();
+        let mut adjusted = self.adjustment_forms.keys();
+        let has_adjustment = is_lead && adjusted.any(|who| *who != Person::Own);
         let forms = [
             (
                 self.entry_form.is_some() || self.work_day_edit.edit_mode,
@@ -142,7 +145,10 @@ impl EasyHarvest {
             ),
             (self.vacation.form.is_some(), Page::Vacation),
             (self.project_tracking.form.is_some(), Page::ProjectTracking),
-            (self.overtime_adj_form.is_some(), Page::Stats),
+            (
+                self.adjustment_forms.contains_key(&Person::Own),
+                Page::Stats,
+            ),
             (self.template_form.open || has_adjustment, Page::Settings),
             (self.is_question_open(), Page::Settings),
         ];

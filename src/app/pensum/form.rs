@@ -456,16 +456,7 @@ impl EasyHarvest {
                 let year = self.extra_vacation(who).and_then(|list| list.year_of(id));
                 year.is_some_and(|year| who != Person::Own || year == self.vacation.year)
             }
-            ListEntry::Adjustment(id) => {
-                let list = match who {
-                    Person::Own => self.overtime_adjustments.adjustments_for(self.stats.year()),
-                    Person::Member(_) => member.map_or(&[][..], |member| {
-                        let year = self.now.date().year();
-                        member.overtime_adjustments.adjustments_for(year)
-                    }),
-                };
-                list.iter().any(|adjustment| adjustment.id == id)
-            }
+            ListEntry::Adjustment(id) => self.lists_adjustment(who, id),
             ListEntry::Carryover(year) => {
                 let own = (who == Person::Own).then_some(&self.settings.carryover);
                 let list = own.or_else(|| member.map(|member| &member.carryover));
