@@ -658,3 +658,49 @@ fn a_failed_booking_is_told_on_the_page_that_is_open() {
         assert_eq!(form.error.as_deref(), Some(text));
     }
 }
+
+/// The line is about the last try of the form, on another page or for who wants to quit. That is
+/// over with the next try of the same form, but not with one of another.
+#[test]
+fn a_failure_in_the_banner_goes_with_the_next_try_of_that_form() {
+    use crate::app::{LeavingMsg, Page};
+    let text = "The vacation was not booked: Harvest did not answer.";
+    let failure = || VacationBookingError::NotBooked("Harvest did not answer.".into());
+    let fill = [
+        VacationMsg::ShowForm,
+        VacationMsg::FromChanged("16.01.2025".into()),
+    ];
+    for (is_same_form, quits) in [(true, true), (true, false), (false, true), (false, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.holiday_task_ids = vec![1];
+        app.page = Page::Vacation;
+        for message in fill.clone() {
+            drop(app.update(Message::Vacation(message)));
+        }
+        // Two failures, each told in the banner.
+        for _ in 0..2 {
+            drop(app.update(Message::Vacation(VacationMsg::FormSubmit)));
+            assert!(app.vacation.booking);
+            if quits {
+                drop(app.update(Message::QuitApp));
+            } else {
+                app.page = Page::Day;
+            }
+            let answer = VacationMsg::EntriesCreated(Err(failure()));
+            drop(app.update(Message::Vacation(answer)));
+            drop(app.update(Message::Leaving(LeavingMsg::Finished(Change::Vacation))));
+            assert_eq!(app.notices.text().as_deref(), Some(text));
+            app.page = Page::Vacation;
+        }
+        if !is_same_form {
+            drop(app.update(Message::Vacation(VacationMsg::HideForm)));
+            for message in fill.clone() {
+                drop(app.update(Message::Vacation(message)));
+            }
+        }
+        drop(app.update(Message::Vacation(VacationMsg::FormSubmit)));
+        let left = (!is_same_form).then_some(text);
+        assert_eq!(app.notices.text().as_deref(), left, "quits: {quits}");
+    }
+}

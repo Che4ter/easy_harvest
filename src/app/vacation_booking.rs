@@ -393,6 +393,9 @@ impl EasyHarvest {
         };
         form.submitting = true;
         form.error = None;
+        if let Some(last) = form.failure.take() {
+            self.notices.remove(last);
+        }
         let booking = VacationBooking {
             entries,
             user_id,
@@ -421,6 +424,7 @@ impl EasyHarvest {
         let is_in_form = own_form.is_some();
         if let Some(form) = own_form {
             form.submitting = false;
+            form.failure = Some(topic);
             form.error = Some(error.to_string());
             form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
         }

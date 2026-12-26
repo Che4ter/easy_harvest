@@ -23,6 +23,8 @@ pub(crate) struct VacationForm {
     pub submitting: bool,
     /// The user saw which days are booked already; the next submit books them again.
     pub allow_double: bool,
+    /// The line in the banner about the last try, when it failed.
+    pub(super) failure: Option<Topic>,
 }
 
 impl VacationForm {
@@ -35,6 +37,7 @@ impl VacationForm {
             error: None,
             submitting: false,
             allow_double: false,
+            failure: None,
         }
     }
 
