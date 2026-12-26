@@ -151,7 +151,11 @@ pub(crate) fn to_json<T: serde::Serialize + ?Sized>(
 
 /// Create the new file `path` and write `data` to it, synced to disk; on Unix only the user can
 /// read it. A file this could not write completely is removed again.
-fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
+///
+/// # Errors
+///
+/// - Returns the error of the system, `AlreadyExists` when there is something at `path`.
+pub(crate) fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -219,11 +223,6 @@ fn is_denied(e: &std::io::Error) -> bool {
 ///
 /// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then.
 pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
-    write_bytes(path, data.as_bytes())
-}
-
-/// [`atomic_write`] for bytes.
-pub(crate) fn write_bytes(path: &Path, data: &[u8]) -> Result<(), StoreError> {
     static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     let write_err = |source: std::io::Error| StoreError::Write {
         path: path.to_path_buf(),
@@ -233,7 +232,7 @@ pub(crate) fn write_bytes(path: &Path, data: &[u8]) -> Result<(), StoreError> {
     // and in another one; `create_new` refuses a name that is taken all the same.
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
-    write_new(&tmp, data).map_err(write_err)?;
+    write_new(&tmp, data.as_bytes()).map_err(write_err)?;
     retry_denied(RENAME_ATTEMPTS, || std::fs::rename(&tmp, path)).map_err(|e| {
         remove_leftover(&tmp);
         write_err(e)

@@ -220,11 +220,9 @@ impl Copied {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
             Err(e) => return errors.push(failed(e)),
         };
-        if to.exists() {
-            return errors.push(failed(std::io::ErrorKind::AlreadyExists.into()));
-        }
-        if let Err(e) = io::write_bytes(to, &data) {
-            return errors.push(e);
+        // Refuses a file that is there, also one that came after the folder was looked at (FS-01).
+        if let Err(e) = io::write_new(to, &data) {
+            return errors.push(failed(e));
         }
         self.files.push(to.to_path_buf());
         if !std::fs::read(to).is_ok_and(|copy| copy == data) {
@@ -297,6 +295,21 @@ mod tests {
             std::fs::read_to_string(new.join("templates.json")).unwrap(),
             "there"
         );
+    }
+
+    /// FS-01: `exists` says no to a link whose target is missing, and a rename would replace it.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_points_nowhere_is_not_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("favorites.json"), "old");
+        std::fs::create_dir(&new).unwrap();
+        let link = new.join("favorites.json");
+        std::os::unix::fs::symlink(tmp.path().join("not mounted"), &link).unwrap();
+        let errors = copy_data_files(&old, &new).unwrap_err();
+        assert!(matches!(errors.as_slice(), [StoreError::Copy { .. }]));
+        assert!(link.is_symlink());
     }
 
     #[test]
