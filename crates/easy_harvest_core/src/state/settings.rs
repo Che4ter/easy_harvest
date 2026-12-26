@@ -202,8 +202,8 @@ impl Settings {
 
 /// Every field at its default and an empty data folder. Production code names the folder:
 /// [`Settings::new`], or the store's defaults with the default data folder. Test-only: feature
-/// `test-utils` gives it to the tests of dependent crates.
-#[cfg(any(test, feature = "test-utils"))]
+/// `test-util` gives it to the tests of dependent crates.
+#[cfg(any(test, feature = "test-util"))]
 impl Default for Settings {
     fn default() -> Self {
         Self::new(PathBuf::new())

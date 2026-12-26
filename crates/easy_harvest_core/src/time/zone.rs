@@ -35,7 +35,7 @@ impl Zone {
     }
 
     /// What [`Zone::system`] gives when it finds no zone.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(any(test, feature = "test-util"))]
     #[must_use]
     pub fn unknown() -> Self {
         Self(TimeZone::unknown())

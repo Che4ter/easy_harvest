@@ -43,14 +43,14 @@ fn http_client(
 }
 
 /// A release build knows no stub server: it accepts HTTPS only.
-#[cfg(not(any(test, feature = "test-utils")))]
+#[cfg(not(any(test, feature = "test-util")))]
 const fn is_stub(_url: &str) -> bool {
     false
 }
 
-/// Whether `url` is a stub server on `127.0.0.1`, which tests (and, with feature `test-utils`, the
+/// Whether `url` is a stub server on `127.0.0.1`, which tests (and, with feature `test-util`, the
 /// tests of dependent crates) may also reach over plain HTTP; any other `http://` URL is refused.
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-util"))]
 fn is_stub(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|url| {
         url.username().is_empty() && url.password().is_none() && url.host_str() == Some("127.0.0.1")

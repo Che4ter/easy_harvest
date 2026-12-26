@@ -21,7 +21,7 @@ CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D 
 step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
 
-# `--all-targets` turns the `test-utils` features on, which hides what only tests use.
+# `--all-targets` turns the `test-util` features on, which hides what only tests use.
 step "CARGO_BUILD_WARNINGS=deny cargo check --workspace --locked"
 CARGO_BUILD_WARNINGS=deny cargo check --workspace --locked
 

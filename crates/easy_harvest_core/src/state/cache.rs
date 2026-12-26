@@ -64,9 +64,9 @@ impl ProjectCache {
     }
 }
 
-/// Sample cache contents for the tests of this crate and, with feature `test-utils`, of
+/// Sample cache contents for the tests of this crate and, with feature `test-util`, of
 /// dependent crates.
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-util"))]
 pub mod test_data {
     use super::CacheOwner;
     use crate::models::{ClientRef, ProjectAssignment, ProjectRef, ProjectTaskAssignment, TaskRef};

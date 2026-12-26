@@ -134,13 +134,13 @@ Further decisions:
   app's tests becomes reachable without a blanket `pub`:
   `HarvestClient::with_base_url` becomes `pub` (EHDESIGN-08 wants it), and a
   stub test builds its client with `HarvestClient::for_stub`, behind the harvest
-  crate's feature `test-utils`, the one client that accepts `http://`;
-  the update crate's feature `test-utils` lets its downloads reach a plain-HTTP
+  crate's feature `test-util`, the one client that accepts `http://`;
+  the update crate's feature `test-util` lets its downloads reach a plain-HTTP
   stub on `127.0.0.1` and nowhere else;
   `Time::minus_minutes` becomes `pub`; the in-memory credential store
-  sits behind a store-crate feature `test-utils` that only the root's
+  sits behind a store-crate feature `test-util` that only the root's
   `[dev-dependencies]` turn on. `Settings`' `Default` (empty `data_dir`) is
-  ungated until Task 38, then sits behind core's feature `test-utils`,
+  ungated until Task 38, then sits behind core's feature `test-util`,
   which the root's `[dev-dependencies]` enable until Task 40, the store's
   `[dev-dependencies]` enable, and the store's feature enables from Task 40. In production
   `Settings` is built by
@@ -198,14 +198,14 @@ the build time of the workspace grows past the single package's.
 
 ## Note (2026-12-17, plan 2 Task 38)
 
-The test-only features of core, the store, harvest and update are named `test-utils`, not
+The test-only features of core, the store, harvest and update are named `test-util`, not
 `test-support` as first written: `clippy::redundant_feature_names` (lint group
 `cargo`, on for the workspace) rejects the `-support` suffix. The occurrences
 above and in the spec are updated. The test helper that became `pub`,
 `Time::minus_minutes`, is gone since 2026-12-24, like `Timestamp::to_local`, which this record
 named for the lookup of the system zone.
 `HarvestClient::with_base_url`, which this record makes `pub`, is `pub(crate)`
-behind `test-utils`; a stub test of another crate builds its client with
+behind `test-util`; a stub test of another crate builds its client with
 `HarvestClient::for_stub`.
 
 ## Amendment 1 (2026-12-23): a crate for what both HTTP clients share

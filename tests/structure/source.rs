@@ -122,7 +122,7 @@ fn flatten(tokens: TokenStream, words: &mut Vec<Word>) {
     }
 }
 
-/// Whether an item with these attributes exists only in a test build. The features `test-utils`
+/// Whether an item with these attributes exists only in a test build. The features `test-util`
 /// count: only dev-dependencies turn them on.
 pub(crate) fn is_test_only(attributes: &[Attribute]) -> bool {
     attributes.iter().any(|attribute| match &attribute.meta {
@@ -142,7 +142,7 @@ fn needs_test(condition: &Meta) -> bool {
     match condition {
         Meta::Path(path) => path.is_ident("test"),
         Meta::NameValue(pair) => {
-            let is_helper = |lit: &Lit| matches!(lit, Lit::Str(s) if s.value() == "test-utils");
+            let is_helper = |lit: &Lit| matches!(lit, Lit::Str(s) if s.value() == "test-util");
             pair.path.is_ident("feature")
                 && matches!(&pair.value, syn::Expr::Lit(value) if is_helper(&value.lit))
         }

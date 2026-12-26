@@ -100,7 +100,7 @@ pub(crate) const LIMITS: [Measure; 17] = [
     Measure {
         name: "unused-public",
         counts: unused_public,
-        instead: "No other package names it outside of tests: `pub(crate)`, or away with it; what a test of another package needs stands behind `test-utils`.",
+        instead: "No other package names it outside of tests: `pub(crate)`, or away with it; what a test of another package needs stands behind `test-util`.",
     },
     Measure {
         name: "empty-spaces",

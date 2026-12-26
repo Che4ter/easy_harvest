@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # Lets the tests of dependent crates reach a plain-HTTP stub server on 127.0.0.1.
-test-utils = []
+test-util = []
 
 [dependencies]
 easy_harvest_http = { workspace = true }
@@ -23,7 +23,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-# This crate with `test-utils`, for the stub-server test in `tests/`.
-easy_harvest_update = { path = ".", features = ["test-utils"] }
+# This crate with `test-util`, for the stub-server test in `tests/`.
+easy_harvest_update = { path = ".", features = ["test-util"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }

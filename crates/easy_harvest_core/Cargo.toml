@@ -13,7 +13,7 @@ workspace = true
 [features]
 # The test-only `Default` for `Settings` (empty data folder) and the sample cache contents
 # (`state::cache::test_data`), for the tests of dependent crates.
-test-utils = []
+test-util = []
 
 [dependencies]
 serde = { workspace = true }

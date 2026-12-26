@@ -56,7 +56,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo check without the tests
-        # `--all-targets` turns the `test-utils` features on, which hides what only tests use.
+        # `--all-targets` turns the `test-util` features on, which hides what only tests use.
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo check --workspace --locked

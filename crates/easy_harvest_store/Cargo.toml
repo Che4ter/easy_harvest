@@ -13,7 +13,7 @@ workspace = true
 [features]
 # The in-memory credential store (`token::fake`), the whole load and save of the settings, and
 # core's test-only `Default` for `Settings`, for the tests of dependent crates.
-test-utils = ["easy_harvest_core/test-utils"]
+test-util = ["easy_harvest_core/test-util"]
 
 [dependencies]
 easy_harvest_core = { workspace = true }
@@ -25,6 +25,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-# This crate with `test-utils`, for the persisted-format test in `tests/`.
-easy_harvest_store = { path = ".", features = ["test-utils"] }
+# This crate with `test-util`, for the persisted-format test in `tests/`.
+easy_harvest_store = { path = ".", features = ["test-util"] }
 tempfile = { workspace = true }

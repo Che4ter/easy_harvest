@@ -188,7 +188,7 @@ fn a_branch_for_one_system_counts() {
 #[test]
 fn a_public_item_nobody_else_names_counts() {
     let store = "pub fn load() -> Loaded {} pub enum Loaded { A } pub fn only_here() { load() }
-        pub(crate) fn inside() {} #[cfg(any(test, feature = \"test-utils\"))] pub fn fake() {}";
+        pub(crate) fn inside() {} #[cfg(any(test, feature = \"test-util\"))] pub fn fake() {}";
     let app = ("src/app.rs", "fn a() { store::load(); }\n// only_here");
     let test = ("tests/it.rs", "fn t() { store::only_here(); }");
     let found = places(

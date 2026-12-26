@@ -225,11 +225,11 @@ winresource = { workspace = true }
 [dev-dependencies]
 # The in-memory credential store and the whole load and save of the settings; also enables core's
 # test-only `Default` for `Settings`.
-easy_harvest_store = { workspace = true, features = ["test-utils"] }
+easy_harvest_store = { workspace = true, features = ["test-util"] }
 # The Harvest client for a plain-HTTP stub server.
-easy_harvest_harvest = { workspace = true, features = ["test-utils"] }
+easy_harvest_harvest = { workspace = true, features = ["test-util"] }
 # The update download and release check against a plain-HTTP stub server on 127.0.0.1.
-easy_harvest_update = { workspace = true, features = ["test-utils"] }
+easy_harvest_update = { workspace = true, features = ["test-util"] }
 # Runs a handler's task against the stub server.
 iced_runtime = { workspace = true }
 serde_json = { workspace = true }

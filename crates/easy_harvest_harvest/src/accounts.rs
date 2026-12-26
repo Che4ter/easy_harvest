@@ -105,7 +105,7 @@ impl AccountsClient {
     /// # Errors
     ///
     /// As [`AccountsClient::new`].
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn for_stub(token: &ApiToken, base_url: &str) -> Result<Self, HarvestError> {
         Self::with_builder(token, base_url, crate::client::stub_builder)
     }

@@ -92,7 +92,7 @@ pub(crate) fn client_builder() -> reqwest::ClientBuilder {
 }
 
 /// The builder for a stub server on this computer: plain HTTP, whatever proxy the computer has.
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-util"))]
 pub(crate) fn stub_builder() -> reqwest::ClientBuilder {
     client_builder().https_only(false).no_proxy()
 }
@@ -189,12 +189,12 @@ impl HarvestClient {
     }
 
     /// A client for a plain-HTTP stub server at `base_url`, for tests only: the one client
-    /// that accepts `http://` URLs. Feature `test-utils` gives it to dependent crates.
+    /// that accepts `http://` URLs. Feature `test-util` gives it to dependent crates.
     ///
     /// # Errors
     ///
     /// As [`HarvestClient::new`].
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn for_stub(
         token: &ApiToken,
         account_id: &str,
@@ -225,7 +225,7 @@ impl HarvestClient {
 
     /// Point the client at another base URL. The client still accepts HTTPS only; a test
     /// against a plain-HTTP stub uses `for_stub`.
-    #[cfg(any(test, feature = "test-utils"))]
+    #[cfg(any(test, feature = "test-util"))]
     #[must_use]
     pub(crate) fn with_base_url(mut self, base_url: &str) -> Self {
         base_url.clone_into(&mut self.base_url);

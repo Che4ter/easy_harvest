@@ -307,8 +307,8 @@ pub fn clear(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), TokenSt
     entry.and(file)
 }
 
-/// In-memory [`CredentialStore`] for tests; feature `test-utils` gives it to dependent crates.
-#[cfg(any(test, feature = "test-utils"))]
+/// In-memory [`CredentialStore`] for tests; feature `test-util` gives it to dependent crates.
+#[cfg(any(test, feature = "test-util"))]
 pub mod fake {
     use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 

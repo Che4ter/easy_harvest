@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::StoreError;
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-util"))]
 use super::io::LoadProblem;
 use super::io::{CorruptFile, Loaded};
 use super::tracked::{NotTakenOver, Seen, read_changes, write_changes};
@@ -36,8 +36,8 @@ pub enum SettingsFile {
 }
 
 /// [`load_checked`] with only the reason why an existing file could not be used; feature
-/// `test-utils` gives it to the tests of dependent crates.
-#[cfg(any(test, feature = "test-utils"))]
+/// `test-util` gives it to the tests of dependent crates.
+#[cfg(any(test, feature = "test-util"))]
 pub fn load(data_dir: &Path) -> (Settings, Option<LoadProblem>) {
     let (settings, file) = load_checked(data_dir);
     let problem = match file {
@@ -126,12 +126,12 @@ fn follow_file(settings: &mut Settings, mut merged: Settings) {
 }
 
 /// Write all of the settings to `settings.json` in their data folder, creating the folder, for
-/// tests: the app saves with [`save_changes`]. Feature `test-utils` gives it to dependent crates.
+/// tests: the app saves with [`save_changes`]. Feature `test-util` gives it to dependent crates.
 ///
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
-#[cfg(any(test, feature = "test-utils"))]
+#[cfg(any(test, feature = "test-util"))]
 pub fn save(settings: &Settings) -> Result<(), StoreError> {
     super::io::create_dir(&settings.data_dir)?;
     let path = settings_path(&settings.data_dir);

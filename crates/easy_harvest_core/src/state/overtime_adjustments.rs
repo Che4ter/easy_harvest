@@ -22,8 +22,8 @@ impl OvertimeAdjustmentStore {
         self.years.get(&year).map_or(&[], Vec::as_slice)
     }
 
-    /// For tests: feature `test-utils` gives it to those of dependent crates.
-    #[cfg(any(test, feature = "test-utils"))]
+    /// For tests: feature `test-util` gives it to those of dependent crates.
+    #[cfg(any(test, feature = "test-util"))]
     pub fn adjustments_for_mut(&mut self, year: i32) -> &mut Vec<OvertimeAdjustment> {
         self.years.entry(year).or_default()
     }

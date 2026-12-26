@@ -141,7 +141,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `rights` | Unix: at the start, takes the rights of other users from files and folders an older version made; a chosen data folder that holds other things keeps its own | `restrict_app_dir`, `restrict_data_dir` |
 | `leftovers` | removes temporary files older than a day at startup, and the list of company users that versions before 1.14 write to `cache/company_users.json`: at startup, after a change of the data folder and when logging out | `remove_stale_temp_files`, `remove_company_users` |
 | `bootstrap`, `migrate`, `files` | data-folder location; whether a folder holds data, and the copy of the data files into one that does not; the one list of the data files | `BootstrapConfig`, `holds_data`, `was_used`, `is_used_otherwise`, `create_writable`, `Copied` |
-| `token` | API token in the OS keyring; takes over and deletes the plaintext file `harvest_token` of an older version | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-utils` |
+| `token` | API token in the OS keyring; takes over and deletes the plaintext file `harvest_token` of an older version | `CredentialStore`, `TokenStoreError`; `token::fake::MemoryStore` behind feature `test-util` |
 
 ### `easy_harvest_platform` (depends on core)
 
