@@ -3,11 +3,11 @@
 //! view never shows a change that is not saved.
 
 use super::{EasyHarvest, Topic};
-use easy_harvest_core::time::Date;
+use easy_harvest_core::time::{Date, Timestamp};
 use easy_harvest_store::StoreError;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::persistence::WorkDayStore;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
 mod tests;
@@ -32,16 +32,23 @@ pub(super) fn save_failed(e: &StoreError) -> String {
 /// The banner line for a month whose file could not be read, so nothing of
 /// it is saved.
 pub(super) fn not_loaded(store: &WorkDayStore) -> String {
-    save_failed(&StoreError::NotLoaded {
-        year: store.year,
-        month: store.month,
-    })
+    let (year, month) = (store.year, store.month);
+    let refusal = store.refusal();
+    save_failed(&refusal.unwrap_or(StoreError::NotLoaded { year, month }))
 }
+
+/// How long the file of the shown month has to be missing before a save writes it anew. A guess: a
+/// sync tool that replaces a file is done in seconds.
+const MISSING_WAIT_SECONDS: i64 = 60;
 
 /// The month files that this session has read or written. One of them that is missing later was taken
 /// away: a sync tool does that for a moment.
 #[derive(Debug, Clone, Default)]
-pub(super) struct MonthFiles(BTreeSet<(i32, u32)>);
+pub(super) struct MonthFiles {
+    seen: BTreeSet<(i32, u32)>,
+    /// Since when the user knows that one of them is missing.
+    missing_since: BTreeMap<(i32, u32), Timestamp>,
+}
 
 impl MonthFiles {
     /// Notes the file of `month`, just loaded, if there is one.
@@ -52,12 +59,25 @@ impl MonthFiles {
     }
 
     pub(super) fn note_saved(&mut self, month: &WorkDayStore) {
-        self.0.insert((month.year, month.month));
+        self.seen.insert((month.year, month.month));
+        self.missing_since.remove(&(month.year, month.month));
     }
 
     /// Whether `month`, just loaded, has no file although this session has seen it.
     pub(super) fn is_missing(&self, month: &WorkDayStore) -> bool {
-        month.is_loaded() && !month.was_read() && self.0.contains(&(month.year, month.month))
+        month.is_loaded() && !month.was_read() && self.seen.contains(&(month.year, month.month))
+    }
+
+    /// Notes at `now` that `month` is missing. Returns whether it has been for so long that its file
+    /// is not on its way any more.
+    fn is_gone(&mut self, month: &WorkDayStore, now: Timestamp) -> bool {
+        let since = self
+            .missing_since
+            .entry((month.year, month.month))
+            .or_insert(now);
+        // After the clock was set back the time noted before says nothing.
+        *since = now.min(*since);
+        now.seconds_since(*since) >= MISSING_WAIT_SECONDS
     }
 }
 
@@ -65,7 +85,7 @@ impl MonthFiles {
 fn missing_when_opened(month: &WorkDayStore) -> String {
     let (year, month) = (month.year, month.month);
     format!(
-        "The file with the work days of {year}-{month:02} is missing, it may still be syncing. What you save now starts it anew."
+        "The file with the work days of {year}-{month:02} is missing, it may still be syncing. What you save from in a minute on starts it anew."
     )
 }
 
@@ -74,6 +94,14 @@ fn missing_on_save(month: &WorkDayStore) -> String {
     let (year, month) = (month.year, month.month);
     format!(
         "Failed to save work day: the file of {year}-{month:02} is missing, it may still be syncing. Try again later, or open a day of that month and save there."
+    )
+}
+
+/// The banner line for a change of the shown month, whose file is missing.
+fn missing_while_shown(month: &WorkDayStore) -> String {
+    let (year, month) = (month.year, month.month);
+    format!(
+        "Failed to save work day: the file of {year}-{month:02} is missing, it may still be syncing. Try again in a minute. If it is still missing then, it is written anew with the days you see here."
     )
 }
 
@@ -113,6 +141,7 @@ impl EasyHarvest {
     pub(super) fn show_opened_month(&mut self, month: WorkDayStore, has_problem: bool) {
         self.note_month(&month);
         if !has_problem && self.midnight.month_files.is_missing(&month) {
+            self.midnight.month_files.is_gone(&month, self.now_stamp);
             let topic = Topic::MonthMissing(month.year, month.month);
             self.notices.tell(topic, missing_when_opened(&month));
         }
@@ -122,7 +151,9 @@ impl EasyHarvest {
     /// The month of `date` as its file holds it now, to change and save. A month file that is
     /// missing or corrupt (and backed up) gives the shown month when that is the one, so the file
     /// is written whole again. `None` when the file cannot be read, or is missing although this
-    /// session has seen it and another month is shown: the banner says so, and nothing may be saved.
+    /// session has seen it: the banner says so, and nothing may be saved. Only the shown month is
+    /// started anew, and only after [`MISSING_WAIT_SECONDS`]: until then the file may come back with
+    /// days of another computer.
     pub(super) fn open_work_month(
         &mut self,
         date: Date,
@@ -139,14 +170,24 @@ impl EasyHarvest {
             return None;
         }
         let shown = &self.work_day_store;
-        if !fresh.was_read() && holds(shown, date) && shown.is_loaded() {
-            return Some(shown.clone());
+        let is_shown = holds(shown, date) && shown.is_loaded();
+        let files = &mut self.midnight.month_files;
+        if !is_corrupt && files.is_missing(&fresh) {
+            let is_gone = files.is_gone(&fresh, self.now_stamp);
+            if !is_shown {
+                self.notices.tell(topic, missing_on_save(&fresh));
+                return None;
+            }
+            if !is_gone {
+                self.notices.tell(topic, missing_while_shown(&fresh));
+                return None;
+            }
         }
-        if !is_corrupt && self.midnight.month_files.is_missing(&fresh) {
-            self.notices.tell(topic, missing_on_save(&fresh));
-            return None;
-        }
-        Some(fresh)
+        Some(if !fresh.was_read() && is_shown {
+            shown.clone()
+        } else {
+            fresh
+        })
     }
 
     /// Saves the changed `month` and shows it when it is the shown one. After a failure the

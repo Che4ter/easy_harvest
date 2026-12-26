@@ -4,6 +4,8 @@ use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
 use easy_harvest_core::time::{Time, Timestamp, UtcOffset};
 use std::path::Path;
 
+mod missing;
+
 /// 2025-01-15 12:00 UTC, the test instance's clock.
 const JAN15_1200: i64 = 1_736_942_400;
 
@@ -92,22 +94,6 @@ fn clearing_a_day_keeps_another_machines_day() {
     assert_eq!(hours(saved.get(d(15))), (None, None));
 }
 
-/// Pins unchanged behaviour, not a revert check (the whole-month save before
-/// this module did the same): a missing month file gets the in-memory month
-/// whole, through the missing-file branch of `open_work_month`.
-#[test]
-fn a_missing_month_file_gets_the_in_memory_month() {
-    let dir = tempfile::tempdir().unwrap();
-    other_machine_writes(dir.path(), ended(d(10), 8, 17));
-    let mut app = EasyHarvest::test_instance(dir.path());
-    std::fs::remove_file(dir.path().join("work_days").join("2025-01.json")).unwrap();
-    edit_day(&mut app, "08:00", "11:00");
-
-    let saved = disk(dir.path());
-    assert!(saved.get(d(10)).is_some());
-    assert!(saved.get(d(15)).is_some());
-}
-
 /// A sync tool can take a file away for a moment. "Start" in the tray menu while another month is
 /// shown would write this month anew, with nothing but today.
 #[test]
@@ -154,8 +140,11 @@ fn a_missing_month_is_told_when_it_is_opened_and_can_then_be_started_anew() {
     let told = app.notices.text().unwrap();
     assert_eq!(
         told,
-        "The file with the work days of 2025-01 is missing, it may still be syncing. What you save now starts it anew."
+        "The file with the work days of 2025-01 is missing, it may still be syncing. What you save from in a minute on starts it anew."
     );
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(!file.exists(), "it may be back in a moment");
+    app.clock = Clock::Fixed(Timestamp::from_unix_seconds(JAN15_1200 + 60).unwrap());
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
     assert!(disk(dir.path()).get(d(15)).is_some());
     assert_eq!(app.notices.text(), None, "it is there again");

@@ -529,6 +529,9 @@ fn month_file_lost_then_transition(damage: impl FnOnce(&Path)) {
     app.clock = fixed(JAN15_0030);
     tick(&mut app);
     send(&mut app, WorkDayMsg::Start);
+    // A missing file is written anew only after a minute.
+    app.clock = fixed(JAN15_0130);
+    send(&mut app, WorkDayMsg::Start);
 
     let store = disk(dir.path(), d(2025, 1, 1));
     assert!(store.get(d(2025, 1, 10)).is_some());
