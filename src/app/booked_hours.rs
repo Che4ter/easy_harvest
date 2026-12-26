@@ -1,12 +1,11 @@
 //! The hours booked on the shown day while a Harvest timer may be running, and which pages must
 //! reload after a booking.
 
-use super::entry_save::SaveError;
+use super::entry_save::{QuickChange, SaveError};
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
 use crate::app::Topic;
 use easy_harvest_core::time::{Date, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
 
 #[cfg(test)]
 mod tests;
@@ -132,18 +131,34 @@ impl EasyHarvest {
     }
 
     /// What Harvest answered to a change of an own booking, for the page to take over. A failure
-    /// is told in the banner, as `what`; Harvest can have made the change all the same, so the other pages
-    /// load again. `None` also while a member of the team is shown: the lists hold their bookings.
-    pub(super) fn take_own_answer<T, E: Display>(
+    /// is told in the banner; Harvest can have made the change all the same, so the other pages load
+    /// again. `None` also while a member of the team is shown: the lists hold their bookings.
+    pub(super) fn take_own_answer<T>(
         &mut self,
         topic: Topic,
-        what: &str,
-        result: Result<T, E>,
+        change: QuickChange,
+        result: Result<T, SaveError>,
     ) -> Option<T> {
         self.mark_booked_pages_stale();
-        self.note_outcome(topic, what, &result);
+        match &result {
+            Ok(_) => self.notices.remove(topic),
+            Err(e) => self.notices.tell(topic, change.failed(e)),
+        }
         self.leaving.is_update_left_to_user |= result.is_err();
         result.ok().filter(|_| self.impersonating.is_none())
+    }
+
+    /// Asks for the shown day again when nobody knows whether Harvest made the change; another
+    /// person's day does not show it.
+    pub(super) fn look_at_unconfirmed<T>(
+        &mut self,
+        result: &Result<T, SaveError>,
+    ) -> Task<Message> {
+        if self.impersonating.is_none() && matches!(result, Err(SaveError::Unconfirmed(_))) {
+            self.reload_day()
+        } else {
+            Task::none()
+        }
     }
 
     /// Reloads the open page if it is one of those and stale.

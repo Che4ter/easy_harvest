@@ -1,7 +1,8 @@
 use crate::app::drawn::said_by;
 use crate::app::entry_save::{CreatedEntry, SaveRequest};
 use crate::app::harvest_stub::{
-    NOBODY, answer_to, connected, entry, entry_json, entry_msg, messages, numbers_of, stub,
+    NO_ANSWER, NOBODY, answer_to, connected, entry, entry_json, entry_list, entry_msg, messages,
+    numbers_of, run, stub,
 };
 use crate::app::tests::team_member;
 use crate::app::{
@@ -205,10 +206,10 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
             ))
         }),
         ("The timer was not started", |r| {
-            entry_msg(EntryMsg::TimerStarted(5, r))
+            entry_msg(EntryMsg::TimerStarted(5, r.map_err(SaveError::Refused)))
         }),
         ("The timer was not stopped", |r| {
-            entry_msg(EntryMsg::TimerStopped(5, r))
+            entry_msg(EntryMsg::TimerStopped(5, r.map_err(SaveError::Refused)))
         }),
         ("A booking was not deleted", |r| {
             Message::Vacation(VacationMsg::EntryDeleted(
@@ -239,6 +240,54 @@ fn an_answer_that_comes_while_a_member_is_shown_counts_too() {
             let ids: Vec<_> = app.entries.iter().map(|e| (e.id, e.is_running)).collect();
             assert_eq!(ids, [(7, true)], "{what}: the entries of the member");
         }
+    }
+}
+
+/// A timeout does not say whether Harvest made the change, so the app may not deny it either.
+#[tokio::test]
+async fn a_change_without_an_answer_may_have_worked_and_the_day_is_read_again() {
+    type Case = (Message, bool, Vec<bool>, &'static str);
+    let gone = "Harvest did not confirm that a booking was deleted, so it may be gone. (";
+    // What the user does, whether the timer ran before, whether it runs in what Harvest has now.
+    let cases: [Case; 4] = [
+        (
+            entry_msg(EntryMsg::TimerStart(5)),
+            false,
+            vec![true],
+            "Harvest did not confirm that the timer started, so it may be running. (",
+        ),
+        (
+            entry_msg(EntryMsg::TimerStop(5)),
+            true,
+            vec![false],
+            "Harvest did not confirm that the timer stopped, so it may have stopped. (",
+        ),
+        (entry_msg(EntryMsg::Delete(5)), false, vec![], gone),
+        (
+            Message::Vacation(VacationMsg::DeleteEntry(5)),
+            false,
+            vec![],
+            gone,
+        ),
+    ];
+    for (change, ran, now, told) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let in_harvest: Vec<_> = now
+            .iter()
+            .map(|runs| entry_json(5, TODAY, 1.0, 1, *runs))
+            .collect();
+        let (url, _) = stub(move |r, _| match r.method.as_str() {
+            "GET" => entry_list(&in_harvest),
+            _ => NO_ANSWER,
+        });
+        let mut app = connected(dir.path(), &url);
+        app.vacation.entries = vec![entry(5, TODAY, 1.0, 1, ran)];
+        loaded(&mut app, vec![entry(5, TODAY, 1.0, 1, ran)]);
+        run(&mut app, change).await;
+        let banner = app.notices.text().unwrap();
+        assert!(banner.starts_with(told), "{banner}");
+        let running: Vec<_> = app.entries.iter().map(|e| e.is_running).collect();
+        assert_eq!(running, now, "{told}: the day as Harvest has it");
     }
 }
 

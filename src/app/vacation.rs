@@ -1,4 +1,5 @@
 use super::account::Wait;
+use super::entry_save::QuickChange;
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{
     AccountRequest, EasyHarvest, ListEntry, Message, Person, SaveError, Task, TimeEntry,
@@ -391,7 +392,8 @@ impl EasyHarvest {
         result: Result<(), SaveError>,
     ) -> Task<Message> {
         let date = self.booking.end_deletion(id, &result);
-        let what = "A booking was not deleted";
+        let look = self.look_at_unconfirmed(&result);
+        let what = QuickChange::Deletion;
         if self
             .take_own_answer(Topic::BookingDeletion(id), what, result)
             .is_some()
@@ -400,7 +402,8 @@ impl EasyHarvest {
             self.vacation.entries.retain(|e| e.id != id);
             self.recompute_vacation_summary();
         }
-        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
+        let follow = date.map_or_else(Task::none, |date| self.follow_own_booking(date));
+        Task::batch([look, follow])
     }
 
     /// Counts the year's vacation of the shown person; none while their pensum is not known.

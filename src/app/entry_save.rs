@@ -96,6 +96,42 @@ fn timer_text(error: &SaveError) -> String {
     }
 }
 
+/// A change to an entry that no form waits for: the banner tells how it failed.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum QuickChange {
+    Deletion,
+    TimerStart,
+    TimerStop,
+}
+
+impl QuickChange {
+    /// The banner text after `error`, which does not deny a change Harvest can have made.
+    pub(super) fn failed(self, error: &SaveError) -> String {
+        let (denied, open) = match self {
+            Self::Deletion => (
+                "A booking was not deleted",
+                "a booking was deleted, so it may be gone",
+            ),
+            Self::TimerStart => (
+                "The timer was not started",
+                "the timer started, so it may be running",
+            ),
+            Self::TimerStop => (
+                "The timer was not stopped",
+                "the timer stopped, so it may have stopped",
+            ),
+        };
+        // One line of the banner, whatever the cause holds.
+        let cause = error.to_string().lines().collect::<Vec<_>>().join(" ");
+        match error {
+            SaveError::Refused(_) => format!("{denied}: {cause}"),
+            SaveError::Unconfirmed(_) => {
+                format!("Harvest did not confirm that {open}. ({cause})")
+            }
+        }
+    }
+}
+
 /// What went wrong by `answer`, for when the entry form can no longer show it; `None` for an answer
 /// without an error.
 pub(super) fn failed_entry(answer: &EntryMsg) -> Option<String> {
@@ -104,9 +140,9 @@ pub(super) fn failed_entry(answer: &EntryMsg) -> Option<String> {
             Some(banner_text(request.date, e))
         }
         EntryMsg::Created(_, Ok(created)) => created.timer_error.as_ref().map(timer_text),
-        EntryMsg::Deleted(_, Err(e)) => Some(format!("A booking was not deleted: {e}")),
-        EntryMsg::TimerStarted(_, Err(e)) => Some(format!("The timer was not started: {e}")),
-        EntryMsg::TimerStopped(_, Err(e)) => Some(format!("The timer was not stopped: {e}")),
+        EntryMsg::Deleted(_, Err(e)) => Some(QuickChange::Deletion.failed(e)),
+        EntryMsg::TimerStarted(_, Err(e)) => Some(QuickChange::TimerStart.failed(e)),
+        EntryMsg::TimerStopped(_, Err(e)) => Some(QuickChange::TimerStop.failed(e)),
         _ => None,
     }
 }

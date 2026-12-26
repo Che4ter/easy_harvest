@@ -71,8 +71,14 @@ async fn a_failed_deletion_or_timer_leaves_the_restart_to_the_user() {
     for failed in [
         entry_msg(EntryMsg::Deleted(1, refused())),
         Message::Vacation(VacationMsg::EntryDeleted(1, refused())),
-        entry_msg(EntryMsg::TimerStarted(1, Err(archived()))),
-        entry_msg(EntryMsg::TimerStopped(1, Err(archived()))),
+        entry_msg(EntryMsg::TimerStarted(
+            1,
+            Err(SaveError::Refused(archived())),
+        )),
+        entry_msg(EntryMsg::TimerStopped(
+            1,
+            Err(SaveError::Refused(archived())),
+        )),
     ] {
         for is_account_left in [false, true] {
             let dir = tempfile::tempdir().unwrap();

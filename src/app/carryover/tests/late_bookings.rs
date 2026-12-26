@@ -425,7 +425,9 @@ async fn the_line_about_a_change_that_does_not_count_goes_once_it_does() {
 /// Nothing was changed after 403; after 500 nobody knows.
 #[tokio::test]
 async fn a_deletion_that_harvest_refuses_says_nothing_about_the_carryover() {
-    for (status, count) in [(403, 1), (500, 2)] {
+    let denied = "A booking was not deleted: ";
+    let open = "Harvest did not confirm that a booking was deleted, so it may be gone. (";
+    for (status, told, count) in [(403, denied, 1), (500, open, 2)] {
         let (url, _) = stub(move |request, _| match request.method.as_str() {
             "DELETE" => (status, "{}".into()),
             _ if request.path.starts_with("/users/me/project_assignments") => {
@@ -447,10 +449,7 @@ async fn a_deletion_that_harvest_refuses_says_nothing_about_the_carryover() {
             app.notices.clear();
             run(&mut app, delete).await;
             let banner = app.notices.text().unwrap();
-            assert!(
-                banner.starts_with("A booking was not deleted: "),
-                "{banner}"
-            );
+            assert!(banner.starts_with(told), "{banner}");
             assert_eq!(banner.lines().count(), count, "{status}: {banner}");
         }
     }

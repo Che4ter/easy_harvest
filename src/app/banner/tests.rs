@@ -73,11 +73,17 @@ const CAUSES: [Cause; 11] = [
     }),
     ("The timer was not started: ", |_, r| {
         let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, true));
-        entry_msg(EntryMsg::TimerStarted(5, answer))
+        entry_msg(EntryMsg::TimerStarted(
+            5,
+            answer.map_err(SaveError::Refused),
+        ))
     }),
     ("The timer was not stopped: ", |_, r| {
         let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, false));
-        entry_msg(EntryMsg::TimerStopped(5, answer))
+        entry_msg(EntryMsg::TimerStopped(
+            5,
+            answer.map_err(SaveError::Refused),
+        ))
     }),
 ];
 

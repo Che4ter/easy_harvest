@@ -1,6 +1,6 @@
 //! The client of the Harvest account in use, and leaving that account, by a log out or for another one, so that nothing of it reaches the next one.
 
-use super::entry_save::failed_entry;
+use super::entry_save::{QuickChange, failed_entry};
 use super::{
     BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
     TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, setup,
@@ -25,7 +25,7 @@ fn failed_change(answer: &Message) -> Option<String> {
         Message::Entry(answer) => failed_entry(answer),
         Message::Vacation(VacationMsg::EntriesCreated(Err(e))) => Some(e.text_for_left_account()),
         Message::Vacation(VacationMsg::EntryDeleted(_, Err(e))) => {
-            Some(format!("A booking was not deleted: {e}"))
+            Some(QuickChange::Deletion.failed(e))
         }
         _ => None,
     }

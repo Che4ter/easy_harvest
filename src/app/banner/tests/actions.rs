@@ -44,11 +44,17 @@ const OF_BOOKINGS: [OfBooking; 4] = [
     }),
     ("The timer was not started: ", |id, r| {
         let answer = r.map(|()| entry(id, "2025-01-15", 0.0, 1, true));
-        entry_msg(EntryMsg::TimerStarted(id, answer))
+        entry_msg(EntryMsg::TimerStarted(
+            id,
+            answer.map_err(SaveError::Refused),
+        ))
     }),
     ("The timer was not stopped: ", |id, r| {
         let answer = r.map(|()| entry(id, "2025-01-15", 0.0, 1, false));
-        entry_msg(EntryMsg::TimerStopped(id, answer))
+        entry_msg(EntryMsg::TimerStopped(
+            id,
+            answer.map_err(SaveError::Refused),
+        ))
     }),
 ];
 

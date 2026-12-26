@@ -85,8 +85,8 @@ fn entries() -> (Vec<EntryMsg>, Vec<EntryMsg>) {
             EntryMsg::Created(..) => EntryMsg::Created(request(), Err(refused())),
             EntryMsg::Updated(..) => EntryMsg::Updated(request(), Err(refused())),
             EntryMsg::Deleted(..) => EntryMsg::Deleted(1, Err(refused())),
-            EntryMsg::TimerStarted(..) => EntryMsg::TimerStarted(1, Err(text())),
-            EntryMsg::TimerStopped(..) => EntryMsg::TimerStopped(1, Err(text())),
+            EntryMsg::TimerStarted(..) => EntryMsg::TimerStarted(1, Err(refused())),
+            EntryMsg::TimerStopped(..) => EntryMsg::TimerStopped(1, Err(refused())),
         }
     )
 }

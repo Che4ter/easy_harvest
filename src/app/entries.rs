@@ -1,5 +1,5 @@
 use super::account::{AccountRequest, RETRY_SECS};
-use super::entry_save::{CreatedEntry, SaveError, SaveRequest};
+use super::entry_save::{CreatedEntry, QuickChange, SaveError, SaveRequest};
 use super::{
     AssignmentsLoad, Date, EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment,
     RunningSince, Task, TimeEntry,
@@ -140,8 +140,8 @@ pub(crate) enum EntryMsg {
     Deleted(i64, Result<(), SaveError>),
     TimerStart(i64),
     TimerStop(i64),
-    TimerStarted(i64, Result<TimeEntry, String>),
-    TimerStopped(i64, Result<TimeEntry, String>),
+    TimerStarted(i64, Result<TimeEntry, SaveError>),
+    TimerStopped(i64, Result<TimeEntry, SaveError>),
     TemplateApply(usize),
     /// Fill the hours field with the remaining unbooked worked time, i.e.
     /// the gap between the work-day timer and what's already booked today.
@@ -355,7 +355,8 @@ impl EasyHarvest {
     /// Removes the entry from the list and its hours from the budget bookings.
     fn on_deleted(&mut self, id: i64, result: Result<(), SaveError>) -> Task<Message> {
         let date = self.booking.end_deletion(id, &result);
-        let what = "A booking was not deleted";
+        let look = self.look_at_unconfirmed(&result);
+        let what = QuickChange::Deletion;
         if self
             .take_own_answer(Topic::BookingDeletion(id), what, result)
             .is_some()
@@ -364,7 +365,8 @@ impl EasyHarvest {
             self.apply_booking_to_budgets(old.as_ref(), None);
             self.entries.retain(|e| e.id != id);
         }
-        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
+        let follow = date.map_or_else(Task::none, |date| self.follow_own_booking(date));
+        Task::batch([look, follow])
     }
 
     /// Asks Harvest to restart the entry's timer, once until it has answered.
@@ -376,12 +378,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.answer_for_account(Task::perform(
-            async move {
-                client
-                    .restart_timer(id)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
+            async move { client.restart_timer(id).await.map_err(Into::into) },
             move |result| Message::Entry(Box::new(EntryMsg::TimerStarted(id, result))),
         ))
     }
@@ -395,17 +392,18 @@ impl EasyHarvest {
             return Task::none();
         }
         self.answer_for_account(Task::perform(
-            async move { client.stop_timer(id).await.map_err(|e| super::report(&e)) },
+            async move { client.stop_timer(id).await.map_err(Into::into) },
             move |result| Message::Entry(Box::new(EntryMsg::TimerStopped(id, result))),
         ))
     }
 
     /// Stores the started entry as the only running one; ignores responses for another date.
-    fn on_timer_started(&mut self, id: i64, result: Result<TimeEntry, String>) -> Task<Message> {
+    fn on_timer_started(&mut self, id: i64, result: Result<TimeEntry, SaveError>) -> Task<Message> {
         self.booking.timers_under_way.remove(&id);
-        let what = "The timer was not started";
+        let look = self.look_at_unconfirmed(&result);
+        let what = QuickChange::TimerStart;
         let Some(updated) = self.take_own_answer(Topic::TimerStart(id), what, result) else {
-            return Task::none();
+            return look;
         };
         let stopped = self.stop_other_timers();
         // The user may have moved to another day while the request was in flight.
@@ -418,19 +416,21 @@ impl EasyHarvest {
     }
 
     /// Stores the stopped entry; ignores responses for another date.
-    fn on_timer_stopped(&mut self, id: i64, result: Result<TimeEntry, String>) -> Task<Message> {
+    fn on_timer_stopped(&mut self, id: i64, result: Result<TimeEntry, SaveError>) -> Task<Message> {
         self.booking.timers_under_way.remove(&id);
         let date = result.as_ref().map(|e| Date::parse_iso(&e.spent_date));
         let date = date.ok().flatten();
         // The user may have moved to another day while the request was in flight.
-        let what = "The timer was not stopped";
+        let look = self.look_at_unconfirmed(&result);
+        let what = QuickChange::TimerStop;
         if let Some(updated) = self.take_own_answer(Topic::TimerStop(id), what, result)
             && updated.spent_date == self.current_date.iso()
             && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
         {
             *e = updated;
         }
-        date.map_or_else(Task::none, |date| self.follow_own_booking(date))
+        let follow = date.map_or_else(Task::none, |date| self.follow_own_booking(date));
+        Task::batch([look, follow])
     }
 
     /// Fills the hours input with the gap between the work-day timer and the booked hours.
