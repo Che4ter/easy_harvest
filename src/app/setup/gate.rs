@@ -23,7 +23,6 @@ impl Message {
             | Self::Leaving(_)
             | Self::Connect(_)
             | Self::Setup(_)
-            | Self::WindowIdReceived(_)
             | Self::WindowRescaled(_)
             | Self::WindowSizeRestore(..)
             | Self::WindowCloseRequested(_)

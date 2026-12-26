@@ -104,6 +104,7 @@ pub(crate) struct Notices {
     closed: Vec<Line>,
     /// The last number given to a failed change that has none of its own.
     last_number: u64,
+    times_told: u64,
 }
 
 /// The closed lines at some moment.
@@ -116,8 +117,14 @@ impl Notices {
         self.last_number
     }
 
+    /// How often something was told, also the same line again.
+    pub(crate) const fn times_told(&self) -> u64 {
+        self.times_told
+    }
+
     /// `text` at the end, beside what is there about `topic`; a line that is there stays one.
     pub(crate) fn add(&mut self, topic: Topic, text: impl Into<String>) {
+        self.times_told += 1;
         let text = text.into();
         if !self.is_told(topic, &text) {
             self.lines.push(Line { topic, text });
@@ -126,6 +133,7 @@ impl Notices {
 
     /// `text` in the place of the line about `topic`, or at the end without one.
     pub(crate) fn tell(&mut self, topic: Topic, text: impl Into<String>) {
+        self.times_told += 1;
         let line = Line {
             topic,
             text: text.into(),

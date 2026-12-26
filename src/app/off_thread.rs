@@ -91,6 +91,8 @@ pub(crate) struct OffThread {
     waiting: VecDeque<Work>,
     phase: Phase,
     held: VecDeque<Message>,
+    /// The tray icon has opened the window during the work; what follows an opened window waits.
+    pub(super) has_opened_window: bool,
     /// Tests run the work at the end of `update`, unless they are about the time in between.
     #[cfg(test)]
     pub(super) is_real: bool,
@@ -103,6 +105,7 @@ impl OffThread {
             waiting: VecDeque::new(),
             phase: Phase::Idle,
             held: VecDeque::new(),
+            has_opened_window: false,
             #[cfg(test)]
             is_real: false,
         }
@@ -222,9 +225,11 @@ impl EasyHarvest {
             Message::WindowCloseRequested(id) => {
                 let held = &mut self.off_thread.held;
                 held.retain(|message| !matches!(message, Message::TrayToggle));
+                self.off_thread.has_opened_window = false;
                 self.close_window(id)
             }
             Message::TrayToggle => {
+                self.off_thread.has_opened_window |= self.window_id.is_none();
                 self.off_thread.hold(message);
                 self.show_window()
             }
@@ -308,7 +313,12 @@ impl EasyHarvest {
         self.off_thread.phase = Phase::Idle;
         let then = done.0.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(then) = then {
-            return then.go_on(self);
+            let told = self.notices.times_told();
+            let task = then.go_on(self);
+            if self.notices.times_told() == told {
+                return task;
+            }
+            return Task::batch([task, self.tell_before_leaving()]);
         }
         // The work has crashed, which is a fault of the app.
         if was_starting {

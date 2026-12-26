@@ -115,8 +115,9 @@ answer of Harvest or the tray menu, is kept and handled afterwards in its order.
 or saved during the work, also not into a folder that is being copied.
 
 Quitting waits for the work, and the window says so. Quitting again ends the app at once while the
-credential store is asked, which may never answer. A copy is not cut off: half a folder would be taken
-for a whole one later. Work that fails ends the wish to quit, so that the user sees why. The work
+credential store is asked, which may never answer. A copy is not cut off. When the system ends the app
+in the middle of one, only temporary files are left: they get their names when all are there, because
+half a folder would be taken for a whole one later. Work that fails ends the wish to quit, so that the user sees why. The work
 is on no thread of the blocking pool, because the runtime waits for the end of those. While the app starts, quitting ends it at once. An update is not installed during
 the work. Unit tests run such work at the end of `update`, unless `is_real` is set.
 
@@ -280,7 +281,9 @@ that everybody sees which one it is; with a stored token the page for it is left
   whole folder as a start does (`start_with_folder`). When a save fails, the page stays with what
   was typed. If the history was new and only the settings failed, its file is removed again
   (`pensum_history::take_back`), as it would look like the first file of another computer. It is
-  moved aside and compared first, so a history that arrives in the same moment stays.
+  moved aside and compared first, so a history that arrives in the same moment stays. When a second
+  one arrives before the first is put back, the newer one stays and the other is kept as
+  `pensum_history.json.other-computer`.
 - After "Set up anew" today's pensum of the history stays. "Start" first copies the file to
   `pensum_history.json.before-setup`, because the new first work day can take years out.
 

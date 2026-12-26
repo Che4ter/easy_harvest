@@ -42,7 +42,6 @@ impl Message {
             | Self::ExtraVacation(_)
             | Self::CarryoverComputed(..)
             | Self::Unsubmitted(_)
-            | Self::WindowIdReceived(_)
             | Self::WindowRescaled(_)
             | Self::WindowSizeRestore(..)
             | Self::WindowCloseRequested(_)

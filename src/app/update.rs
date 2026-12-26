@@ -196,11 +196,6 @@ impl EasyHarvest {
 
             Message::WindowDrawn => self.on_window_drawn(),
 
-            Message::WindowIdReceived(id) => {
-                self.window_id = id;
-                Task::none()
-            }
-
             Message::WindowRescaled(id) => {
                 // Nudge the window by 1px so winit emits a Resized event and
                 // iced reconfigures the surface for the new scale factor.
@@ -329,7 +324,8 @@ impl EasyHarvest {
         } else {
             self.follow_other_computers_on_page()
         };
-        let was_open = self.window_id.is_some();
+        let has_opened = std::mem::take(&mut self.off_thread.has_opened_window);
+        let was_open = self.window_id.is_some() && !has_opened;
         let window = self.show_window();
         let shown = if was_open || is_setup {
             window

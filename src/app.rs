@@ -219,7 +219,6 @@ pub(crate) enum Message {
     Unsubmitted(UnsubmittedMsg),
 
     // Window lifecycle
-    WindowIdReceived(Option<window::Id>),
     /// The window moved to a monitor with a different DPI scale.
     WindowRescaled(window::Id),
     /// Second step of the post-rescale surface refresh: restore the real size.
@@ -590,7 +589,7 @@ impl EasyHarvest {
     fn open_first_window(&mut self) -> Task<Message> {
         let (win_id, open_task) = window::open(window_settings());
         self.window_id = Some(win_id);
-        open_task.map(|id| Message::WindowIdReceived(Some(id)))
+        open_task.discard()
     }
 
     /// Queue the startup loads of the first page.

@@ -35,8 +35,6 @@ enum Change {
 struct NewFolder {
     dir: PathBuf,
     change: Change,
-    /// What was stored for the user, when the settings there are of another account.
-    token: Option<TokenLoad>,
 }
 
 /// Whether the settings `found` are those of another account than the one in use. Without one
@@ -276,26 +274,55 @@ impl EasyHarvest {
         pointer: PathBuf,
         then: impl FnOnce(&mut Self) + Send + 'static,
     ) {
-        if let Some(change) = self.folder_change(pointer) {
-            self.off_thread(Kind::FolderCopy, change, |app, changed| {
-                let Some(task) = app.use_new_folder(changed) else {
-                    return app.tell_before_leaving();
-                };
-                then(app);
-                task
+        let Some(change) = self.folder_change(pointer) else {
+            return;
+        };
+        let go_on = |app: &mut Self, changed, token| {
+            let Some(task) = app.use_new_folder(changed, token) else {
+                return Task::none();
+            };
+            then(app);
+            task
+        };
+        self.off_thread(Kind::FolderCopy, change, |app, changed| {
+            // Work of its own: the credential store may never answer, and then the app can be ended.
+            let Some(load) = app.token_for_folder(&changed) else {
+                return go_on(app, changed, None);
+            };
+            app.off_thread(Kind::CredentialStore, load, |app, token| {
+                go_on(app, changed, Some(token))
             });
-        }
+            Task::none()
+        });
+    }
+
+    /// Reads what is stored for the user, when the settings in the folder are of another account.
+    fn token_for_folder(
+        &self,
+        changed: &Result<NewFolder, FolderError>,
+    ) -> Option<impl FnOnce() -> TokenLoad + Send + 'static> {
+        let Ok(NewFolder { dir, change }) = changed else {
+            return None;
+        };
+        let Change::Adopted(Some(found)) = change else {
+            return None;
+        };
+        let is_other = is_other_account(&found.account_id, &self.settings.account_id);
+        (is_other && self.client.is_some()).then(|| {
+            let (credentials, dir) = (Arc::clone(&self.off_thread.credentials), dir.clone());
+            move || token::load(&*credentials, &dir)
+        })
     }
 
     /// [`Self::change_data_folder`] at once; `None` when nothing was changed.
     #[cfg(test)]
     pub(super) fn change_data_folder_now(&mut self, pointer: &Path) -> Option<Task<Message>> {
         let changed = self.folder_change(pointer.to_path_buf())?();
-        self.use_new_folder(changed)
+        let token = self.token_for_folder(&changed).map(|load| load());
+        self.use_new_folder(changed, token)
     }
 
-    /// The change to the typed folder, which can take long: it copies all files, and it reads the
-    /// token when the settings there are of another account.
+    /// The change to the typed folder, which can take long: it copies all files.
     ///
     /// While `settings.json` could not be read nothing is written: the app runs on defaults,
     /// and the unread file would be left behind.
@@ -311,33 +338,22 @@ impl EasyHarvest {
         }
         let text = self.settings_form.data_dir_input.trim().to_owned();
         let current = self.settings.data_dir.clone();
-        let account = self.settings.account_id.clone();
-        let credentials = self
-            .client
-            .is_some()
-            .then(|| Arc::clone(&self.off_thread.credentials));
         Some(move || {
             let change = change_folder(&text, &current, &pointer)?;
             let dir = PathBuf::from(text);
-            let is_other = match &change {
-                Change::Adopted(Some(found)) => is_other_account(&found.account_id, &account),
-                Change::Adopted(None) | Change::Same | Change::Copied => false,
-            };
-            let token = credentials
-                .filter(|_| is_other)
-                .map(|credentials| token::load(&*credentials, &dir));
-            Ok(NewFolder { dir, change, token })
+            Ok(NewFolder { dir, change })
         })
     }
 
-    /// Uses the folder that was `changed` to; `None` when it was not, and the banner says why.
-    fn use_new_folder(&mut self, changed: Result<NewFolder, FolderError>) -> Option<Task<Message>> {
+    /// Uses the folder that was `changed` to, with the `token` for its account; `None` when it was
+    /// not, and the banner says why.
+    fn use_new_folder(
+        &mut self,
+        changed: Result<NewFolder, FolderError>,
+        token: Option<TokenLoad>,
+    ) -> Option<Task<Message>> {
         self.settings_form.data_dir_note = None;
-        let NewFolder {
-            dir: new,
-            change,
-            token,
-        } = match changed {
+        let NewFolder { dir: new, change } = match changed {
             Ok(changed) => changed,
             Err(e) => {
                 tracing::warn!(error = %e, "the data folder was not changed");

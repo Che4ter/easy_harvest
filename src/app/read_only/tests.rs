@@ -213,7 +213,6 @@ fn every_other_message_passes() {
         Message::ExtraVacation(ExtraVacationMsg::Save),
         Message::CarryoverComputed(OWN, 1, Err(text())),
         Message::Unsubmitted(UnsubmittedMsg::OpenInHarvest),
-        Message::WindowIdReceived(None),
         Message::WindowRescaled(id),
         Message::WindowSizeRestore(id, iced::Size::ZERO),
         Message::WindowCloseRequested(id),

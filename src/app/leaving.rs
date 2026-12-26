@@ -318,6 +318,6 @@ impl EasyHarvest {
         let (id, open) = window::open(window_settings());
         self.window_id = Some(id);
         self.window.visible = true;
-        open.map(|id| Message::WindowIdReceived(Some(id)))
+        open.discard()
     }
 }

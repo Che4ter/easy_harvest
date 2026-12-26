@@ -308,3 +308,84 @@ fn the_window_closes_and_opens_again_during_work() {
     drop(app.update(Message::TrayToggle));
     assert!(app.window_id.is_some() && app.window.visible);
 }
+
+/// Nothing is copied then, only the credential store is waited for.
+#[tokio::test]
+async fn the_app_can_be_closed_while_the_token_for_the_new_folder_is_read() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut there = EasyHarvest::test_instance(new.path());
+    there.settings.account_id = "987654".into();
+    assert!(there.save_settings_or_warn());
+    let mut app = connected(old.path(), NOBODY);
+    app.setup.pointer = old.path().join("bootstrap.json");
+    app.settings.account_id = "123456".into();
+    assert!(app.save_settings_or_warn());
+    app.settings_form.data_dir_input = new.path().display().to_string();
+    app.off_thread.is_real = true;
+    let (_unlock, locked) = Locked::new();
+    app.off_thread.credentials = Arc::new(locked);
+    let change = app.update(Message::Settings(SettingsMsg::SaveDataDir));
+    drop(app.update(Message::QuitApp));
+    let _never = app.update(messages(change).await.remove(0));
+    let notice = app.off_thread.notice().unwrap();
+    assert!(notice.contains("credential store"), "{notice}");
+    assert!(notice.ends_with("Quit again to close it now."), "{notice}");
+    assert!(messages_and_exit(app.update(Message::QuitApp)).await.1);
+}
+
+#[tokio::test]
+async fn a_window_closed_twice_during_work_opens_again_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, unlock, [_entry, log_out]) = logging_out(dir.path());
+    app.window.tray_available = true;
+    app.window_id = Some(iced::window::Id::unique());
+    for _ in 0..2 {
+        let id = app.window_id.unwrap();
+        drop(app.update(Message::WindowCloseRequested(id)));
+        drop(app.update(Message::TrayToggle));
+    }
+    let id = app.window_id.unwrap();
+    drop(app.update(Message::WindowCloseRequested(id)));
+    unlock.send(()).unwrap();
+    for message in messages(log_out).await {
+        drop(app.update(message));
+    }
+    assert!(!app.off_thread.is_busy() && app.window_id.is_none());
+    drop(app.update(Message::TrayToggle));
+    assert!(app.window_id.is_some() && app.window.visible);
+}
+
+/// The token is removed, but `settings.json` cannot be written.
+#[tokio::test]
+async fn settings_that_are_not_saved_are_told_before_the_app_quits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.settings.account_id = "123456".into();
+    assert!(app.save_settings_or_warn());
+    app.off_thread.is_real = true;
+    let log_out = app.update(Message::Settings(SettingsMsg::Disconnect));
+    drop(app.update(Message::QuitApp));
+    let file = dir.path().join("settings.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let done = messages(log_out).await.remove(0);
+    assert!(!messages_and_exit(app.update(done)).await.1);
+    assert!(app.notices.text().is_some());
+}
+
+/// Opened during work or not, an opened window looks for weeks that are not submitted.
+#[tokio::test]
+async fn a_window_opened_during_work_looks_for_unsubmitted_weeks_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.off_thread.is_real = true;
+    app.window.tray_available = true;
+    app.window_id = None;
+    app.unsubmitted_checked_at = None;
+    app.off_thread(Kind::CredentialStore, || (), |_, ()| Task::none());
+    let work = app.start_work();
+    drop(app.update(Message::TrayToggle));
+    assert!(app.window_id.is_some() && app.unsubmitted_checked_at.is_none());
+    drop(app.update(messages(work).await.remove(0)));
+    assert!(app.unsubmitted_checked_at.is_some());
+}
