@@ -21,12 +21,9 @@ paths:
 
 ## Crates and modules
 
-- **RSDESIGN-10** `main.rs` only wires up platform setup and the app's run function. *(review: does main.rs hold logic?)*
 - **EHDESIGN-10** `lib.rs` exports `pub` only what `main.rs` and `tests/` use; everything else is `pub(crate)`. *(check: tests/structure, `open-modules`, without which unreachable_pub sees nothing; unreachable_pub)*
-- **RS-06** A stateful type with an invariant keeps its fields private behind methods; plain data types may keep `pub` fields. *(review: can a caller break the invariant by writing a field?)*
 - **EHDESIGN-12** Public function signatures take and return plain types, not `Rc`, `Arc` or `Box`, unless shared ownership is the point. *(review: does the wrapper leak an ownership choice?)*
 - **EHDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: `user_agent_carries_app_version` in `tests/harvest_user_agent.rs`)*
-- **RSDESIGN-10** Crates live flat in `crates/<crate_name>/`, internal ones `publish = false`. *(review: does the layout nest crates?)*
 - **EHDESIGN-15** `(policy)` The code of a source file stays under 800 lines, and so do its tests; it is split by topic, never into a `utils` module. *(check: tests/structure, `long-files`; review: is there a `utils`?)*
 - **EHDESIGN-16** `(policy)` One module layout per crate: `foo.rs` plus `foo/`, not `foo/mod.rs`. The shared helpers of the integration tests stay in `tests/common/mod.rs`, cargo's layout for a file below `tests/` that is not a test target of its own; the lint does not flag it. *(check: clippy::mod_module_files)*
 - **EHDESIGN-17** `docs/architecture/` holds a codemap of crates, modules and key types by name, and the architecture invariants as absence rules, each with its check. *(review: does the change break or add an invariant without updating the codemap?)*

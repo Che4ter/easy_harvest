@@ -14,8 +14,6 @@ paths:
 
 - **EHSEC-01** Hold a secret in a newtype whose hand-written `Debug` and `Display` print a fixed placeholder. *(test: `format!("{:?}", value)` does not contain the secret)*
 - **EHSEC-02** A secret never appears in a log line, an error message or a URL; tokens travel only in request headers. *(test: the `Display` of each client error does not contain the token the client was built with)*
-- **RS-64** Mark a credential header value with `HeaderValue::set_sensitive(true)` before inserting it. *(test: `format!("{:?}", header)` does not contain the token)*
-- **RSSEC-08** A file other than the credential store that must hold secret data is created with mode 0600 (`OpenOptions` with `create_new(true)` and `OpenOptionsExt::mode(0o600)`), never with `File::create` or `fs::write`. *(test: on unix the created file's mode is 0o600)*
 - **EHSEC-05** Credentials (tokens, passwords) are stored in the OS credential store. *(review: is a token or password stored anywhere but the OS credential store?)*
 - **EHSEC-06** Deleting a credential removes every copy the program wrote. *(test: after deletion, no copy of the credential can be read back)*
 - **EHSEC-07** Construct `keyring::Entry` only in the credentials module, from shared `const` service and user names. *(review: is there a `keyring::Entry::new` outside the credentials module?)*
@@ -37,7 +35,6 @@ paths:
 
 ## Files and the OS
 
-- **RSERR-05** Persist user data and settings by writing a temp file in the same directory, calling `sync_all`, then `rename` over the target (a project helper may wrap this); never `fs::write` onto the live file. *(review: does a save write the target file in place?)*
 - **EHSEC-18** A field added to a persisted struct carries `#[serde(default)]`. *(test: fixture files in the previous format still load)*
 - **EHSEC-19** No persisted struct uses `#[serde(deny_unknown_fields)]`. *(review: would an older app version reject a newer file?)*
 - **EHSEC-20** Quote or escape every path embedded in a command line that the OS or a shell will parse. *(test: the command-line builder keeps a path with spaces and quotes as one argument)*
