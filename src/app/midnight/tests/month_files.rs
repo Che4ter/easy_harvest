@@ -230,3 +230,50 @@ fn the_split_waits_for_a_month_that_cannot_be_read() {
         span("21:00", "24:00")
     );
 }
+
+#[test]
+fn a_line_about_the_wait_goes_when_it_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    let january = dir.path().join(JANUARY);
+    let whole = std::fs::read(&january).unwrap();
+    std::fs::write(&january, b"\xff").unwrap();
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    assert!(app.notices.text().is_some());
+    std::fs::write(&january, whole).unwrap();
+    app.clock = fixed(JAN15_0130);
+    tick(&mut app);
+    assert_eq!(app.notices.text(), None);
+}
+
+/// The days are the same as after a start that could read the file, so the user hears the same.
+#[test]
+fn a_split_that_waited_since_the_start_tells_the_day_it_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let friday = d(2025, 1, 10);
+    write(dir.path(), open_at(friday, 9, 0));
+    let january = dir.path().join(JANUARY);
+    let whole = std::fs::read(&january).unwrap();
+    std::fs::write(&january, b"\xff").unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let monday = d(2025, 1, 13);
+    app.clock = at_utc(monday, 8, 0);
+    let mut settings = app.settings.clone();
+    settings.midnight_split_since = Some(d(2025, 1, 1));
+    let now = instant_utc(monday, 8, 0);
+    let mut store = disk(dir.path(), monday);
+    let (_, state) = split_at_startup(&settings, &mut store, now, &Zone::utc(), &mut Vec::new());
+    app.settings = settings;
+    app.midnight = state;
+
+    std::fs::write(&january, whole).unwrap();
+    tick(&mut app);
+    let store = disk(dir.path(), monday);
+    assert_eq!(hh_mm(store.get(friday).unwrap()), span("09:00", "24:00"));
+    let told = banner(&app);
+    assert!(
+        told.starts_with("The work day of 10.01.2025 was still open"),
+        "{told}"
+    );
+}

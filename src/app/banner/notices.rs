@@ -24,6 +24,8 @@ pub(crate) enum Topic {
     ProjectCache,
     /// What the split at midnight did, or could not do.
     Midnight,
+    /// The file for which that split waits.
+    MidnightWait,
     /// This change of this day, which could not be saved.
     WorkDaySave(Date, DayChange),
     /// The file of this year and month, which the user opened, is missing.

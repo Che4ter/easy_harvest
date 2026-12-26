@@ -37,6 +37,17 @@ enum Pending {
     Split,
     /// The split waits for a file, and the banner has said what there is to say about it.
     ToldSplit,
+    /// As `ToldSplit`, since the start of the app: the day may have been ended on another computer.
+    SplitOfStart,
+}
+
+/// What the user hears about the first of the `days` that a split at the start of the app wrote.
+fn ended_since(days: &[WorkDay]) -> Option<String> {
+    let ended = days.first()?;
+    Some(format!(
+        "The work day of {} was still open, so it was ended at midnight. If you ended it on another computer, wait for the sync; otherwise correct it in edit mode.",
+        ended.date.swiss()
+    ))
 }
 
 impl MidnightState {
@@ -113,19 +124,13 @@ pub(super) fn split_at_startup(
     let (mut notices, days) = match run {
         SplitRun::Blocked => return (Notices::default(), state),
         SplitRun::Waiting(notices) => {
-            state.pending = Pending::ToldSplit;
+            state.pending = Pending::SplitOfStart;
             return (notices, state);
         }
         SplitRun::Ran(notices, days) => (notices, days),
     };
-    if let Some(ended) = days.first() {
-        notices.add(
-            Topic::Midnight,
-            format!(
-                "The work day of {} was still open, so it was ended at midnight. If you ended it on another computer, wait for the sync; otherwise correct it in edit mode.",
-                ended.date.swiss()
-            ),
-        );
+    if let Some(text) = ended_since(&days) {
+        notices.add(Topic::Midnight, text);
     }
     state.split_days = days;
     (notices, state)
@@ -190,7 +195,7 @@ fn split_stores(
     let since = open.as_ref().map(|day| (day.date.year(), day.date.month()));
     if touched.away.iter().any(|month| Some(*month) > since) {
         if let Some(unread) = stores.iter().find(|s| !s.is_loaded()) {
-            notices.add(Topic::Midnight, not_loaded(unread));
+            notices.add(Topic::MidnightWait, not_loaded(unread));
         }
         return SplitRun::Waiting(notices);
     }
@@ -364,7 +369,7 @@ impl EasyHarvest {
             // The work days are read, and split, when it is finished.
             return moved_forward.then_some(previous);
         }
-        if moved_forward {
+        if moved_forward && self.midnight.pending != Pending::SplitOfStart {
             self.midnight.pending = Pending::Split;
         }
         if self.midnight.pending == Pending::Nothing {
@@ -375,19 +380,30 @@ impl EasyHarvest {
             SplitRun::Blocked => {}
             SplitRun::Waiting(notices) => {
                 // Tried again with every message, so a line that the user closed stays closed.
-                if self.midnight.pending != Pending::ToldSplit {
+                if self.midnight.pending == Pending::Split {
                     self.notices.append(notices);
                     self.midnight.pending = Pending::ToldSplit;
                 }
             }
             SplitRun::Ran(notices, days) => {
-                self.midnight.pending = Pending::Nothing;
-                self.midnight.split_days = days;
-                self.notices.append(notices);
+                self.end_split(notices, days);
                 self.sync_tray_phase();
             }
         }
         moved_forward.then_some(previous)
+    }
+
+    /// A split ran and wrote `days`: what was said while it waited is over.
+    fn end_split(&mut self, notices: Notices, days: Vec<WorkDay>) {
+        let waited = std::mem::replace(&mut self.midnight.pending, Pending::Nothing);
+        self.notices.remove(Topic::MidnightWait);
+        if waited == Pending::SplitOfStart
+            && let Some(text) = ended_since(&days)
+        {
+            self.notices.add(Topic::Midnight, text);
+        }
+        self.midnight.split_days = days;
+        self.notices.append(notices);
     }
 
     /// The view shows `date` and nothing on it is open that the user is still
@@ -494,9 +510,7 @@ impl EasyHarvest {
                 self.recheck_split();
             }
             SplitRun::Ran(notices, days) => {
-                self.midnight.pending = Pending::Nothing;
-                self.midnight.split_days = days;
-                self.notices.append(notices);
+                self.end_split(notices, days);
             }
         }
     }
