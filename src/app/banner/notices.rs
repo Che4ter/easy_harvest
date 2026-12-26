@@ -101,6 +101,8 @@ pub(crate) enum Topic {
     HistoryNotRead,
     /// A change that the data folder did not take, because a newer version has changed its files.
     Refused,
+    /// Somebody wanted to quit without having seen the other lines.
+    QuitHeld,
 }
 
 impl Topic {
@@ -194,14 +196,24 @@ impl Notices {
     /// tells anything: a data folder that this version must not write to has a page of its own.
     pub(crate) fn note_refusal(&mut self, error: &StoreError, whose: Changer) {
         if let Some(problem) = FolderProblem::of(error).filter(FolderProblem::needs_page) {
-            let refusal = Refusal {
-                problem,
-                text: error.to_string(),
-                whose,
-                before: self.lines.clone(),
-            };
-            self.add_refusal(refusal);
+            self.note_problem(problem, error.to_string(), whose);
         }
+    }
+
+    /// [`Self::note_refusal`] for a save that did not come about because of the `problem` of the
+    /// folder. The lines with `text` tell it.
+    pub(crate) fn note_problem(&mut self, problem: FolderProblem, text: String, whose: Changer) {
+        self.add_refusal(Refusal {
+            problem,
+            text,
+            whose,
+            before: self.lines.clone(),
+        });
+    }
+
+    /// Whether the page about the folder comes after this message.
+    pub(crate) const fn has_refusal(&self) -> bool {
+        self.refusal.is_some()
     }
 
     /// What the data folder has refused during this message belongs to a change of the user.

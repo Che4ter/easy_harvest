@@ -62,6 +62,9 @@ impl Steps {
 pub(super) const UPDATE_RUNS: &str =
     "The app is being updated. Try again when it has started again.";
 
+/// Said to somebody who wanted to quit without having seen that something has failed.
+const QUIT_AGAIN: &str = "Quit again to close the app.";
+
 /// A change in Harvest that takes more than one request, or that a form waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Change {
@@ -94,8 +97,8 @@ pub(super) struct Leaving {
     /// Only the user installs it now: the restart would take away what the banner says has failed
     /// since the download was started.
     pub(super) is_update_left_to_user: bool,
-    /// The page about the folder tells of a failure, but the window was closed and still is.
-    is_failure_unseen: bool,
+    /// A failure that the banner has told while the window was closed.
+    unseen: Option<Topic>,
     /// What to tell about a change that has failed since the last message.
     failure: Option<(Topic, String)>,
     pub(super) steps: Steps,
@@ -201,7 +204,12 @@ impl EasyHarvest {
     /// Ends the app, now or after the change under way, unless a change was refused or has failed
     /// unseen. The window comes to the front to say so.
     pub(super) fn quit(&mut self) -> Task<Message> {
-        let is_unseen = std::mem::take(&mut self.leaving.is_failure_unseen);
+        // Without its line somebody has closed it, or the change was made again.
+        let unseen = self.leaving.unseen.take();
+        let is_unseen = unseen.is_some_and(|topic| self.notices.topics().contains(&topic));
+        if is_unseen {
+            self.notices.tell(Topic::QuitHeld, QUIT_AGAIN);
+        }
         if self.holds_quit_to_tell() || is_unseen {
             return self.show_window();
         }
@@ -289,9 +297,17 @@ impl EasyHarvest {
             self.notices.add(topic, failure);
             self.show_window()
         } else {
-            let is_on_page = self.setup.schema.problem().is_some();
-            self.leaving.is_failure_unseen |= is_on_page && !self.window.visible;
-            Task::none()
+            let was_open = self.window.visible;
+            let is_day = matches!(topic, Topic::WorkDaySave(..));
+            let window = if is_day {
+                self.show_window()
+            } else {
+                Task::none()
+            };
+            if !was_open && (is_day || self.setup.schema.problem().is_some()) {
+                self.leaving.unseen = Some(topic);
+            }
+            window
         }
     }
 
@@ -332,7 +348,7 @@ impl EasyHarvest {
         let (id, open) = window::open(window_settings());
         self.window_id = Some(id);
         self.window.visible = true;
-        self.leaving.is_failure_unseen = false;
+        self.leaving.unseen = None;
         open.discard()
     }
 }

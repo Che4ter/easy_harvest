@@ -3,7 +3,7 @@
 //! view never shows a change that is not saved.
 
 use super::pensum::Changer;
-use super::{EasyHarvest, Topic};
+use super::{EasyHarvest, FolderProblem, Topic};
 use easy_harvest_core::time::{Date, Timestamp};
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::persistence::WorkDayStore;
@@ -163,9 +163,14 @@ impl EasyHarvest {
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         let topic = Topic::WorkDaySave(date, change);
         if !fresh.is_loaded() {
+            let text = not_loaded(&fresh);
             // A newer version can have changed what the file holds: then a page says so.
-            self.look_at_schema();
-            self.notices.tell(topic, not_loaded(&fresh));
+            let problem = FolderProblem::in_folder(&self.settings.data_dir);
+            if let Some(problem) = problem.filter(FolderProblem::needs_page) {
+                self.notices
+                    .note_problem(problem, text.clone(), Changer::User);
+            }
+            self.tell_day_not_saved(topic, text);
             return None;
         }
         let shown = &self.work_day_store;
@@ -174,11 +179,11 @@ impl EasyHarvest {
         if !is_corrupt && files.is_missing(&fresh) {
             let is_gone = files.is_gone(&fresh, self.now_stamp);
             if !is_shown {
-                self.notices.tell(topic, missing_on_save(&fresh));
+                self.tell_day_not_saved(topic, missing_on_save(&fresh));
                 return None;
             }
             if !is_gone {
-                self.notices.tell(topic, missing_while_shown(&fresh));
+                self.tell_day_not_saved(topic, missing_while_shown(&fresh));
                 return None;
             }
         }
@@ -204,7 +209,7 @@ impl EasyHarvest {
             match changed {
                 Some((day, change)) => {
                     let topic = Topic::WorkDaySave(day, change);
-                    self.notices.tell(topic, save_failed(&e));
+                    self.tell_day_not_saved(topic, save_failed(&e));
                 }
                 None => self.notices.add(Topic::Midnight, save_failed(&e)),
             }
@@ -215,6 +220,7 @@ impl EasyHarvest {
             .remove(Topic::MonthMissing(month.year, month.month));
         if let Some((day, change)) = changed {
             self.notices.remove(Topic::WorkDaySave(day, change));
+            self.notices.remove(Topic::QuitHeld);
             // An open form of this day is not saved by a change from elsewhere.
             let opened = self.work_day_edit.opened.as_ref();
             if change == DayChange::Edit || opened.is_none_or(|open| open.date != day) {
@@ -223,6 +229,16 @@ impl EasyHarvest {
         }
         self.show_work_month(month);
         true
+    }
+
+    /// The banner says that a change of the user was not saved, `text` about `topic`. It can come
+    /// from the menu of the tray icon, so somebody has to see it, unless the page about the folder
+    /// tells it.
+    fn tell_day_not_saved(&mut self, topic: Topic, text: String) {
+        if !self.notices.has_refusal() {
+            self.leaving.note_failure(topic, text.clone());
+        }
+        self.notices.tell(topic, text);
     }
 
     /// Shows `month`, just read or saved, when it is the shown one.

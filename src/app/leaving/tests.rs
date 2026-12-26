@@ -17,6 +17,7 @@ use iced_runtime::window::Action as Window;
 
 mod closed_folder;
 mod fields;
+mod lost_day;
 mod unread_failure;
 
 const NOTICE: &str = "Booking your vacation. The app closes when it is done.";
