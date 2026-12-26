@@ -5,11 +5,12 @@
 use super::listed::{Group, open_bookings};
 use super::{BTreeMap, NOT_CONNECTED, State};
 use crate::app::Topic;
-use crate::app::pensum::stale_years_of;
+use crate::app::pensum::stale_after;
 use crate::app::{
     EasyHarvest, HarvestClient, Message, PensumMsg, Person, Task, TimeEntry, UpdateTimeEntry,
 };
 use easy_harvest_core::pensum::{CorrectHours, ROUNDING_HOURS, StaleBooking};
+use std::collections::BTreeSet;
 
 /// Which part of a day a booking is, known since a button was pressed for it and as long as it has
 /// the hours it had then or got from the app. With other hours someone changed it.
@@ -130,9 +131,9 @@ impl EasyHarvest {
             .filter(|&booking| Group::of(booking) == *group)
             .cloned()
             .collect();
-        let Some(first_year) = pressed.iter().map(|booking| booking.date.year()).min() else {
+        if pressed.is_empty() {
             return Task::none();
-        };
+        }
         if self.is_installing() {
             self.notices
                 .add(Topic::UpdateRuns, crate::app::leaving::UPDATE_RUNS);
@@ -147,16 +148,19 @@ impl EasyHarvest {
         };
         // Stale before anything is sent: when the correction ends early, however that happens,
         // the carryovers built on these years are calculated again all the same.
-        let past = Some(first_year).filter(|&year| year < self.now.date().year());
-        if !self
-            .by_user()
-            .change_history_or_warn(|history| stale_years_of(history, who, past))
-        {
+        let this_year = self.now.date().year();
+        let years = pressed.iter().map(|booking| booking.date.year());
+        let past: BTreeSet<_> = years.filter(|&year| year < this_year).collect();
+        let saved = self.by_user().change_history_with_files(|history, files| {
+            for &year in &past {
+                stale_after(history, who, year, files);
+            }
+        });
+        if self.warn_history_not_saved(saved).is_none() {
             return Task::none();
         }
-        // One from before that no job has counted yet stays.
-        let first = [self.pensum.corrected_since, past].into_iter().flatten();
-        self.pensum.corrected_since = first.min();
+        // Those from before that no job has counted yet stay.
+        self.pensum.corrected_years.extend(past);
         for booking in &pressed {
             if let CorrectHours::Sure { was_full_day, .. } = booking.correct {
                 self.remember_part(booking, was_full_day, None);

@@ -1,6 +1,9 @@
 //! Corrections that something ends early, and entries that change while one runs.
 
 use super::*;
+use crate::app::pensum::{Inputs, entry_mut};
+use easy_harvest_core::state::pensum_history::{CalculatedWith, TypedVacation};
+use std::collections::BTreeSet;
 
 /// Runs `task` and what follows from it until Harvest got `count` changes. The answer to the last
 /// one is still on its way and gets lost.
@@ -370,10 +373,10 @@ async fn another_correction_forgets_no_earlier_year() {
     let (url, _, _) = harvest(&past_days(), None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
-    app.pensum.corrected_since = Some(2023);
+    app.pensum.corrected_years.insert(2023);
     drop(app.update(Message::Pensum(CORRECT)));
     assert!(app.is_correcting_bookings());
-    assert_eq!(app.pensum.corrected_since, Some(2023));
+    assert_eq!(app.pensum.corrected_years, BTreeSet::from([2023, 2024]));
 }
 
 /// The bookings are older than last year, which every job counts again. Here a save can come before
@@ -550,4 +553,66 @@ async fn an_update_is_left_to_the_user_after_a_failed_correction_also_with_a_typ
     drop(app.update(typed("")));
     assert!(!app.is_installing());
     assert!(app.is_update_ready());
+}
+
+/// The corrected bookings are in 2023 and the carryover into 2024 was typed: neither that figure nor
+/// the one behind it, which was taken over, is calculated again. The typed one counts too when only
+/// the history still has it.
+#[tokio::test]
+async fn a_correction_reaches_no_figure_behind_a_typed_carryover() {
+    for has_entry in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _, _) = harvest(&[held(1, "2023-08-07", 8.2)], None);
+        let mut app = app(dir.path(), &url);
+        app.settings.first_work_day = Some(d(2023, 1, 1));
+        if has_entry {
+            let typed = YearCarryover {
+                overtime_hours: 77.0,
+                is_user_defined: true,
+                ..YearCarryover::default()
+            };
+            app.settings.carryover.insert(2024, typed);
+        }
+        app.save_settings().unwrap();
+        let first = app.settings.first_work_day;
+        app.change_history_with_files(|history, files| {
+            let own = entry_mut(history, OWN).unwrap();
+            let typed = TypedVacation {
+                vacation_days: 2.0,
+                holiday_hours: 16.4,
+                overtime_hours: Some(77.0),
+            };
+            own.typed_vacation.insert(2024, typed);
+            for (into, vacation_days) in [(2024, 2.0), (2025, 4.0)] {
+                let note = Inputs::new(OWN, own, files).unwrap().of_year(into - 1);
+                assert_eq!(note.computed_for.unwrap().first_work_day, first);
+                let result = ComputedCarryover {
+                    vacation_days,
+                    overtime_hours: 77.0,
+                    adopted: true,
+                    vacation_days_per_year: None,
+                    stale: false,
+                    calculated_with: Some(CalculatedWith {
+                        adjustments: None,
+                        carried: None,
+                        ..note
+                    }),
+                };
+                own.carryover.insert(into, result);
+            }
+        })
+        .unwrap();
+        // From 2024 on the pensum is as before, so nothing else reaches the figure into 2025.
+        changed(&mut app, OWN, "01.01.2024", "100").await;
+        changed(&mut app, OWN, "01.07.2023", "80").await;
+        let correction = app.update(Message::Pensum(CORRECT));
+        assert!(app.is_correcting_bookings());
+        finish(&mut app, correction).await;
+        let job = app.start_carryover_job(OWN);
+        finish(&mut app, job).await;
+        let carryover = &app.person_pensum(OWN).unwrap().carryover;
+        let is_as_before = |into| carryover[&into].adopted && !carryover[&into].stale;
+        assert!(is_as_before(2025), "{has_entry}: {carryover:?}");
+        assert!(has_entry || carryover[&2024].adopted, "{carryover:?}");
+    }
 }

@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use super::super::stores::note_not_taken_over;
 use super::super::{Message, Task};
-use super::due::{JustRead, complete_notes, remove_before_start, stale_years_of};
+use super::due::{JustRead, complete_notes, remove_before_start, stale_after};
 use super::{EasyHarvest, Person, entry, everyone};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_store::NotTakenOver;
@@ -79,10 +79,12 @@ impl EasyHarvest {
             }
         }
         self.pensum.read = just_read;
-        let corrected_since = self.pensum.corrected_since;
+        let corrected = self.pensum.corrected_years.clone();
         let is_known = self.pensum.settings_known;
         self.bring_pensum_up_to_date(|history, files| {
-            stale_years_of(history, Person::Own, corrected_since);
+            for year in corrected {
+                stale_after(history, Person::Own, year, files);
+            }
             for who in everyone(history).into_iter().filter(|_| is_known) {
                 remove_before_start(history, who, files);
                 complete_notes(history, who, files);

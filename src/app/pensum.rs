@@ -10,7 +10,7 @@ pub(super) use due::Inputs;
 pub(super) use due::stale_from;
 pub(super) use due::{
     AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_after,
-    stale_years_of, start_over, typed_years, typed_years_of,
+    start_over, typed_years, typed_years_of,
 };
 use due::{complete_notes, follow_changed_pensum, restore_typed};
 pub(crate) use extra_vacation::ExtraVacationForm;

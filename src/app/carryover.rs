@@ -11,7 +11,7 @@ use tokio::sync::Semaphore;
 
 use super::pensum::{
     AdjustmentsFile, Arrived, HistoryBefore, HistorySaveError, entry_mut, is_same, old_carryover,
-    remove_before_start, stale_after, stale_years_of, start_over, typed_years,
+    remove_before_start, stale_after, start_over, typed_years,
 };
 use super::person::YearInputs;
 use super::tasks::load_year;
@@ -576,9 +576,11 @@ impl EasyHarvest {
         }
         self.take_over_files_of(who);
         let today = self.now.date();
-        let corrected_since = self.pensum.corrected_since.filter(|_| is_own);
+        let corrected = is_own.then(|| self.pensum.corrected_years.clone());
         let saved = self.change_history_with_files(|history, files| {
-            stale_years_of(history, who, corrected_since);
+            for year in corrected.into_iter().flatten() {
+                stale_after(history, who, year, files);
+            }
             remove_before_start(history, who, files);
         });
         if self.warn_history_not_saved(saved).is_none() {
@@ -685,7 +687,7 @@ impl EasyHarvest {
             Ok(()) => {
                 self.settle_carryover(who);
                 if who == Person::Own {
-                    self.pensum.corrected_since = None;
+                    self.pensum.corrected_years.clear();
                     self.forget_counted(&calculated);
                 }
             }

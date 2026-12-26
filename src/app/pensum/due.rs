@@ -142,13 +142,13 @@ pub(in crate::app) fn typed_years_of(
 }
 
 /// With the start day that was lost entered again, the figure that was given back is still the one
-/// that was typed, unless "Recalculate All" gave it up.
+/// that was typed: no change and no "Recalculate All" replaces it, only its delete button does.
 fn kept_years(person: &PersonPensum, first_work_day: Option<Date>) -> impl Iterator<Item = i32> {
     let is_given_back = move |year: &i32, typed: Carried| {
         person.carryover.get(year).is_some_and(|result| {
             let day = belongs_to(result).and_then(|then| then.first_work_day);
             let is_same_day = day == first_work_day;
-            result.adopted && !result.stale && is_same_day && Carried::from(result) == typed
+            result.adopted && is_same_day && Carried::from(result) == typed
         })
     };
     let typed = person.typed_vacation.iter();
@@ -431,13 +431,6 @@ pub(in crate::app) fn stale_from(person: &mut PersonPensum, year: Option<i32>) {
     }
 }
 
-/// [`stale_from`] for `who`, if the history has them.
-pub(in crate::app) fn stale_years_of(history: &mut PensumHistory, who: Person, year: Option<i32>) {
-    if let Some(person) = entry_mut(history, who) {
-        stale_from(person, year);
-    }
-}
-
 /// [`stale_from`] for a change of `year` alone: it leads to nothing beyond the next carryover of
 /// `who` that is typed. The figure below that one counts again if the typed one goes.
 pub(in crate::app) fn stale_after(
@@ -452,25 +445,15 @@ pub(in crate::app) fn stale_after(
     ) else {
         return;
     };
-    stale_up_to_typed(person, current.first_work_day, old, year);
+    let typed = typed_years_of(person, current.first_work_day, old);
+    stale_up_to_typed(person, &typed, year);
 }
 
-/// Has the results that `year` led to calculated again, up to the one below the next typed carryover.
-/// Of a year that only the history still has as typed, the result is the typed figure itself.
-fn stale_up_to_typed(
-    person: &mut PersonPensum,
-    first_work_day: Option<Date>,
-    old: &OldCarryover,
-    year: i32,
-) {
-    let typed = typed_years_of(person, first_work_day, old);
-    let end = typed.range(year + 1..).next().copied();
-    let entries = typed_years(old);
-    let results = person.carryover.range_mut(year + 1..);
-    for (into, result) in results.take_while(|(into, _)| end.is_none_or(|end| **into <= end)) {
-        if Some(*into) != end || entries.contains(into) {
-            result.stale = true;
-        }
+/// Has the results that `year` led to calculated again, up to the next of the `typed` carryovers.
+fn stale_up_to_typed(person: &mut PersonPensum, typed: &BTreeSet<i32>, year: i32) {
+    let end = typed.range(year + 1..).next().copied().unwrap_or(i32::MAX);
+    for (_, result) in person.carryover.range_mut(year + 1..=end) {
+        result.stale = true;
     }
 }
 
@@ -611,9 +594,10 @@ pub(super) fn follow_changed_pensum(
     let (Some(first), Some(start), Some(last)) = (first, start, last) else {
         return;
     };
+    let typed = typed_years_of(person, first_work_day, old);
     for year in first.max(start)..last {
         if person.pensum.of_year(year) != before.of_year(year) {
-            stale_up_to_typed(person, first_work_day, old, year);
+            stale_up_to_typed(person, &typed, year);
         }
     }
 }
