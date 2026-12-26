@@ -2,6 +2,7 @@ use easy_harvest_core::show::{h_mm, month_abbr};
 use iced::widget::{Column, Space, column, container, row, scrollable};
 use iced::{Alignment, Element, Length, Padding};
 
+use super::amount::days_with_hours;
 use super::kit::{
     Ground, accent_card, amount, caption, card, dropdown, error_line, field_label, input, muted,
     name, nav_arrow_btn, outline_btn, primary_btn, section_heading, suggestion, toggle,
@@ -196,11 +197,8 @@ fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
         .map(|h| {
             let date_str = format!("{:2} {}", h.date.day(), month_abbr(h.date.month()));
             let credit = h.credit_hours(hours.daily_hours(h.date));
-            let credit_str = if h.half_day {
-                format!("½ day  ({credit:.2}h)")
-            } else {
-                format!("1 day  ({credit:.2}h)")
-            };
+            let days = if h.half_day { 0.5 } else { 1.0 };
+            let credit_str = days_with_hours(days, credit);
             row![
                 caption(date_str).width(HOLIDAY_WIDTH),
                 field_label(&h.name).color(TEXT_PRIMARY).width(Length::Fill),
@@ -444,8 +442,8 @@ fn roster_status(state: &EasyHarvest) -> Option<Element<'_, Message>> {
 
 /// Roster picker: the dropdown of active directory users matching the query who are not on the team yet.
 fn roster_suggestions(state: &EasyHarvest) -> Option<Element<'_, Message>> {
-    let query = state.team.directory_query.trim().to_lowercase();
-    (!query.is_empty()).then(|| {
+    let is_empty = state.team.directory_query.trim().is_empty();
+    (!is_empty).then(|| {
         let existing_ids: std::collections::HashSet<i64> = state
             .team_settings
             .members
@@ -454,16 +452,8 @@ fn roster_suggestions(state: &EasyHarvest) -> Option<Element<'_, Message>> {
             .collect();
         let items: Vec<Element<Message>> = state
             .team
-            .directory
-            .iter()
-            .flatten()
+            .found_in_directory()
             .filter(|u| !existing_ids.contains(&u.id))
-            .filter(|u| {
-                if let Ok(id) = query.parse::<i64>() {
-                    return u.id == id;
-                }
-                u.name.to_lowercase().contains(&query) || u.email.to_lowercase().contains(&query)
-            })
             .take(MAX_PEOPLE_SUGGESTED)
             .map(|u| {
                 let user_id = u.id;

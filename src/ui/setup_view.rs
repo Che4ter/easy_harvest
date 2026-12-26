@@ -4,8 +4,8 @@ use iced::widget::{Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
 use super::kit::{
-    self, Ground, accent_btn_style, accent_chip_style, caption, card, error_line, field_label,
-    input, outline_btn, outline_btn_style, primary_btn, scrolled_dropdown, suggestion,
+    self, Ground, accent_chip_style, caption, card, error_line, field_label, input, outline_btn,
+    outline_btn_style, primary_btn, scrolled_dropdown, suggestion,
 };
 use super::search_field::search_field;
 use super::theme::{
@@ -29,9 +29,6 @@ const TASKS_THAT_FIT: usize = 3;
 
 /// The width of a field for a number.
 pub(super) const NUMBER_WIDTH: f32 = 72.0;
-
-/// How much of its colour the main button keeps while it is off.
-const OFF: f32 = 0.35;
 
 /// How many pages the setup has.
 const PAGES: usize = 5;
@@ -115,14 +112,7 @@ pub(super) fn main_button<'a>(
     label: impl text::IntoFragment<'a>,
     msg: Option<Message>,
 ) -> button::Button<'a, Message> {
-    let button = primary_btn(label).style(|theme, status| {
-        let style = accent_btn_style(theme, status);
-        match status {
-            button::Status::Disabled => style.with_background(with_alpha(ACCENT, OFF)),
-            _ => style,
-        }
-    });
-    button.on_press_maybe(msg)
+    primary_btn(label).on_press_maybe(msg)
 }
 
 fn other_answer(label: &str, msg: SetupMsg) -> Element<'_, Message> {

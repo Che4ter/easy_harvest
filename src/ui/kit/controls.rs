@@ -233,11 +233,12 @@ pub(crate) fn input_style(theme: &iced::Theme, status: text_input::Status) -> te
     }
 }
 
-pub(crate) fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
+fn accent_btn_style(_: &iced::Theme, status: button::Status) -> button::Style {
     let alpha = match status {
         button::Status::Hovered => 0.85,
         button::Status::Pressed => 0.7,
-        _ => 1.0,
+        button::Status::Disabled => 0.35,
+        button::Status::Active => 1.0,
     };
     button::Style {
         background: Some(iced::Background::Color(with_alpha(ACCENT, alpha))),

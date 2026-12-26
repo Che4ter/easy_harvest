@@ -14,6 +14,17 @@ pub(crate) fn balance_color(value: f64, decimals: Decimals) -> Color {
     }
 }
 
+/// `days` in words, with their hours: "½ day  (4.10h)".
+pub(crate) fn days_with_hours(days: f64, hours: f64) -> String {
+    if (days - 1.0).abs() < 0.02 {
+        format!("1 day  ({hours:.2}h)")
+    } else if (days - 0.5).abs() < 0.02 {
+        format!("½ day  ({hours:.2}h)")
+    } else {
+        format!("{days:.2} days  ({hours:.2}h)")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

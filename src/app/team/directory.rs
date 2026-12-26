@@ -3,10 +3,11 @@
 //! Only administrators get it from Harvest. It holds names and addresses of a whole company, so it
 //! is loaded only in team lead mode and once the settings are open, and never written to a file.
 
-use super::TeamMsg;
+use super::{TeamMsg, TeamPageState};
 use crate::app::account::{AccountRequest, Wait};
 use crate::app::{EasyHarvest, Message, Page, Task, report};
 use easy_harvest_core::models::User;
+use easy_harvest_core::search::{Search, SearchText};
 
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,20 @@ impl DirectoryUser {
             id: user.id,
             name: format!("{} {}", user.first_name, user.last_name),
             email: user.email,
+        })
+    }
+}
+
+impl TeamPageState {
+    /// The people the search field finds, by name, address or number; nobody while it is empty.
+    pub(crate) fn found_in_directory(&self) -> impl Iterator<Item = &DirectoryUser> {
+        let id = self.directory_query.trim().parse::<i64>().ok();
+        let search = Search::new(&self.directory_query);
+        let users = self.directory.iter().flatten();
+        users.filter(move |user| match id {
+            Some(id) => user.id == id,
+            None if search.is_empty() => false,
+            None => search.matches(&SearchText::new([user.name.as_str(), &user.email])),
         })
     }
 }

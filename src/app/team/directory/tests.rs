@@ -358,3 +358,34 @@ fn debug_texts_of_the_team_name_nobody() {
         .collect();
     assert!(named.is_empty(), "{named:#?}");
 }
+
+/// As in every other search of the app: the words in any order, without accents and in any case.
+#[tokio::test]
+async fn the_search_finds_words_in_any_order_and_without_accents() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = company();
+    let mut app = admin(dir.path(), &url, true);
+    open(&mut app, Page::Settings).await;
+    let user = |id, name: &str, email: &str| DirectoryUser {
+        id,
+        name: name.into(),
+        email: email.into(),
+    };
+    app.team.directory = Some(vec![
+        user(11, "Chéll Jöhnson", "c.j@aperture.example"),
+        user(12, "Doug Rattmann", "rat@aperture.example"),
+    ]);
+    for (query, found) in [
+        ("johnson chell", vec![11]),
+        ("RATT", vec![12]),
+        ("rat@", vec![12]),
+        ("aperture", vec![11, 12]),
+        ("12", vec![12]),
+        ("chell doug", vec![]),
+        ("  ", vec![]),
+    ] {
+        app.team.directory_query = query.into();
+        let ids: Vec<_> = app.team.found_in_directory().map(|user| user.id).collect();
+        assert_eq!(ids, found, "{query}");
+    }
+}
