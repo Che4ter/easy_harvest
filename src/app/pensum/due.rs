@@ -432,6 +432,11 @@ pub(in crate::app) fn stale_after(
         return;
     };
     let typed = typed_years_of(person, current.first_work_day, old);
+    stale_up_to_typed(person, &typed, year);
+}
+
+/// Has the results that `year` led to calculated again, up to the next of the `typed` carryovers.
+fn stale_up_to_typed(person: &mut PersonPensum, typed: &BTreeSet<i32>, year: i32) {
     let end = typed.range(year + 1..).next().copied();
     for (_, result) in person
         .carryover
@@ -561,20 +566,28 @@ pub(super) fn restore_typed(history: &mut PensumHistory, who: Person, files: Oth
     }
 }
 
-/// Has the years calculated again since the pensum differs from `before`, also after a year without a
-/// result.
+/// Has the years calculated again in which the pensum differs from `before`, and those that build on
+/// them, also after a year without a result.
 pub(super) fn follow_changed_pensum(
     person: &mut PersonPensum,
     before: &Pensum,
     first_work_day: Option<Date>,
     old: &OldCarryover,
 ) {
-    match person.pensum.first_difference(before) {
-        None => {}
-        Some(Difference::FromStart) => {
-            stale_from(person, first_known_year(person, first_work_day, old));
+    let first = match person.pensum.first_difference(before) {
+        None => return,
+        Some(Difference::FromStart) => first_known_year(person, first_work_day, old),
+        Some(Difference::From(date)) => Some(date.year()),
+    };
+    let last = person.carryover.keys().next_back().copied();
+    let (Some(first), Some(last)) = (first, last) else {
+        return;
+    };
+    let typed = typed_years_of(person, first_work_day, old);
+    for year in first..last {
+        if person.pensum.of_year(year) != before.of_year(year) {
+            stale_up_to_typed(person, &typed, year);
         }
-        Some(Difference::From(date)) => stale_from(person, Some(date.year())),
     }
 }
 

@@ -590,4 +590,51 @@ mod tests {
             .unwrap();
         }
     }
+
+    /// What was taken over behind the next typed carryover has nothing to do with this one.
+    #[test]
+    fn a_typed_carryover_leaves_what_is_behind_the_next_typed_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.settings.first_work_day = Date::new(2023, 1, 1);
+        let entry = easy_harvest_core::holidays::YearCarryover {
+            is_user_defined: true,
+            ..Default::default()
+        };
+        app.settings.carryover.insert(2025, entry);
+        let result = ComputedCarryover {
+            vacation_days: 1.0,
+            overtime_hours: 1.0,
+            adopted: true,
+            vacation_days_per_year: None,
+            stale: false,
+            calculated_with: None,
+        };
+        let days = TypedVacation {
+            vacation_days: 3.0,
+            holiday_hours: 24.0,
+            overtime_hours: None,
+        };
+        app.change_history(|history| {
+            let own = entry_mut(history, Person::Own).unwrap();
+            for into in 2023..=2026 {
+                own.carryover.insert(into, result.clone());
+            }
+        })
+        .unwrap();
+        let profile = ProfileChange {
+            affected: Vec::new(),
+            is_first: false,
+            first_pensum: None,
+            typed: Some((2023, days, true)),
+        };
+        app.change_history_with_files(|history, files| profile.apply(history, files))
+            .unwrap();
+        let own = app.person_pensum(Person::Own).unwrap();
+        let stale = own.carryover.iter().filter(|(_, result)| result.stale);
+        assert_eq!(
+            stale.map(|(into, _)| *into).collect::<Vec<_>>(),
+            [2024, 2025]
+        );
+    }
 }

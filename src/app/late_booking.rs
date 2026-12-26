@@ -30,10 +30,12 @@ impl EasyHarvest {
         let is_before_start = current
             .first_work_day
             .is_some_and(|first| year < first.year());
-        if year >= this_year || is_before_start || typed.contains(&(year + 1)) {
+        if year >= this_year || is_before_start {
             return Task::none();
         }
-        // Nothing of it goes beyond the next figure the user has typed.
+        // Nothing of it goes beyond the next figure the user has typed. When that is the one into the
+        // next year, only the figure below it is marked, for the day the typed one goes.
+        let is_typed = typed.contains(&(year + 1));
         let next_typed = typed.range(year + 1..).next().copied();
         let reach = year + 1..next_typed.unwrap_or(this_year + 1);
         let wrong = self.wrong_years(who);
@@ -59,7 +61,7 @@ impl EasyHarvest {
         let saved = self.change_history_with_files(|history, files| {
             stale_after(history, who, year, files);
         });
-        if self.warn_history_not_saved(saved).is_some() {
+        if self.warn_history_not_saved(saved).is_some() && !is_typed {
             self.start_carryover_job(who)
         } else {
             Task::none()
