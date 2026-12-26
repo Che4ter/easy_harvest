@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use super::migrate::{is_of_the_system, is_own_name, is_same_folder};
+use super::schema;
 
 /// The bits a file for the user alone does not have: 0600 at most.
 const NOT_IN_FILE: u32 = 0o177;
@@ -36,6 +37,10 @@ pub fn restrict_app_dir(dir: &Path) {
 /// does the folder then, unless it is `default`, which is the app's alone. A subfolder that is a link
 /// is left alone, with what it leads to.
 pub fn restrict_data_dir(data_dir: &Path, default: &Path) {
+    if let Err(e) = schema::check(data_dir) {
+        tracing::info!(error = %e, "leaving the rights in the data folder");
+        return;
+    }
     let is_default = is_same_folder(data_dir, default);
     log_failure(data_dir, restrict(data_dir, is_default, is_own_name));
     for name in SUBFOLDERS {

@@ -81,7 +81,10 @@ impl BootstrapConfig {
     ///
     /// The second value says why an existing file could not be used.
     pub fn load() -> (Self, Option<LoadProblem>) {
-        let (loaded, problem) = match super::io::load_json_checked::<Self>(&Self::config_path()) {
+        let path = Self::config_path();
+        // A folder of its own, which has no number.
+        let folder = path.parent().unwrap_or(&path);
+        let (loaded, problem) = match super::io::load_json_checked::<Self>(folder, &path) {
             Ok(loaded) => {
                 let (loaded, corrupt) = loaded.into_parts();
                 (loaded, corrupt.map(LoadProblem::Corrupt))

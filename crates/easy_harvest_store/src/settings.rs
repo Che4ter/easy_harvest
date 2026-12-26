@@ -56,7 +56,7 @@ pub fn load(data_dir: &Path) -> (Settings, Option<LoadProblem>) {
 /// could not read before saving over it.
 pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
     let path = settings_path(data_dir);
-    let (loaded, file) = match super::io::load_json_checked::<Settings>(&path) {
+    let (loaded, file) = match super::io::load_json_checked::<Settings>(data_dir, &path) {
         Ok(Loaded::Found(settings)) => (Some(settings), SettingsFile::Found),
         Ok(Loaded::Missing) => (None, SettingsFile::Missing),
         Ok(Loaded::Corrupt(backup)) => (None, SettingsFile::Corrupt(backup)),
@@ -107,7 +107,7 @@ pub fn save_changes(
     seen: &mut Seen,
 ) -> Result<Option<CorruptFile>, StoreError> {
     let path = settings_path(&settings.data_dir);
-    let written = write_changes::<Settings>(&path, seen, settings)?;
+    let written = write_changes::<Settings>(&settings.data_dir, &path, seen, settings)?;
     follow_file(settings, written.value);
     *seen = Seen::in_file(settings);
     Ok(written.corrupt)
@@ -145,7 +145,7 @@ pub fn save(settings: &Settings) -> Result<(), StoreError> {
     super::io::create_dir(&settings.data_dir)?;
     let path = settings_path(&settings.data_dir);
     let json = super::io::to_json(&path, settings)?;
-    super::io::atomic_write(&path, &json)
+    super::schema::write_file(&settings.data_dir, &path, &json)
 }
 
 #[cfg(test)]

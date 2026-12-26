@@ -278,6 +278,60 @@ fn a_measure_without_a_line_and_a_line_without_a_measure_fail() {
 }
 
 #[test]
+fn a_write_in_the_store_counts_without_a_look_at_the_number() {
+    let count = |path: &str, text: &str| count("unchecked-writes", path, text);
+    let store = "crates/easy_harvest_store/src/cake.rs";
+    for body in [
+        "io::atomic_write(path, data)",
+        "std::fs::write(path, data)",
+        "std::fs::rename(a, b)",
+        "fs::remove_file(path)",
+        "File::create(path)",
+        "File::create_new(path)",
+        "File::options().append(true).open(path)",
+        "std::fs::OpenOptions::new().write(true).open(path)",
+        "std::fs::DirBuilder::new().create(path)",
+        "std::fs::hard_link(a, b)",
+        "std::os::unix::fs::symlink(a, b)",
+        "io::atomic_write_if(path, data, hook)",
+        "io::create(path, data)",
+        "taken_back::remove(path, ours)",
+        "files.for_each(|file| { keep_copy(file); })",
+    ] {
+        let text = format!("fn bake() {{ {body}; }}");
+        assert_eq!(count(store, &text), 1, "{body}");
+        assert_eq!(count("src/app/cake.rs", &text), 1, "the app, {body}");
+        let of_update = "crates/easy_harvest_update/src/cake.rs";
+        assert_eq!(count(of_update, &text), 0, "outside the folder");
+        let checked = format!("fn bake() {{ schema::check(dir)?; {body}; }}");
+        assert_eq!(count(store, &checked), 0, "{body}");
+        for other in ["check(dir)?", "cake::check(dir)?", "self.check(dir)?"] {
+            let text = format!("fn bake() {{ {other}; {body}; }}");
+            assert_eq!(count(store, &text), 1, "{other} is not that of the number");
+        }
+    }
+    // The name alone says too little where it is used.
+    for import in ["std::fs::write", "std::fs::{File, write}", "std::fs::*"] {
+        let text = format!("use {import}; fn bake() {{ write(path, data); }}");
+        assert_eq!(count(store, &text), 1, "{import}");
+    }
+    assert_eq!(
+        count(store, "use std::fs::{self, File}; use fmt::Write;"),
+        0
+    );
+    let one_way = "fn a() { schema::write_file(dir, path, data) } fn b() { fs::read(path) }";
+    assert_eq!(count(store, one_way), 0);
+    // A look in one function says nothing about the next one.
+    let two = "fn a() { schema::check(dir) } impl X { fn b(f: fn(u8)) { rename(a, b) } }";
+    assert_eq!(count(store, two), 1);
+    let in_a_test = "#[cfg(test)] mod tests { fn a() { fs::write(path, data) } }";
+    assert_eq!(count(store, in_a_test), 0);
+    let named = "crates/easy_harvest_store/src/migrate.rs";
+    let text = "fn undo() { remove_file(a) } fn redo() { remove_file(a) }";
+    assert_eq!(count(named, text), 1);
+}
+
+#[test]
 fn a_bad_budget_is_refused() {
     for text in ["a 1", "a 1 0 0", "a x 0", "a 1 2", "a 1 0\na 1 0"] {
         parse_budget(text).unwrap_err();

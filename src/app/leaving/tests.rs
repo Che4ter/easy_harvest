@@ -15,6 +15,7 @@ use iced::futures::{FutureExt, StreamExt};
 use iced_runtime::Action;
 use iced_runtime::window::Action as Window;
 
+mod closed_folder;
 mod fields;
 mod unread_failure;
 

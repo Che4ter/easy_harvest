@@ -28,8 +28,10 @@ mod suggestions;
 mod symbols;
 mod team;
 
-#[test]
-fn an_update_this_copy_cannot_install_is_told_without_a_button() {
+const LINK: &str = "View release →";
+
+#[tokio::test]
+async fn an_update_this_copy_cannot_install_is_told_without_a_button() {
     let state = UpdateState::AvailableByHand {
         tag: "v1.13.0-beta.2".into(),
     };
@@ -40,12 +42,19 @@ fn an_update_this_copy_cannot_install_is_told_without_a_button() {
         )
     );
     assert_eq!(update_button(&state), None);
-    assert!(update_banner(&state).is_some(), "the link is there");
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = state;
+    assert!(shown(&app).await.iter().any(|text| text == LINK));
 }
 
-#[test]
-fn nothing_is_offered_while_updates_are_switched_off() {
-    assert!(update_banner(&UpdateState::SwitchedOff).is_none());
+#[tokio::test]
+async fn nothing_is_offered_while_updates_are_switched_off() {
+    assert_eq!(update_text(&UpdateState::SwitchedOff), None);
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.update_state = UpdateState::SwitchedOff;
+    assert!(!shown(&app).await.iter().any(|text| text == LINK));
 }
 
 /// A connected app that shows the settings.

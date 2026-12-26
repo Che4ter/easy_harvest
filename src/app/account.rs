@@ -2,6 +2,7 @@
 
 use super::entry_save::{QuickChange, failed_entry};
 use super::past_years::PastYears;
+use super::pensum::Changer;
 use super::{
     BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
     TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, off_thread, setup,
@@ -272,6 +273,7 @@ impl EasyHarvest {
             return;
         }
         if let Err(e) = cache::clear(&self.settings.data_dir) {
+            self.notices.note_refusal(&e, Changer::App);
             self.notices.add(
                 Topic::ProjectCache,
                 format!("The saved project list could not be removed: {e}"),

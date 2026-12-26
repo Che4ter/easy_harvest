@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use super::files::FILES;
 use super::io;
 use super::leftovers::is_temp_name;
-use super::{StoreError, token};
+use super::schema::FolderSchema;
+use super::{StoreError, schema, taken_back, token};
 
 const WORK_DAYS: &str = "work_days";
 
@@ -50,6 +51,22 @@ pub fn was_used(dir: &Path) -> Result<bool, StoreError> {
         source,
     })?;
     Ok(names.iter().any(|name| is_own_name(name)))
+}
+
+/// Whether `dir` holds no file but the one with this `name`. What the system puts there, a
+/// temporary file and an empty folder do not count.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Read`] when that cannot be told because the folder cannot be read.
+pub(crate) fn holds_only(dir: &Path, name: &str) -> Result<bool, StoreError> {
+    let is_empty = |other: &String| names_in(&dir.join(other)).is_ok_and(|names| names.is_empty());
+    let mut names = names_in(dir).map_err(|source| StoreError::Read {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    names.retain(|other| other != name && !is_of_the_system(other) && !is_temp_name(other));
+    Ok(names.iter().all(is_empty))
 }
 
 /// The names of the files and folders in `dir`.
@@ -116,6 +133,8 @@ fn month_files(dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
 #[must_use = "a move that fails later has to call `undo`"]
 pub struct Copied {
     files: Vec<PathBuf>,
+    /// The number of the folder and its text, once it has its name.
+    number: Option<(PathBuf, String)>,
     folders: Vec<PathBuf>,
 }
 
@@ -135,6 +154,12 @@ impl Copied {
     /// Removes the copies and the folders created for them, as far as they are empty then. The
     /// copies would count as data of their own when the user tries again.
     pub fn undo(self) {
+        // Another computer can have raised the number meanwhile. Its files need it.
+        if let Some((path, ours)) = self.number
+            && let Err(e) = taken_back::remove(&path, &ours)
+        {
+            tracing::warn!(path = %path.display(), error = %e, "could not remove a copied file");
+        }
         for file in self.files {
             if let Err(e) = std::fs::remove_file(&file)
                 && e.kind() != std::io::ErrorKind::NotFound
@@ -155,11 +180,13 @@ impl Copied {
 ///
 /// # Errors
 ///
+/// - Returns [`StoreError::NewerFolder`] when `dir` has files of a newer version, and an error of
+///   [`schema::read`] when its number cannot be told.
 /// - Returns [`StoreError::Write`] when one of the two fails; new folders are removed again then.
 pub fn create_writable(dir: &Path) -> Result<Copied, StoreError> {
     let mut created = Copied::default();
-    let result = created
-        .create_dir(dir)
+    let result = schema::check(dir)
+        .and_then(|()| created.create_dir(dir))
         .and_then(|()| io::check_writable(dir));
     match result {
         Ok(()) => Ok(created),
@@ -186,6 +213,7 @@ impl Copied {
     ///
     /// # Errors
     ///
+    /// - Returns [`StoreError::NewerFolder`] when one of the folders has files of a newer version, and an error of [`schema::read`] when its number cannot be told.
     /// - Returns every [`StoreError`] when a file could not be read or copied; what was copied is removed again then. A file that exists in `new_dir` is such an error, it is never overwritten.
     pub fn add_data_files(
         mut self,
@@ -193,27 +221,10 @@ impl Copied {
         new_dir: &Path,
     ) -> Result<Self, Vec<StoreError>> {
         let mut errors = Vec::new();
-        let mut waiting = Vec::new();
-        for name in FILES {
-            waiting.extend(self.copy_aside(&old_dir.join(name), &new_dir.join(name), &mut errors));
-        }
-        let new_months = new_dir.join(WORK_DAYS);
-        match month_files(&old_dir.join(WORK_DAYS)) {
-            Ok(files) if files.is_empty() => {}
-            Ok(files) => match self.create_dir(&new_months) {
-                Ok(()) => {
-                    for file in &files {
-                        let name = file.file_name().unwrap_or_default();
-                        waiting.extend(self.copy_aside(file, &new_months.join(name), &mut errors));
-                    }
-                }
-                Err(e) => errors.push(e),
-            },
-            Err(e) => errors.push(e),
-        }
+        let waiting = self.copy_all_aside(old_dir, new_dir, &mut errors);
         if errors.is_empty() {
             for file in waiting {
-                self.name(file, &mut errors);
+                self.name(new_dir, file, &mut errors);
             }
         }
         if errors.is_empty() {
@@ -224,13 +235,82 @@ impl Copied {
         }
     }
 
-    /// Copies one file if it exists, for [`Self::name`]; a failure is added to `errors`.
+    /// Copies every data file for [`Self::name`], in the order in which they get their names.
+    fn copy_all_aside(
+        &mut self,
+        old_dir: &Path,
+        new_dir: &Path,
+        errors: &mut Vec<StoreError>,
+    ) -> Vec<Waiting> {
+        let mut waiting = Vec::new();
+        match self.new_number(old_dir, new_dir) {
+            Ok(number) => waiting.extend(number),
+            Err(e) => {
+                errors.push(e);
+                return waiting;
+            }
+        }
+        for name in FILES {
+            waiting.extend(self.copy_aside(
+                new_dir,
+                &old_dir.join(name),
+                &new_dir.join(name),
+                errors,
+            ));
+        }
+        let new_months = new_dir.join(WORK_DAYS);
+        match month_files(&old_dir.join(WORK_DAYS)) {
+            Ok(files) if files.is_empty() => {}
+            Ok(files) => match schema::check(new_dir).and_then(|()| self.create_dir(&new_months)) {
+                Ok(()) => {
+                    for file in &files {
+                        let name = file.file_name().unwrap_or_default();
+                        waiting.extend(self.copy_aside(
+                            new_dir,
+                            file,
+                            &new_months.join(name),
+                            errors,
+                        ));
+                    }
+                }
+                Err(e) => errors.push(e),
+            },
+            Err(e) => errors.push(e),
+        }
+        waiting
+    }
+
+    /// Checks that the files of `old_dir` may go to `new_dir`. If they have no number of their own,
+    /// `new_dir` gets that of this version with them.
+    fn new_number(
+        &mut self,
+        old_dir: &Path,
+        new_dir: &Path,
+    ) -> Result<Option<Waiting>, StoreError> {
+        schema::check(new_dir)?;
+        schema::check(old_dir)?;
+        let has_none = |dir| schema::read(dir).map(|found| found == FolderSchema::Missing);
+        if !has_none(old_dir)? || !has_none(new_dir)? {
+            return Ok(None);
+        }
+        let from = old_dir.join(schema::FILE_NAME);
+        let to = new_dir.join(schema::FILE_NAME);
+        let number = schema::of_this_version(&to)?;
+        let copy = io::write_beside(&to, number.as_bytes())
+            .map_err(|source| copy_error(&from, &to, source))?;
+        self.files.push(copy.clone());
+        Ok(Some(Waiting { from, copy, to }))
+    }
+
+    /// Copies one file to `new_dir` if it exists, for [`Self::name`]; a failure is added to `errors`.
     fn copy_aside(
         &mut self,
+        new_dir: &Path,
         from: &Path,
         to: &Path,
         errors: &mut Vec<StoreError>,
     ) -> Option<Waiting> {
+        schema::check(new_dir).map_err(|e| errors.push(e)).ok()?;
         let copied = match std::fs::read(from) {
             Ok(data) => io::write_beside(to, &data).map(|copy| (data, copy)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
@@ -254,9 +334,19 @@ impl Copied {
 
     /// Gives a copy its name. Refuses a file that is there, also one that came after the folder was
     /// looked at (FS-01).
-    fn name(&mut self, file: Waiting, errors: &mut Vec<StoreError>) {
+    fn name(&mut self, new_dir: &Path, file: Waiting, errors: &mut Vec<StoreError>) {
+        if let Err(e) = schema::check(new_dir) {
+            errors.push(e);
+            return;
+        }
+        let number = (file.to == new_dir.join(schema::FILE_NAME))
+            .then(|| io::read(&file.copy).ok().flatten())
+            .flatten();
         match io::rename_new(&file.copy, &file.to) {
-            Ok(()) => self.files.push(file.to),
+            Ok(()) => match number {
+                Some(text) => self.number = Some((file.to, text)),
+                None => self.files.push(file.to),
+            },
             Err(source) => errors.push(copy_error(&file.from, &file.to, source)),
         }
     }
@@ -306,15 +396,15 @@ mod tests {
             .map(PathBuf::from)
             .chain([Path::new(WORK_DAYS).join("2025-01.json")])
             .collect();
-        for name in &names {
-            write(&old.join(name), &name.to_string_lossy());
+        // Told by the spaces which file it was.
+        let text = |at: usize| format!(r#"{{"version":1}}{:at$}"#, "");
+        for (at, name) in names.iter().enumerate() {
+            write(&old.join(name), &text(at));
         }
         let _copied = copy_data_files(&old, &new).unwrap();
-        for name in &names {
-            assert_eq!(
-                std::fs::read_to_string(new.join(name)).unwrap(),
-                name.to_string_lossy()
-            );
+        for (at, name) in names.iter().enumerate() {
+            let copy = std::fs::read_to_string(new.join(name)).unwrap();
+            assert_eq!(copy, text(at), "{}", name.display());
         }
     }
 
@@ -329,7 +419,7 @@ mod tests {
         copied.create_dir(&new.join(WORK_DAYS)).unwrap();
         for name in [Path::new("settings.json"), &month] {
             write(&old.join(name), "cake");
-            let waiting = copied.copy_aside(&old.join(name), &new.join(name), &mut errors);
+            let waiting = copied.copy_aside(&new, &old.join(name), &new.join(name), &mut errors);
             let copy = waiting.unwrap().copy;
             assert_eq!(std::fs::read_to_string(&copy).unwrap(), "cake");
             assert!(is_temp_name(&copy.file_name().unwrap().to_string_lossy()));
@@ -338,6 +428,25 @@ mod tests {
 
         let _again = copy_data_files(&old, &new).unwrap();
         assert!(new.join("settings.json").exists() && new.join(month).exists());
+    }
+
+    /// Alone the number would be data already, and the next try would use an empty folder.
+    #[test]
+    fn a_copy_that_was_cut_off_leaves_no_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("favorites.json"), "{}");
+        for has_number in [false, true] {
+            if has_number {
+                write(&old.join(schema::FILE_NAME), r#"{"version":1}"#);
+            }
+            let mut errors = Vec::new();
+            let mut copied = create_writable(&new).unwrap();
+            let waiting = copied.copy_all_aside(&old, &new, &mut errors);
+            assert!(errors.is_empty(), "{errors:?}");
+            assert!(!holds_data(&new).unwrap(), "{has_number}");
+            assert_eq!(waiting[0].to, new.join(schema::FILE_NAME));
+        }
     }
 
     #[test]

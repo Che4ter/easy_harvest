@@ -9,6 +9,7 @@ use super::{
     Task, YearBalance,
 };
 use crate::app::Topic;
+use crate::app::pensum::Changer;
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::team::{TeamMember, TeamSettings};
 use easy_harvest_core::stats::HolidayStats;
@@ -147,12 +148,16 @@ impl std::fmt::Debug for TeamMsg {
 impl EasyHarvest {
     /// Saves what the app changed in the team in memory. Returns whether it was saved.
     pub(super) fn save_team_or_warn(&mut self) -> bool {
-        self.change_team_settings(|_| {})
+        self.change_team_settings(Changer::App, |_| {})
     }
 
-    fn change_team_settings(&mut self, change: impl FnOnce(&mut TeamSettings)) -> bool {
+    fn change_team_settings(
+        &mut self,
+        whose: Changer,
+        change: impl FnOnce(&mut TeamSettings),
+    ) -> bool {
         let line = (Topic::TeamSettings, "Failed to save team settings");
-        let is_saved = self.change_team(line, change);
+        let is_saved = self.change_team(whose, line, change);
         if is_saved {
             self.reread_history_if_changed_outside();
         }
@@ -332,7 +337,7 @@ impl EasyHarvest {
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         };
         let line = (Topic::TeamRoster, "Failed to save team roster");
-        if !self.change_team(line, |team| team.members.push(member)) {
+        if !self.change_team(Changer::User, line, |team| team.members.push(member)) {
             self.take_back(before);
             return Task::none();
         }
@@ -352,7 +357,7 @@ impl EasyHarvest {
         };
         let what = format!("{} was not removed", member.display_name);
         let line = (Topic::MemberRemoval(id), what.as_str());
-        if !self.change_team(line, |team| {
+        if !self.change_team(Changer::User, line, |team| {
             team.members.retain(|m| m.harvest_user_id != id);
         }) {
             return Task::none();
@@ -473,7 +478,7 @@ impl EasyHarvest {
 
     /// [`Self::change_store`] for one member of the team.
     pub(super) fn change_member(&mut self, id: i64, change: impl FnOnce(&mut TeamMember)) -> bool {
-        self.change_team_settings(|team| {
+        self.change_team_settings(Changer::User, |team| {
             if let Some(member) = team.member_mut(id) {
                 change(member);
             }

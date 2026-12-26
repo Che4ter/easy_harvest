@@ -9,7 +9,7 @@ use super::{SetupMsg, SetupReason, SetupState, SetupStep};
 use crate::app::data_folder::{FolderError, point_to, typed_folder};
 use crate::app::pensum::FoundHistory;
 use crate::app::tasks::on_blocking_pool;
-use crate::app::{EasyHarvest, Message, PensumState, Task};
+use crate::app::{DAMAGED, EasyHarvest, Message, Page, PensumState, TOO_OLD, Task, TypedNumber};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::{StoreError, settings as settings_file};
 
@@ -72,6 +72,10 @@ impl SetupState {
                 "This folder cannot be used now: {why}. OneDrive may still be loading it."
             )),
             Some(FolderState::NotThere) => Some(not_there(dir)),
+            Some(FolderState::TooNew) => Some(TOO_OLD.to_owned()),
+            Some(FolderState::DamagedNumber) => Some(format!(
+                "{DAMAGED} OneDrive may still be loading it: then wait, this page looks again by itself."
+            )),
             Some(FolderState::SetUp) => Some(texts::SET_UP.to_owned()),
         };
         let outside = is_outside.then(|| texts::OUTSIDE.to_owned());
@@ -82,6 +86,12 @@ impl SetupState {
     /// to wait or to set it up anew.
     pub(crate) fn may_be_loading(&self) -> bool {
         self.folder == Some(FolderState::WithoutSettings)
+    }
+
+    /// A look has found this in the folder.
+    pub(super) fn follow_look(&mut self, found: FolderState) {
+        self.number.follow_look(found == FolderState::DamagedNumber);
+        self.folder = Some(found);
     }
 
     /// Whether the user sets up a folder anew that has a pensum history.
@@ -99,7 +109,11 @@ impl SetupState {
             }
             None | Some(FolderState::SetUp) => None,
             Some(
-                FolderState::HalfSettings | FolderState::Unreadable(_) | FolderState::NotThere,
+                FolderState::HalfSettings
+                | FolderState::Unreadable(_)
+                | FolderState::NotThere
+                | FolderState::TooNew
+                | FolderState::DamagedNumber,
             ) => {
                 let mut notes = self.folder_notes(&dir.display().to_string());
                 (!notes.is_empty()).then(|| notes.swap_remove(0))
@@ -117,7 +131,12 @@ impl EasyHarvest {
             self.settings.data_dir.clone()
         };
         let is_chosen = self.setup.chosen.contains(&dir);
-        Some(Place { dir, is_chosen })
+        let uses_anyway = self.setup.number.is_to_replace(&dir);
+        Some(Place {
+            dir,
+            is_chosen,
+            uses_anyway,
+        })
     }
 
     /// Looks into the folder again: on every clock tick, when the window is shown and after the
@@ -175,14 +194,14 @@ impl EasyHarvest {
     /// back to page 1, unless the user sets up this folder anew: more may be on their way.
     fn use_look(&mut self, look: Look) -> Task<Message> {
         if self.setup.step == Some(SetupStep::Folder) {
-            self.setup.folder = Some(look.state);
+            self.setup.follow_look(look.state);
             return Task::none();
         }
         let shown = self.shown_pensum();
         let is_loading = self.setup.reason == SetupReason::First
             && look.state == FolderState::WithoutSettings
             && !self.setup.anew.as_ref().is_some_and(|it| it.covers(&look));
-        self.setup.folder = Some(look.state);
+        self.setup.follow_look(look.state);
         let found = look.settings;
         let connection = found.map_or_else(Task::none, |found| self.take_over_folder(found));
         self.use_history(look.history);
@@ -197,6 +216,7 @@ impl EasyHarvest {
     /// The path in the field has changed; a half typed one is not looked for.
     pub(in crate::app) fn forget_typed_folder(&mut self) {
         self.setup.folder = None;
+        self.setup.number = TypedNumber::Fine;
         self.setup.error = None;
         self.setup.looks.forget();
     }
@@ -236,8 +256,15 @@ impl EasyHarvest {
         look
     }
 
+    /// Goes on with the typed folder although its number is damaged.
+    pub(in crate::app) fn use_typed_folder(&mut self) -> Task<Message> {
+        // One from before the answer does not know of it.
+        self.setup.looks.forget();
+        self.leave_folder_page(GoOn::AsItIs)
+    }
+
     fn go_on_with(&mut self, look: Look, how: GoOn) -> Task<Message> {
-        self.setup.folder = Some(look.state.clone());
+        self.setup.follow_look(look.state.clone());
         match self.choose_folder(&look, how) {
             Ok(true) => self.go_on_in(look),
             // The page says what is wrong with the folder.
@@ -261,7 +288,11 @@ impl EasyHarvest {
         let is_usable = match look.state {
             FolderState::Empty | FolderState::SetUp => true,
             FolderState::WithoutSettings => how == GoOn::Anew,
-            FolderState::HalfSettings | FolderState::Unreadable(_) | FolderState::NotThere => false,
+            FolderState::HalfSettings
+            | FolderState::Unreadable(_)
+            | FolderState::NotThere
+            | FolderState::TooNew
+            | FolderState::DamagedNumber => false,
         };
         if is_usable {
             point_to(&look.dir, is_empty, &self.setup.pointer)?;
@@ -281,7 +312,8 @@ impl EasyHarvest {
         let account = self.account_id_in_use().to_owned();
         self.settings = settings;
         self.settings.account_id = account;
-        self.pensum = PensumState::before_setup();
+        self.replace_pensum(PensumState::before_setup());
+        self.setup.schema.forget_way_back();
         self.setup.reason = SetupReason::First;
         self.setup.starts_new_history = false;
         self.setup.folder_account.clear();
@@ -309,6 +341,15 @@ impl EasyHarvest {
         }
     }
 
+    /// Page 1 of the setup in place of all other pages, to choose another folder.
+    pub(in crate::app) fn open_folder_page(&mut self) -> Task<Message> {
+        self.page = Page::Settings;
+        self.setup.reason = SetupReason::First;
+        self.fill_work();
+        self.show_folder_page();
+        self.look_into_folder()
+    }
+
     /// Page 1 with the folder in use.
     fn show_folder_page(&mut self) {
         self.connect.start_over();
@@ -316,6 +357,9 @@ impl EasyHarvest {
         self.setup.step = Some(SetupStep::Folder);
         self.setup.error = None;
         self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+        if !self.setup.number.is_to_replace(&self.settings.data_dir) {
+            self.setup.number = TypedNumber::Fine;
+        }
     }
 
     /// Uses the settings another computer has written. With another account than the one in use the

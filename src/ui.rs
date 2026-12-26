@@ -15,6 +15,7 @@ pub(crate) mod pensum_view;
 mod project_picker;
 pub(crate) mod project_tracking_view;
 mod running_notice;
+pub(crate) mod schema_view;
 mod search_field;
 pub(crate) mod settings_view;
 mod setup_view;

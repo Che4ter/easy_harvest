@@ -7,6 +7,7 @@ use super::{
     Change, CreateTimeEntry, EasyHarvest, EntryMsg, Message, Task, TimeEntry, UpdateTimeEntry,
 };
 use crate::app::Topic;
+use crate::app::pensum::Changer;
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
@@ -378,6 +379,7 @@ impl EasyHarvest {
 
         let line = (Topic::Favorites, "Failed to save favorites");
         self.change_store(
+            Changer::App,
             |app| &mut app.favorites,
             line,
             |favorites| {

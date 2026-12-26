@@ -92,9 +92,9 @@ impl FoundHistory {
     }
 }
 
-/// Who makes a change of the history.
+/// Who makes a change that is saved.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Changer {
+pub(crate) enum Changer {
     #[default]
     App,
     User,

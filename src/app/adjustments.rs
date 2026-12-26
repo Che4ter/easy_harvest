@@ -1,6 +1,7 @@
 //! The manual overtime adjustments of the user, on the Overtime page, and of the members of the
 //! team, on their cards: the form for a new one, saving it, and deleting one.
 
+use super::pensum::Changer;
 use super::{EasyHarvest, ListEntry, OvertimeAdjustmentStore, Person, Topic};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::time::Date;
@@ -179,7 +180,12 @@ impl EasyHarvest {
                 // What is lost with its file must not come back with this save.
                 self.take_over_own_adjustments();
                 let line = (Topic::Adjustments, "Failed to save adjustments");
-                self.change_store(|app| &mut app.overtime_adjustments, line, change)
+                self.change_store(
+                    Changer::User,
+                    |app| &mut app.overtime_adjustments,
+                    line,
+                    change,
+                )
             }
             Person::Member(id) => {
                 self.change_member(id, |member| change(&mut member.overtime_adjustments))

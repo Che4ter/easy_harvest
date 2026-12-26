@@ -3,9 +3,11 @@
 
 use crate::app::Notices;
 use crate::app::Topic;
+use crate::app::pensum::Changer;
 use std::path::Path;
 
 use super::profile::field_text;
+use super::schema::{FolderProblem, begin_folder};
 use super::setup::{self, FolderState, SetupStart};
 use super::{
     BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
@@ -43,7 +45,7 @@ pub(super) struct StartupStores {
 impl StartupStores {
     /// Empty stores for a folder without whole settings. It may be that of another computer whose
     /// files are on their way, so nothing in it is read or written here.
-    fn before_setup(data_dir: &Path, today: Date, autostart_enabled: bool) -> Self {
+    pub(super) fn before_setup(data_dir: &Path, today: Date, autostart_enabled: bool) -> Self {
         let mut settings = Settings::new(data_dir.to_path_buf());
         settings.autostart = autostart_enabled;
         let settings_seen = easy_harvest_store::settings::seen(&settings);
@@ -83,11 +85,13 @@ pub(super) fn setup_start(data_dir: &Path, default: &Path, is_chosen: Option<boo
         },
         is_chosen: has_chosen,
         unfinished,
+        problem: None,
     }
 }
 
 /// What a start reads: the stores of a data folder that is set up, else empty ones and what the
-/// setup has to know. `is_chosen` is whether the pointer to the folder exists.
+/// setup has to know. In a folder of a newer version, or one whose number cannot be told, nothing
+/// else is read. `is_chosen` is whether the pointer to the folder exists.
 pub(super) fn load_start(
     bootstrap: &BootstrapConfig,
     bootstrap_problem: Option<LoadProblem>,
@@ -98,8 +102,11 @@ pub(super) fn load_start(
     let data_dir = &bootstrap.data_dir;
     let default = easy_harvest_store::bootstrap::default_data_dir();
     let is_known = bootstrap_problem.is_none();
-    let start = setup_start(data_dir, &default, is_known.then_some(is_chosen));
-    let stores = if start.unfinished.is_none() {
+    let start = match FolderProblem::in_folder(data_dir) {
+        Some(problem) => SetupStart::closed(data_dir, problem),
+        None => setup_start(data_dir, &default, is_known.then_some(is_chosen)),
+    };
+    let stores = if start.is_set_up() {
         load_startup_stores(bootstrap, bootstrap_problem, at, autostart_enabled)
     } else {
         let today = at.1.local(at.0).date();
@@ -114,7 +121,7 @@ pub(super) fn load_start(
     (stores, start)
 }
 
-/// Load every start-up store below the bootstrap's data directory, record
+/// Give the bootstrap's data directory its number, load every start-up store below it, record
 /// today as the first day of splitting, then run the midnight split on the
 /// loaded work days at `now` in `zone`. The first day of splitting is saved
 /// only when `settings.json` was read; a missing file gets it with the
@@ -131,6 +138,7 @@ pub(super) fn load_startup_stores(
     let today = zone.local(now).date();
     let mut problems = Vec::new();
     let mut notices = Notices::default();
+    begin_folder(&bootstrap.data_dir, &mut notices);
     problems.extend(bootstrap_problem);
     let (mut settings, file) = easy_harvest_store::settings::load_checked(&bootstrap.data_dir);
     settings.autostart = autostart_enabled;
@@ -153,6 +161,7 @@ pub(super) fn load_startup_stores(
         && let Err(e) =
             easy_harvest_store::settings::save_changes(&mut settings, &mut settings_seen)
     {
+        notices.note_refusal(&e, Changer::App);
         notices.add(Topic::SettingsSave, format!("Failed to save settings: {e}"));
     }
     let (mut work_day_store, problem) =
@@ -187,13 +196,7 @@ pub(super) fn load_startup_stores(
     all.add_problems(problems);
     all.append(notices);
     all.append(split);
-    easy_harvest_store::leftovers::remove_stale_temp_files(&settings.data_dir, now);
-    easy_harvest_store::leftovers::remove_company_users(&settings.data_dir);
-    #[cfg(unix)]
-    easy_harvest_store::rights::restrict_data_dir(
-        &settings.data_dir,
-        &easy_harvest_store::bootstrap::default_data_dir(),
-    );
+    tidy_up(&settings.data_dir, now);
     StartupStores {
         settings,
         settings_seen,
@@ -210,6 +213,17 @@ pub(super) fn load_startup_stores(
     }
 }
 
+/// Removes what earlier runs and versions have left in `data_dir`, and the rights of others.
+fn tidy_up(data_dir: &Path, now: Timestamp) {
+    easy_harvest_store::leftovers::remove_stale_temp_files(data_dir, now);
+    easy_harvest_store::leftovers::remove_company_users(data_dir);
+    #[cfg(unix)]
+    easy_harvest_store::rights::restrict_data_dir(
+        data_dir,
+        &easy_harvest_store::bootstrap::default_data_dir(),
+    );
+}
+
 /// The token of `store`. Migrates a legacy plaintext token file; the load is applied by
 /// `apply_token_load` (with no token the Settings page opens). Before the setup is finished nothing is moved out of the data folder. At
 /// the first start nobody has connected yet, so a store that cannot be
@@ -219,7 +233,10 @@ pub(super) fn load_token(
     data_dir: &Path,
     start: &SetupStart,
 ) -> TokenLoad {
-    let mut loaded = if start.unfinished.is_none() {
+    let mut loaded = if start.problem.is_some() {
+        // Which account it is for is in the folder.
+        TokenLoad::default()
+    } else if start.unfinished.is_none() {
         token::load(store, data_dir)
     } else {
         token::load_stored(store)

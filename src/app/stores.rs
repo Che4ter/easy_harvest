@@ -2,6 +2,7 @@
 
 use crate::app::Notices;
 use crate::app::Topic;
+use crate::app::pensum::Changer;
 use std::path::Path;
 
 use super::{
@@ -24,17 +25,18 @@ pub(super) fn note_not_taken_over(result: Result<(), NotTakenOver>) {
     }
 }
 
-/// Saves what changed in `store`; when its file was corrupt, `banner` names the backup.
+/// Saves what `whose` change was in `store`; when its file was corrupt, `notices` names the backup.
 ///
 /// # Errors
 ///
 /// As [`Tracked::save`]: nothing was written, and `store` still holds the change.
 pub(super) fn save_store<T: Stored>(
     store: &mut Tracked<T>,
+    whose: Changer,
     data_dir: &Path,
     notices: &mut Notices,
 ) -> Result<(), StoreError> {
-    save_store_for_now(store, data_dir, notices).map(|_| ())
+    save_store_for_now(store, whose, data_dir, notices).map(|_| ())
 }
 
 /// [`save_store`] as the first of two saves; the result takes it back when the other one fails.
@@ -44,28 +46,32 @@ pub(super) fn save_store<T: Stored>(
 /// As [`save_store`].
 pub(super) fn save_store_for_now<T: Stored>(
     store: &mut Tracked<T>,
+    whose: Changer,
     data_dir: &Path,
     notices: &mut Notices,
 ) -> Result<Replaced<T>, StoreError> {
-    let (corrupt, replaced) = store.save_for_now(data_dir)?;
+    let (corrupt, replaced) = store
+        .save_for_now(data_dir)
+        .inspect_err(|e| notices.note_refusal(e, whose))?;
     notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     Ok(replaced)
 }
 
 impl EasyHarvest {
-    /// The one way a store changes: `change` is made on a copy, which is saved and only then takes
+    /// The one way a store changes: the `change`, whose it is, is made on a copy, which is saved and only then takes
     /// the place of the one in memory. After an error the store stays as it was, and the banner
     /// has the line "`what`: cause" about `topic`, which goes with the next save that works.
     /// Returns whether it was saved.
     pub(super) fn change_store<T: Stored + Clone>(
         &mut self,
+        whose: Changer,
         store: fn(&mut Self) -> &mut Tracked<T>,
         (topic, what): (Topic, &str),
         change: impl FnOnce(&mut T),
     ) -> bool {
         let mut next = store(self).clone();
         change(&mut next);
-        let saved = save_store(&mut next, &self.settings.data_dir, &mut self.notices);
+        let saved = save_store(&mut next, whose, &self.settings.data_dir, &mut self.notices);
         self.note_outcome(topic, what, &saved);
         let is_saved = saved.is_ok();
         if is_saved {
@@ -79,7 +85,7 @@ impl EasyHarvest {
     pub(super) fn change_templates(&mut self, change: impl FnOnce(&mut Templates)) -> bool {
         self.close_template_question();
         let line = (Topic::Templates, "Failed to save templates");
-        let is_saved = self.change_store(|app| &mut app.templates, line, change);
+        let is_saved = self.change_store(Changer::User, |app| &mut app.templates, line, change);
         self.refresh_template_overflow();
         is_saved
     }

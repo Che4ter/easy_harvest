@@ -14,7 +14,7 @@ pub(super) use take_back::HistoryBefore;
 use super::profile::percentage_text;
 use super::stores::{save_store, save_store_for_now};
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, Topic};
-use adopt::Changer;
+pub(super) use adopt::Changer;
 use easy_harvest_core::pensum::{Percentage, StaleBooking};
 use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
 use easy_harvest_core::time::Date;
@@ -211,7 +211,7 @@ impl EasyHarvest {
         let history = self.pensum.history.as_ref();
         if history.is_ok_and(|history| *next != **history) {
             let dir = &self.settings.data_dir;
-            before = save_store_for_now(&mut next, dir, &mut self.notices)?.into();
+            before = save_store_for_now(&mut next, changer, dir, &mut self.notices)?.into();
             // What the user could not save is over only with a change of theirs.
             self.notices.remove(Topic::HistorySave { by_user: false });
             if changer == Changer::User {
@@ -420,7 +420,12 @@ impl EasyHarvest {
                 &self.team_settings,
             );
         }
-        if let Err(e) = save_store(&mut history, &self.settings.data_dir, &mut self.notices) {
+        if let Err(e) = save_store(
+            &mut history,
+            Changer::User,
+            &self.settings.data_dir,
+            &mut self.notices,
+        ) {
             self.notices.add(
                 Topic::HistoryNotStarted,
                 format!("{NOT_STARTED}{}", super::report(&e)),

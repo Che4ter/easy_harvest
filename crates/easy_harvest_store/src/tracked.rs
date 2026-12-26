@@ -9,10 +9,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::StoreError;
 use super::file_mark::FileMark;
 use super::io::{self, CorruptFile, LoadProblem};
 use super::merge::{keep_known_records, merge};
+use super::{StoreError, schema};
 
 /// A store kept in one JSON file of the data folder.
 pub trait Stored: Serialize + DeserializeOwned + Default {
@@ -129,7 +129,7 @@ impl<T: Stored> Tracked<T> {
     /// - Returns the [`LoadProblem`] when the file exists but cannot be used.
     pub(crate) fn load_existing(data_dir: &Path) -> Result<Option<Self>, LoadProblem> {
         let path = data_dir.join(T::FILE_NAME);
-        match read_file::<T>(&path) {
+        match read_file::<T>(data_dir, &path) {
             Ok(File::Missing) => Ok(None),
             Ok(File::Found(_, _, value)) => Ok(Some(Self {
                 seen: Seen::in_file(&value),
@@ -183,7 +183,8 @@ impl<T: Stored> Tracked<T> {
     /// Nothing is written and the store stays as it is:
     ///
     /// - [`StoreError::FolderMissing`] when `data_dir` does not exist.
-    /// - [`StoreError::Read`] when the file exists but cannot be read.
+    /// - [`StoreError::NewerFolder`] when `data_dir` has files of a newer version.
+    /// - [`StoreError::Read`] when the file, or the number of the folder, exists but cannot be read.
     /// - [`StoreError::NotUnderstood`] when the file is whole but a later version wrote it.
     /// - [`StoreError::Missing`] when the file was there earlier in this session and is missing for
     ///   less than [`super::MISSING_WAIT`]: it may come back with changes of another computer.
@@ -205,7 +206,7 @@ impl<T: Stored> Tracked<T> {
         data_dir: &Path,
     ) -> Result<(Option<CorruptFile>, Replaced<T>), StoreError> {
         let path = data_dir.join(T::FILE_NAME);
-        let written = write_changes(&path, &self.seen, &self.value)?;
+        let written = write_changes(data_dir, &path, &self.seen, &self.value)?;
         self.seen = Seen::in_file(&written.value);
         self.value = written.value;
         Ok((written.corrupt, written.replaced))
@@ -225,7 +226,7 @@ impl<T: Stored> Tracked<T> {
         let path = data_dir.join(T::FILE_NAME);
         // Without the rules for two sessions, which can keep a result that was changed here.
         if io::read(&path)?.as_ref() == Some(&replaced.by) {
-            io::atomic_write(&path, &replaced.text)?;
+            schema::write_file(data_dir, &path, &replaced.text)?;
             self.seen = Seen::in_file(&replaced.value);
             self.value = replaced.value;
             return Ok(None);
@@ -235,7 +236,7 @@ impl<T: Stored> Tracked<T> {
             let path = path.clone();
             StoreError::Serialize { path, source }
         })?;
-        let written = write_changes(&path, &Seen::in_file(&saved), &replaced.value)?;
+        let written = write_changes(data_dir, &path, &Seen::in_file(&saved), &replaced.value)?;
         self.seen = Seen::in_file(&written.value);
         self.value = written.value;
         Ok(written.corrupt)
@@ -297,7 +298,8 @@ enum File<T> {
     Corrupt(CorruptFile),
 }
 
-fn read_file<T: DeserializeOwned>(path: &Path) -> Result<File<T>, StoreError> {
+/// Reads the file `path` in `data_dir`; of a damaged one a copy is kept.
+fn read_file<T: DeserializeOwned>(data_dir: &Path, path: &Path) -> Result<File<T>, StoreError> {
     let Some(text) = io::read(path)? else {
         return Ok(File::Missing);
     };
@@ -305,7 +307,7 @@ fn read_file<T: DeserializeOwned>(path: &Path) -> Result<File<T>, StoreError> {
         .and_then(|value| serde_json::from_str::<Value>(&text).map(|raw| (raw, value)));
     Ok(match parsed {
         Ok((raw, value)) => File::Found(text, raw, value),
-        Err(e) => File::Corrupt(io::back_up_corrupt(path, &text, &e)),
+        Err(e) => File::Corrupt(io::back_up_corrupt(data_dir, path, &text, &e)),
     })
 }
 
@@ -318,19 +320,22 @@ pub(crate) struct Written<T> {
     pub(crate) replaced: Replaced<T>,
 }
 
-/// Applies the changes from `seen` to `mine` to the file at `path` and writes it, unless the
+/// Applies the changes from `seen` to `mine` to the file `path` in `data_dir` and writes it, unless the
 /// file holds them already.
 pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
+    data_dir: &Path,
     path: &Path,
     seen: &Seen,
     mine: &T,
 ) -> Result<Written<T>, StoreError> {
-    let folder = path.parent().unwrap_or(path);
-    if !folder.is_dir() {
+    if !data_dir.is_dir() {
         return Err(StoreError::FolderMissing {
-            path: folder.to_path_buf(),
+            path: data_dir.to_path_buf(),
         });
     }
+    // Before the file is looked at: a newer version can have changed what it holds, and that is
+    // the reason to tell.
+    schema::check(data_dir)?;
     let serialize = |source| StoreError::Serialize {
         path: path.to_path_buf(),
         source,
@@ -340,7 +345,7 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
         let value = serde_json::from_value::<T>(seen.value.clone()).map_err(serialize)?;
         Ok((io::to_json(path, &value)?, value))
     };
-    let file = read_file::<T>(path)?;
+    let file = read_file::<T>(data_dir, path)?;
     if !matches!(file, File::Missing) {
         seen.file.found();
     }
@@ -365,7 +370,7 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
     // Parsed before the write: what is written can be loaded.
     let value = serde_json::from_str(&replaced.by).map_err(serialize)?;
     if !std::fs::read(path).is_ok_and(|old| old == replaced.by.as_bytes()) {
-        io::atomic_write(path, &replaced.by)?;
+        schema::write_file(data_dir, path, &replaced.by)?;
     }
     Ok(Written {
         value,

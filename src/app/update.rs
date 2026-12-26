@@ -1,7 +1,7 @@
 use super::account::{Retry, Wait};
 use super::{
     AccountRequest, AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError,
-    Message, Page, Task, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
+    Message, Page, Task, TypedNumber, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
 use crate::app::Topic;
 
@@ -42,11 +42,19 @@ impl EasyHarvest {
         let task = if let Message::WorkDone(done) = &message {
             // Before a look at the clock, which can save.
             self.finish_work(done)
+        } else if self.is_folder_closed(&message) {
+            self.update_on_schema_page(message)
         } else if self.is_setup_open() {
             self.update_in_setup(message)
         } else {
             self.update_by_clock(message)
         };
+        let refused = self.follow_refused_save();
+        if self.setup.schema.problem().is_some() {
+            // The rest saves, or asks Harvest.
+            let update = self.follow_update_channel();
+            return Task::batch([task, refused, update, self.leave_when_done()]);
+        }
         let setup = self.follow_setup();
         // Any message can change the settings and the team: a save also takes over what another
         // computer wrote.
@@ -64,7 +72,7 @@ impl EasyHarvest {
         ])
     }
 
-    fn update_by_clock(&mut self, message: Message) -> Task<Message> {
+    pub(super) fn update_by_clock(&mut self, message: Message) -> Task<Message> {
         let Some(previous) = self.refresh_now() else {
             let is_window_shown = matches!(message, Message::TrayToggle);
             let task = self.handle(message);
@@ -125,6 +133,7 @@ impl EasyHarvest {
             Message::Settings(msg) => self.update_settings(msg),
             Message::Connect(msg) => self.update_connect(msg),
             Message::Setup(msg) => self.update_setup(msg),
+            Message::Schema(msg) => self.update_schema(msg),
             Message::Answer(kind, number, answer) => self.on_answer(kind, number, *answer),
             Message::OfAccount(account, answer) if self.is_account_in_use(account) => {
                 self.on_answer_to_change(*answer)
@@ -527,6 +536,7 @@ impl EasyHarvest {
             self.fill_profile_form();
             self.settings_form.saved.profile = false;
             self.settings_form.data_dir_input = self.settings.data_dir.display().to_string();
+            self.setup.number = TypedNumber::Fine;
             self.settings_form.saved.data_dir = false;
             self.settings_form.data_dir_note = None;
             // Loads the list of users again if that failed before.

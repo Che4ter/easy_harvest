@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::files::FILES;
+use super::schema;
 use easy_harvest_core::time::Timestamp;
 
 /// The age from which a temporary file is left over. A save takes moments, but another computer
@@ -16,6 +17,10 @@ const LEFT_OVER_SECONDS: i64 = 24 * 60 * 60;
 /// Remove the temporary files in `data_dir` that no running save can still need at `now`. Best
 /// effort: they take space and nothing else.
 pub fn remove_stale_temp_files(data_dir: &Path, now: Timestamp) {
+    if let Err(e) = schema::check(data_dir) {
+        tracing::info!(error = %e, "leaving the temporary files");
+        return;
+    }
     for dir in [
         data_dir.to_path_buf(),
         data_dir.join("work_days"),
@@ -48,6 +53,10 @@ pub fn remove_stale_temp_files(data_dir: &Path, now: Timestamp) {
 /// Names and e-mail addresses do not belong into a folder that may be synced. The backup of a
 /// damaged list and the copy a sync program makes of a conflict start with the same name.
 pub fn remove_company_users(data_dir: &Path) {
+    if let Err(e) = schema::check(data_dir) {
+        tracing::info!(error = %e, "leaving the lists of company users");
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(data_dir.join("cache")) else {
         return;
     };

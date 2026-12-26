@@ -60,6 +60,7 @@ mod project_tracking;
 mod read_only;
 mod report;
 mod running_timer;
+mod schema;
 mod settings;
 mod settings_save;
 mod setup;
@@ -115,12 +116,14 @@ pub(crate) use project_tracking::{
 pub(crate) use project_tracking::{budget_preview, managed_card_title};
 pub(crate) use report::{full_text, report, without_full_stop};
 pub(crate) use running_timer::RunningSince;
+pub(crate) use schema::TypedNumber;
+pub(crate) use schema::{DAMAGED, FolderProblem, SchemaMsg, SchemaState, TOO_OLD, TOO_OLD_TITLE};
 pub(crate) use settings::SettingsMsg;
 pub(crate) use settings::{SettingsFormState, TemplateFormState, ValidatedProfile};
 pub(crate) use settings_save::SettingsWrites;
 pub(crate) use setup::SetupMsg;
-use setup::SetupState;
 pub(crate) use setup::{FolderState, Preview, SetupStep, StartField, VacationTask, Work};
+use setup::{SetupStart, SetupState};
 pub(crate) use setup::{Since, TaskChoice};
 #[cfg(test)]
 use startup::StartupStores;
@@ -186,6 +189,8 @@ pub(crate) enum Message {
     Settings(SettingsMsg),
     Connect(ConnectMsg),
     Setup(SetupMsg),
+    /// The page about a data folder that the app must not write to.
+    Schema(SchemaMsg),
 
     // Stats
     Stats(StatsMsg),
@@ -564,11 +569,22 @@ impl EasyHarvest {
             tray: tray::EXISTS.then(TrayLink::default),
         };
 
-        // The window does not wait for the credential store, which may ask for a password.
-        state.off_thread.begin_start();
-        let credentials = Arc::clone(&state.off_thread.credentials);
-        let dir = state.settings.data_dir.clone();
-        state.off_thread(
+        state.begin_with_token(start);
+        let task = Task::batch([state.open_first_window(), state.start_work()]);
+
+        #[cfg(debug_assertions)]
+        tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
+
+        (state, task)
+    }
+
+    /// Reads the token and begins with the first page. The window does not wait for the credential
+    /// store, which may ask for a password.
+    fn begin_with_token(&mut self, start: SetupStart) {
+        self.off_thread.begin_start();
+        let credentials = Arc::clone(&self.off_thread.credentials);
+        let dir = self.settings.data_dir.clone();
+        self.off_thread(
             off_thread::Kind::CredentialStore,
             move || (load_token(&*credentials, &dir, &start), start),
             |app, (loaded, start)| {
@@ -576,12 +592,6 @@ impl EasyHarvest {
                 app.start_load()
             },
         );
-        let task = Task::batch([state.open_first_window(), state.start_work()]);
-
-        #[cfg(debug_assertions)]
-        tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
-
-        (state, task)
     }
 
     /// Opens the first window. With `iced::daemon` windows must be opened manually; the daemon does

@@ -1,6 +1,7 @@
 use super::budget_form::{BudgetError, BudgetForm};
 use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
 use crate::app::Topic;
+use crate::app::pensum::Changer;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -651,7 +652,12 @@ impl EasyHarvest {
 
     fn change_budgets(&mut self, change: impl FnOnce(&mut ProjectBudgetStore)) -> bool {
         let line = (Topic::Budgets, "Failed to save budgets");
-        self.change_store(|app| &mut app.project_tracking.budgets, line, change)
+        self.change_store(
+            Changer::User,
+            |app| &mut app.project_tracking.budgets,
+            line,
+            change,
+        )
     }
 
     /// Drops layout keys of cards that no longer exist: managed projects plus
@@ -701,7 +707,12 @@ impl EasyHarvest {
 
     fn update_layout(&mut self, change: impl FnOnce(&mut ProjectTrackingLayout)) {
         let line = (Topic::ProjectLayout, "Failed to save project layout");
-        self.change_store(|app| &mut app.project_tracking.layout, line, change);
+        self.change_store(
+            Changer::User,
+            |app| &mut app.project_tracking.layout,
+            line,
+            change,
+        );
     }
 }
 

@@ -6,7 +6,7 @@ use crate::app::profile::ProfileSaveError;
 use crate::app::{
     EasyHarvest, Message, PensumState, Task, ValidatedProfile, report, without_full_stop,
 };
-use easy_harvest_store::StoreError;
+use easy_harvest_store::{StoreError, schema};
 
 /// Why nothing could be saved in the folder, and what to do. `step` is the page with the button.
 fn not_saved_text(e: &StoreError, step: Option<SetupStep>) -> String {
@@ -78,11 +78,9 @@ impl EasyHarvest {
             }
         };
         let is_setup = self.is_setup_open();
-        if is_setup && let Err(e) = self.keep_found_history() {
-            report(&e);
-            self.setup.error = Some(not_saved_text(&e, self.setup.step));
+        let Some(is_new) = self.begin_in_folder(is_setup) else {
             return Task::none();
-        }
+        };
         let before = self.settings.clone();
         // From here on the folder is written.
         let step = self.setup.step.take();
@@ -109,6 +107,7 @@ impl EasyHarvest {
                     }
                     e => e,
                 };
+                self.take_back_number(is_new);
                 self.pensum.set_settings_known(!is_setup);
                 self.setup.step = step;
                 self.setup.error = Some(match e.in_folder() {
@@ -126,6 +125,47 @@ impl EasyHarvest {
         self.set_figures_of(FiguresOf::User);
         self.fill_profile_form();
         self.open_day_page()
+    }
+
+    /// With `is_setup` the first write into the folder: its number, before anything else, and the
+    /// copy of a history that was found. Returns whether the folder had no number; `None` when one
+    /// of them could not be written, which the page says.
+    pub(super) fn begin_in_folder(&mut self, is_setup: bool) -> Option<bool> {
+        if !is_setup {
+            return Some(false);
+        }
+        let is_new = self.write_number_or_say()?;
+        if let Err(e) = self.keep_found_history() {
+            self.take_back_number(is_new);
+            self.say_not_saved(&e);
+            return None;
+        }
+        Some(is_new)
+    }
+
+    /// Gives the folder the number of this version, also in place of a damaged one when the user has
+    /// said so. Returns whether it had none; `None` when that failed, which the page says.
+    pub(super) fn write_number_or_say(&mut self) -> Option<bool> {
+        let dir = &self.settings.data_dir;
+        let written = if self.setup.number.is_to_replace(dir) {
+            schema::replace_damaged(dir)
+        } else {
+            schema::write(dir)
+        };
+        written.inspect_err(|e| self.say_not_saved(e)).ok()
+    }
+
+    fn say_not_saved(&mut self, e: &StoreError) {
+        report(e);
+        self.setup.error = Some(not_saved_text(e, self.setup.step));
+    }
+
+    /// Nothing was saved in the folder. The next look would take its number, if that `is_new`, for
+    /// the first file of another computer.
+    fn take_back_number(&self, is_new: bool) {
+        if is_new && let Err(e) = schema::take_back(&self.settings.data_dir) {
+            tracing::warn!(error = %e, "the number of the folder was not removed again");
+        }
     }
 
     /// Writes the facts and the settings into the folder.
@@ -231,6 +271,9 @@ impl EasyHarvest {
                 self.setup.is_changing = false;
                 self.setup.task = TaskChoice::Open;
                 SetupStep::Check
+            }
+            Some(SetupStep::Folder) if self.setup.schema.has_way_back() => {
+                return self.start_again();
             }
             Some(SetupStep::Start) => SetupStep::Work,
             Some(SetupStep::Check) if !self.is_second_computer() => SetupStep::Start,

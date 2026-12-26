@@ -4,6 +4,7 @@
 use super::{EasyHarvest, Message, Person, Task};
 use crate::app::AccountRequest;
 use crate::app::Topic;
+use crate::app::pensum::Changer;
 use easy_harvest_core::state::team::TeamSettings;
 
 fn member_names(team: &TeamSettings) -> Vec<(i64, String)> {
@@ -60,11 +61,13 @@ impl EasyHarvest {
     /// [`Self::change_store`] for the team, which also takes over what other computers wrote.
     pub(super) fn change_team(
         &mut self,
+        whose: Changer,
         line: (Topic, &str),
         change: impl FnOnce(&mut TeamSettings),
     ) -> bool {
         let mut known = Vec::new();
         let is_saved = self.change_store(
+            whose,
             |app| &mut app.team_settings,
             line,
             |team| {

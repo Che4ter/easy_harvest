@@ -30,6 +30,7 @@ mod figures;
 mod folder_page;
 mod gallery;
 mod last_page;
+mod newer_folder;
 mod notices;
 mod other_account;
 mod people;

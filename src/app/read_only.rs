@@ -34,6 +34,7 @@ impl Message {
             | Self::Settings(_)
             | Self::Connect(_)
             | Self::Setup(_)
+            | Self::Schema(_)
             | Self::Billable(_)
             | Self::ProjectTracking(_)
             | Self::Bookings(_)

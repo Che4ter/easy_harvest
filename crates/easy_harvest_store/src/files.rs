@@ -1,7 +1,9 @@
 //! The names of the data files, for whoever has to know all of them.
 
-/// The data files besides the months in `work_days/`.
-pub(crate) const FILES: [&str; 8] = [
+/// The data files besides the months in `work_days/`. The first one says which format the others
+/// have, so a folder that is copied gets it first.
+pub(crate) const FILES: [&str; 9] = [
+    "schema.json",
     "settings.json",
     "favorites.json",
     "templates.json",
@@ -23,7 +25,11 @@ mod tests {
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut stores = BTreeSet::new();
         for file in std::fs::read_dir(source).unwrap() {
-            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            let file = file.unwrap().path();
+            if file.is_dir() {
+                continue;
+            }
+            let text = std::fs::read_to_string(file).unwrap();
             for line in text.lines().map(str::trim) {
                 if line.contains("const FILE_NAME: ")
                     && let Some((_, name)) = line.split_once(" = ")

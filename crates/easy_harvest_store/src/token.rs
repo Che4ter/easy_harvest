@@ -241,12 +241,12 @@ fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Opt
         Ok(contents) => Some(contents),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
-            problems.push(TokenStoreError::LegacyFileUnreadable(path.clone(), e));
+            problems.push(TokenStoreError::LegacyFileUnreadable(path, e));
             None
         }
     };
-    if let Err(e) = remove_if_exists(&path) {
-        problems.push(TokenStoreError::LegacyFileNotRemoved(path, e));
+    if let Err(e) = remove_legacy_file(data_dir) {
+        problems.push(e);
     }
     contents
         .map(|s| s.trim().to_string())
@@ -254,10 +254,18 @@ fn take_legacy_file(data_dir: &Path, problems: &mut Vec<TokenStoreError>) -> Opt
         .map(ApiToken::new)
 }
 
-fn remove_if_exists(path: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(path) {
+/// Deletes the plaintext token file, if there is one.
+fn remove_legacy_file(data_dir: &Path) -> Result<(), TokenStoreError> {
+    let path = legacy_file_path(data_dir);
+    // Nobody hears of a newer folder who has no such file.
+    let found = path.symlink_metadata().map(drop);
+    let removed = found.and_then(|()| {
+        super::schema::check(data_dir).map_err(std::io::Error::other)?;
+        std::fs::remove_file(&path)
+    });
+    match removed {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        result => result,
+        result => result.map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e)),
     }
 }
 
@@ -284,8 +292,7 @@ pub fn save(
     data_dir: &Path,
 ) -> Result<(), TokenStoreError> {
     save_stored(store, token)?;
-    let path = legacy_file_path(data_dir);
-    remove_if_exists(&path).map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e))
+    remove_legacy_file(data_dir)
 }
 
 /// Remove the API token from the credential store and delete any legacy
@@ -298,8 +305,7 @@ pub fn save(
 /// - [`TokenStoreError::LegacyFileNotRemoved`] if the legacy plaintext file exists and cannot be deleted.
 /// - If both fail, the credential store error is returned.
 pub fn clear(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), TokenStoreError> {
-    let path = legacy_file_path(data_dir);
-    let file = remove_if_exists(&path).map_err(|e| TokenStoreError::LegacyFileNotRemoved(path, e));
+    let file = remove_legacy_file(data_dir);
     let entry = match store.delete() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(TokenStoreError::NotDeleted(e)),

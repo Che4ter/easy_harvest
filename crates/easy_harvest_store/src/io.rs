@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::StoreError;
+use super::{StoreError, schema};
 
 /// Most backups kept of one corrupt file. Enough to keep the first damaged version beside a few
 /// later ones, and a file that is damaged again and again cannot fill the disk.
@@ -217,31 +217,69 @@ fn is_denied(e: &std::io::Error) -> bool {
         || (cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)))
 }
 
+/// [`atomic_write_if`] for a file that nothing speaks against.
+///
+/// # Errors
+///
+/// - As [`atomic_write_if`].
+pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
+    atomic_write_if(path, data, &|| Ok(()))
+}
+
 /// Write `data` to `path` atomically: write to a temp file, fsync, then rename.
 /// This prevents data loss if the process is killed mid-write.
 ///
 /// A link at `path` stays: the file it leads to is written, which keeps its rights.
 ///
+/// `may_replace` is asked right before each attempt to rename.
+///
 /// # Errors
 ///
+/// - Returns the error of `may_replace` when it refuses; the temporary file is removed then.
 /// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then. Also when `path` is a link that leads nowhere.
-pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
+pub(crate) fn atomic_write_if(
+    path: &Path,
+    data: &str,
+    may_replace: &dyn Fn() -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    let may_replace = || may_replace().map_err(std::io::Error::other);
     let written = if path.is_symlink() {
-        write_target(path, data.as_bytes())
+        write_target(path, data.as_bytes(), &may_replace)
     } else {
-        write_whole(path, data.as_bytes(), None, &|| Ok(()))
+        write_whole(path, data.as_bytes(), None, &may_replace)
     };
-    written.map_err(|source| StoreError::Write {
+    written.map_err(|e| {
+        e.downcast().unwrap_or_else(|source| StoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })
+    })
+}
+
+/// Writes `data` to the new file `path`, whole or not at all.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] naming `path` when that fails, also when there is something at
+///   `path`, which stays.
+pub(crate) fn create(path: &Path, data: &str) -> Result<(), StoreError> {
+    let created = write_beside(path, data.as_bytes())
+        .and_then(|tmp| rename_new(&tmp, path).inspect_err(|_| remove_leftover(&tmp)));
+    created.map_err(|source| StoreError::Write {
         path: path.to_path_buf(),
         source,
     })
 }
 
 /// Replaces the file that `link` leads to.
-fn write_target(link: &Path, data: &[u8]) -> std::io::Result<()> {
+fn write_target(
+    link: &Path,
+    data: &[u8],
+    may_replace: &dyn Fn() -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let target = std::fs::canonicalize(link)?;
     let rights = std::fs::metadata(&target)?.permissions();
-    write_whole(&target, data, Some(rights), &|| Ok(()))
+    write_whole(&target, data, Some(rights), may_replace)
 }
 
 /// Writes `data` to a new temporary file beside `path`, whole and synced, and returns it.
@@ -292,12 +330,12 @@ fn write_whole(
         .inspect_err(|_| remove_leftover(&tmp))
 }
 
-/// Load and parse JSON from `path`, treating any read error the same as "no data yet".
+/// Load and parse JSON from `path` in `data_dir`, treating any read error the same as "no data yet".
 ///
 /// For the caches only: a caller that saves the file again must use [`load_json_checked`], or a
 /// passing lock would turn into an overwritten file.
-pub(crate) fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T> {
-    match load_json_checked(path) {
+pub(crate) fn load_json<T: serde::de::DeserializeOwned>(data_dir: &Path, path: &Path) -> Loaded<T> {
+    match load_json_checked(data_dir, path) {
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(path = %path.display(), error = %e, "failed to read file, treating as missing");
@@ -306,7 +344,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T
     }
 }
 
-/// Load and parse JSON from `path`, distinguishing a missing file from a
+/// Load and parse JSON from `path` in `data_dir`, distinguishing a missing file from a
 /// read error.
 ///
 /// "File genuinely does not exist" is `Ok(Loaded::Missing)`; a real read error such as
@@ -325,6 +363,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T
 /// - Returns [`StoreError::NotUnderstood`] when the file is whole but this version does not know what it holds.
 /// - Returns [`StoreError::Read`] when the file exists but cannot be read; a missing file is `Ok(Loaded::Missing)` and corrupt JSON is `Ok(Loaded::Corrupt { .. })` after a backup attempt.
 pub(crate) fn load_json_checked<T: serde::de::DeserializeOwned>(
+    data_dir: &Path,
     path: &Path,
 ) -> Result<Loaded<T>, StoreError> {
     let Some(contents) = read(path)? else {
@@ -332,7 +371,7 @@ pub(crate) fn load_json_checked<T: serde::de::DeserializeOwned>(
     };
     Ok(match parse(path, &contents)? {
         Ok(v) => Loaded::Found(v),
-        Err(e) => Loaded::Corrupt(back_up_corrupt(path, &contents, &e)),
+        Err(e) => Loaded::Corrupt(back_up_corrupt(data_dir, path, &contents, &e)),
     })
 }
 
@@ -379,7 +418,7 @@ pub(crate) fn read(path: &Path) -> Result<Option<String>, StoreError> {
 }
 
 /// What a backup of a damaged file is called after its name.
-const CORRUPT: &str = "corrupt";
+pub(crate) const CORRUPT: &str = "corrupt";
 
 /// Keeps a copy of the file at `path` with these `contents` before they are replaced, and returns
 /// it: `x.json.` and `kind`.
@@ -387,7 +426,7 @@ const CORRUPT: &str = "corrupt";
 /// # Errors
 ///
 /// - Returns [`StoreError::Write`] when the copy cannot be made.
-pub(crate) fn keep_copy(path: &Path, contents: &str, kind: &str) -> Result<PathBuf, StoreError> {
+pub(crate) fn keep_copy(path: &Path, contents: &[u8], kind: &str) -> Result<PathBuf, StoreError> {
     back_up(path, contents, kind).map_err(|source| StoreError::Write {
         path: path.to_path_buf(),
         source,
@@ -415,14 +454,16 @@ pub(crate) fn keep_as_copy(aside: &Path, path: &Path, kind: &str) -> Result<Path
     })
 }
 
-/// Keeps a copy of the file at `path`, whose `contents` failed to parse with `cause`. The log
-/// gets the kind and position of the error only: its text can quote the file.
+/// Keeps a copy of the file at `path` in `data_dir`, whose `contents` failed to parse with `cause`.
+/// The log gets the kind and position of the error only: its text can quote the file.
 pub(crate) fn back_up_corrupt(
+    data_dir: &Path,
     path: &Path,
     contents: &str,
     cause: &serde_json::Error,
 ) -> CorruptFile {
-    let backup = match back_up(path, contents, CORRUPT) {
+    let kept = schema::check(data_dir).and_then(|()| keep_copy(path, contents.as_bytes(), CORRUPT));
+    let backup = match kept {
         Ok(backup) => Some(backup),
         Err(e) => {
             tracing::warn!(path = %path.display(), error = %e, "failed to back up corrupt file");
@@ -455,13 +496,13 @@ fn backup_path(path: &Path, kind: &str, n: usize) -> PathBuf {
 /// Writes `contents` to a backup of `path` that does not replace an earlier one, and returns it.
 /// The same contents are kept once. Of [`MAX_BACKUPS`] backups the first stays, the oldest of
 /// the others makes room.
-fn back_up(path: &Path, contents: &str, kind: &str) -> std::io::Result<PathBuf> {
+fn back_up(path: &Path, contents: &[u8], kind: &str) -> std::io::Result<PathBuf> {
     let mut free = None;
     let mut oldest: Option<(std::time::SystemTime, PathBuf)> = None;
     for n in 1..=MAX_BACKUPS {
         let candidate = backup_path(path, kind, n);
         match std::fs::read(&candidate) {
-            Ok(kept) if kept == contents.as_bytes() => return Ok(candidate),
+            Ok(kept) if kept == contents => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 free.get_or_insert(candidate);
             }
@@ -483,7 +524,7 @@ fn back_up(path: &Path, contents: &str, kind: &str) -> std::io::Result<PathBuf> 
         }
         (None, None) => return Err(std::io::ErrorKind::AlreadyExists.into()),
     };
-    write_new(&target, contents.as_bytes())?;
+    write_new(&target, contents)?;
     Ok(target)
 }
 
@@ -533,7 +574,7 @@ mod tests {
     #[test]
     fn load_json_returns_none_for_missing_file() {
         let dir = tempfile::tempdir().unwrap();
-        let result: Loaded<Dummy> = load_json(&dir.path().join("missing.json"));
+        let result: Loaded<Dummy> = load_json(dir.path(), &dir.path().join("missing.json"));
         assert_eq!(result, Loaded::Missing);
     }
 
@@ -542,7 +583,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("data.json");
         std::fs::write(&path, r#"{"value":7}"#).unwrap();
-        assert_eq!(load_json(&path), Loaded::Found(Dummy { value: 7 }));
+        assert_eq!(
+            load_json(dir.path(), &path),
+            Loaded::Found(Dummy { value: 7 })
+        );
     }
 
     #[test]
@@ -552,7 +596,7 @@ mod tests {
         std::fs::write(&path, b"this is not json").unwrap();
 
         let backup = path.with_extension("json.corrupt");
-        let result: Loaded<Dummy> = load_json(&path);
+        let result: Loaded<Dummy> = load_json(dir.path(), &path);
         assert_eq!(
             result,
             Loaded::Corrupt(CorruptFile {
@@ -577,7 +621,7 @@ mod tests {
             std::fs::create_dir(backup_path(&path, CORRUPT, n)).unwrap();
         }
 
-        let result: Loaded<Dummy> = load_json(&path);
+        let result: Loaded<Dummy> = load_json(dir.path(), &path);
         let Loaded::Corrupt(corrupt) = result else {
             panic!("expected a corrupt report");
         };
@@ -620,7 +664,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("data.json");
         std::fs::create_dir(&path).unwrap();
-        let err = load_json_checked::<Dummy>(&path).unwrap_err();
+        let err = load_json_checked::<Dummy>(dir.path(), &path).unwrap_err();
         assert!(matches!(err, StoreError::Read { .. }));
         assert_eq!(err.path(), Some(path.as_path()));
     }
@@ -671,7 +715,7 @@ mod tests {
         let path = dir.path().join("x.json");
         let damage = |text: &str| {
             std::fs::write(&path, text).unwrap();
-            let Loaded::Corrupt(corrupt) = load_json::<Dummy>(&path) else {
+            let Loaded::Corrupt(corrupt) = load_json::<Dummy>(dir.path(), &path) else {
                 panic!("expected a corrupt report");
             };
             std::fs::read_to_string(corrupt.backup.unwrap()).unwrap()
@@ -714,7 +758,7 @@ mod tests {
         create_dir(&folder).unwrap();
         let file = folder.join("x.json");
         atomic_write(&file, "damaged").unwrap();
-        let Loaded::Corrupt(corrupt) = load_json::<Dummy>(&file) else {
+        let Loaded::Corrupt(corrupt) = load_json::<Dummy>(dir.path(), &file) else {
             panic!("expected a corrupt report");
         };
         let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;

@@ -1,6 +1,6 @@
 //! The pages of the setup, also shown after a log out in the place of the settings.
 
-use iced::widget::{Space, button, column, container, row, scrollable, text};
+use iced::widget::{Column, Space, button, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Length};
 
 use super::kit::{
@@ -12,7 +12,7 @@ use super::theme::{
     ACCENT, DANGER, FIGURE, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD, HEADING, ITEM_GAP, LINE_GAP,
     SECTION_GAP, SMALL, SMALL_GAP, TEXT_PRIMARY, WARNING, with_alpha,
 };
-use super::{connect_view, data_folder_view, pensum_view, start_view};
+use super::{connect_view, data_folder_view, pensum_view, schema_view, start_view};
 use crate::app::{
     EasyHarvest, FolderState, Message, SettingsMsg, SetupMsg, SetupStep, TaskChoice, VacationTask,
     Work,
@@ -62,7 +62,12 @@ pub(super) fn view(state: &EasyHarvest, step: SetupStep) -> Element<'_, Message>
         .then(|| caption(format!("Step {} of {PAGES}", number(step))));
     let title = text(title).font(FONT_SEMIBOLD).size(FIGURE);
     let title = column![place, title.color(TEXT_PRIMARY)].spacing(SMALL_GAP);
-    let card = card(column![title, content].spacing(SECTION_GAP))
+    in_one_card(column![title, content])
+}
+
+/// A page without tabs: one card in the middle of the window.
+pub(super) fn in_one_card(content: Column<'_, Message>) -> Element<'_, Message> {
+    let card = card(content.spacing(SECTION_GAP))
         .padding(18)
         .max_width(CARD_WIDTH);
     // Some pages are higher than a small window.
@@ -137,8 +142,12 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
     });
     let is_loading = state.is_setup_open() && state.setup.may_be_loading();
     let anew = is_loading.then(|| other_answer("Set up anew", SetupMsg::SetUpAnew));
+    let way_back = state.setup.schema.has_way_back().then(back);
     let next = Message::Setup(SetupMsg::Next);
     let go_on = main_button("Continue", (!is_loading).then_some(next));
+    let number = state.setup.number.is_asking();
+    let go_on = number.is_none().then(|| answers(anew, go_on));
+    let has_buttons = way_back.is_some() || go_on.is_some();
     column![
         caption(
             "Your start and end times and your settings are files in this folder. In OneDrive they are backed up, and a second computer can use them too."
@@ -147,7 +156,8 @@ fn folder(state: &EasyHarvest) -> Element<'_, Message> {
         notes,
         error(state),
         state.settings_form.log_problem.as_deref().map(caption),
-        buttons(None, Some(answers(anew, go_on))),
+        number.map(schema_view::typed_folder),
+        has_buttons.then(|| buttons(way_back, go_on)),
     ]
     .spacing(SECTION_GAP)
     .into()

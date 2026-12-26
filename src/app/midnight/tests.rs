@@ -230,7 +230,10 @@ fn startup_reports_a_failed_settings_save() {
     let stores = startup_at_jan13(dir.path());
     mode(0o700);
     let text = stores.notices.text().unwrap_or_default();
-    assert!(text.starts_with("Failed to save settings: "), "{text}");
+    // The number of the folder could not be written either.
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[1].starts_with("Failed to save settings: "), "{text}");
 }
 
 #[test]

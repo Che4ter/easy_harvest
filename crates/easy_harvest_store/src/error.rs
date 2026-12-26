@@ -35,6 +35,14 @@ pub enum StoreError {
         /// The file, which is left as it is.
         path: PathBuf,
     },
+    /// The data folder has files of a newer version, see [`super::schema`]. Nothing is written there.
+    #[error(
+        "a newer version of Easy Harvest on another computer has changed the files in this folder. Update the app"
+    )]
+    NewerFolder {
+        /// The number of the folder.
+        found: u64,
+    },
     /// The file was there earlier in this session. It is not written anew before
     /// [`super::MISSING_WAIT`] is over.
     #[error(
@@ -122,7 +130,9 @@ impl StoreError {
             | Self::NoBackup { path }
             | Self::NotCopied { path } => Some(path),
             Self::Copy { from, .. } => Some(from),
-            Self::NotLoaded { .. } | Self::MonthNotUnderstood { .. } => None,
+            Self::NewerFolder { .. } | Self::NotLoaded { .. } | Self::MonthNotUnderstood { .. } => {
+                None
+            }
         }
     }
 }

@@ -9,10 +9,13 @@ use easy_harvest_core::state::settings::UpdateChannel;
 
 use crate::app::{EasyHarvest, Message, UpdateState};
 
+/// Said in the place of every offer while updates are switched off.
+pub(crate) const MANAGED: &str = "Updates are managed by your IT.";
+
 /// The "Receive test versions" toggle with its caption, or a note while updates are switched off.
 pub(crate) fn section(state: &EasyHarvest) -> Element<'_, Message> {
     let content = if matches!(state.update_state, UpdateState::SwitchedOff) {
-        body("Updates are managed by your IT.").into()
+        body(MANAGED).into()
     } else {
         channel_toggle(state)
     };

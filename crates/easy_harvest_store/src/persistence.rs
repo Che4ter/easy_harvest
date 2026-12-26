@@ -79,7 +79,8 @@ impl WorkDayStore {
     /// The second value says why an existing file could not be used.
     pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<LoadProblem>) {
         let path = Self::path(data_dir, year, month);
-        let (days, unread, problem, from_file) = match super::io::load_json_checked(&path) {
+        let (days, unread, problem, from_file) = match super::io::load_json_checked(data_dir, &path)
+        {
             Ok(Loaded::Found(days)) => (days, None, None, true),
             Ok(Loaded::Missing) => (BTreeMap::new(), None, None, false),
             Ok(Loaded::Corrupt(corrupt)) => {
@@ -121,10 +122,13 @@ impl WorkDayStore {
     ///
     /// # Errors
     ///
+    /// - Returns [`super::StoreError::NewerFolder`] if `data_dir` has files of a newer version, and
+    ///   [`super::StoreError::Read`] or [`super::StoreError::NotUnderstood`] if its number cannot be told.
     /// - Returns [`super::StoreError::FolderMissing`] if `data_dir` does not exist.
     /// - Returns [`super::StoreError::NotLoaded`] or [`super::StoreError::MonthNotUnderstood`] without writing if the load of this store failed to read the existing file.
     /// - Otherwise returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the days cannot be turned into JSON.
     pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
+        super::schema::check(data_dir)?;
         if let Some(refusal) = self.refusal() {
             return Err(refusal);
         }
@@ -138,7 +142,7 @@ impl WorkDayStore {
             super::io::create_dir(parent)?;
         }
         let json = super::io::to_json(&path, &self.days)?;
-        super::io::atomic_write(&path, &json)
+        super::schema::write_file(data_dir, &path, &json)
     }
 
     /// Whether the load read the file (or found none); `false` when the

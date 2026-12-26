@@ -1,7 +1,7 @@
 //! The facts of a person as `pensum_history.json` and the fields of older versions hold them, and
 //! the way back. A file of its own for the facts takes the place of all this.
 
-use super::{EasyHarvest, Person, entry_mut, is_same, old_share};
+use super::{Changer, EasyHarvest, Person, entry_mut, is_same, old_share};
 use crate::app::profile::{PLAUSIBLE_YEARS, ProfileSaveError};
 use crate::app::settings_save::{SettingsSaveError, SettingsWrites};
 use easy_harvest_core::holidays::YearCarryover;
@@ -138,7 +138,7 @@ impl EasyHarvest {
         let days = known.vacation_days_per_year.of_year(self.now.date().year());
         let facts = (known_before.as_ref(), known);
         let entries = self.old_entries(Person::Own, &self.settings.carryover, facts, &hours);
-        let saved = self.change_settings(|settings| {
+        let saved = self.change_settings(Changer::User, |settings| {
             also(settings);
             settings.first_work_day = known.first_work_day;
             settings.total_holiday_days_per_year = days;

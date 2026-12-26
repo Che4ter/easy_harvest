@@ -472,6 +472,8 @@ async fn in_any_order_both_show_what_the_files_give() {
 async fn chamber_of<'a>(seed: u64, dir: &'a Path, url: &'a str, late: &'a Late) -> Chamber<'a> {
     late.lock().unwrap().clear();
     let mut book = Book::default();
+    // As the first start of both leaves it.
+    easy_harvest_store::schema::write(dir).unwrap();
     let mut apps = two_computers(dir, url).await;
     if !seed.is_multiple_of(3) {
         for (who, into) in [(Person::Own, [2022, 2024]), (SAM, [2023, 2024])] {

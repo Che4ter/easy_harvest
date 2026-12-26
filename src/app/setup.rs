@@ -7,7 +7,7 @@
 //! token are kept at once; the rest is asked again when the app ends in the middle.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use easy_harvest_core::booked::BookedHours;
@@ -19,8 +19,8 @@ use super::account::Wait;
 use super::off_thread::Kind;
 use super::startup::StartupStores;
 use super::{
-    AssignmentsLoad, BootstrapConfig, EasyHarvest, Message, Page, Task, WorkDayMsg,
-    load_startup_stores,
+    AssignmentsLoad, BootstrapConfig, EasyHarvest, FolderProblem, Message, Page, PensumState,
+    SchemaState, Task, TypedNumber, WorkDayMsg, load_startup_stores,
 };
 use look::{GoOn, Look};
 use preview::BalanceLoad;
@@ -132,6 +132,11 @@ pub(crate) struct SetupState {
     figures_of: FiguresOf,
     /// The page the question was opened on.
     opened_on: Option<Page>,
+    /// The page that takes the place of all others, and of the setup, while the data folder must
+    /// not be used.
+    pub schema: SchemaState,
+    /// That of the folder in the field, here and in the settings.
+    pub number: TypedNumber,
 }
 
 /// Leaves out what was typed and the folders, whose paths can name a person.
@@ -166,6 +171,26 @@ pub(super) struct SetupStart {
     pub suggested: PathBuf,
     /// Nobody has used the app on this computer yet.
     pub is_first_start: bool,
+    /// Why nothing was read there.
+    pub problem: Option<FolderProblem>,
+}
+
+impl SetupStart {
+    /// Of `dir`, whose files are left alone because of `problem`.
+    pub(super) fn closed(dir: &Path, problem: FolderProblem) -> Self {
+        Self {
+            unfinished: None,
+            is_chosen: true,
+            suggested: dir.to_path_buf(),
+            is_first_start: false,
+            problem: Some(problem),
+        }
+    }
+
+    /// Whether the folder can be used as it is.
+    pub(super) const fn is_set_up(&self) -> bool {
+        self.unfinished.is_none() && self.problem.is_none()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -274,7 +299,12 @@ impl EasyHarvest {
     }
 
     /// Uses what the start has read and begins with the page that follows.
-    pub(super) fn begin(&mut self, start: SetupStart, loaded: TokenLoad) {
+    pub(super) fn begin(&mut self, mut start: SetupStart, loaded: TokenLoad) {
+        if let Some(problem) = start.problem.take() {
+            self.close_folder_at_start(problem);
+            self.sync_tray_phase();
+            return;
+        }
         if start.unfinished.is_none() {
             self.start_with_loaded_history();
         }
@@ -304,7 +334,9 @@ impl EasyHarvest {
         }
         self.settings_form.data_dir_input = dir.display().to_string();
         self.fill_work();
-        self.setup.folder = self.place().map(|place| place.look().state);
+        if let Some(place) = self.place() {
+            self.setup.follow_look(place.look().state);
+        }
     }
 
     pub(super) fn update_setup(&mut self, msg: SetupMsg) -> Task<Message> {
@@ -428,6 +460,11 @@ impl EasyHarvest {
         {
             return look;
         }
+        if self.setup.number.is_to_replace(&self.settings.data_dir)
+            && self.write_number_or_say().is_none()
+        {
+            return look;
+        }
         self.setup.step = None;
         self.start_with_folder()
     }
@@ -437,6 +474,7 @@ impl EasyHarvest {
         // From now on it is as after any other start, also for a log out.
         self.setup.reason = SetupReason::Login;
         self.setup.error = None;
+        self.setup.number = TypedNumber::Fine;
         self.setup.is_changing = false;
         let account = self.account_id_in_use().to_owned();
         let bootstrap = BootstrapConfig {
@@ -466,8 +504,9 @@ impl EasyHarvest {
         }
     }
 
-    /// Puts the stores that were just read in the place of the empty ones.
-    fn use_stores(&mut self, stores: StartupStores) {
+    /// Puts the stores that were just read in the place of the empty ones. The forms that are open
+    /// stay.
+    pub(super) fn use_stores(&mut self, stores: StartupStores) {
         let today = self.now.date();
         self.current_date = today;
         self.settings = stores.settings;
@@ -476,10 +515,12 @@ impl EasyHarvest {
         self.work_day_store = stores.work_day_store;
         self.favorites = stores.favorites;
         self.set_templates(stores.templates);
+        let form = self.project_tracking.form.take();
         self.project_tracking = stores.project_tracking;
+        self.project_tracking.form = form;
         self.overtime_adjustments = stores.overtime_adjustments;
         self.team_settings = stores.team_settings;
-        self.pensum = stores.pensum;
+        self.replace_pensum(stores.pensum);
         self.midnight = stores.midnight;
         // The app may have been started in the year before.
         self.show_overtime_year(today.year());
@@ -489,6 +530,13 @@ impl EasyHarvest {
         let address = self.settings.harvest_web_address.clone();
         self.settings_form.web_address_input = address.unwrap_or_default();
         self.notices.append(stores.notices);
+    }
+
+    /// Uses `pensum`; what is typed in the form of a list stays.
+    fn replace_pensum(&mut self, pensum: PensumState) {
+        let edit = self.pensum.edit.take();
+        self.pensum = pensum;
+        self.pensum.edit = edit;
     }
 
     /// What the setup needs once the user is known: the tasks, and the web address, which only an

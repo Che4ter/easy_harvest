@@ -196,8 +196,12 @@ impl EasyHarvest {
         matches!(self.update_state, UpdateState::Installing { .. })
     }
 
-    /// Ends the app, now or after the change under way. The window comes to the front to say so.
+    /// Ends the app, now or after the change under way, unless a change was refused unseen. The
+    /// window comes to the front to say so.
     pub(super) fn quit(&mut self) -> Task<Message> {
+        if self.holds_quit_to_tell() {
+            return self.show_window();
+        }
         if self.change_under_way().is_none() {
             return iced::exit();
         }
@@ -270,7 +274,12 @@ impl EasyHarvest {
     /// Gives up quitting; who wanted to is told the `failure`. A downloaded version stays ready:
     /// it waits for the form that shows the failure. When the banner shows it, it waits for the user,
     /// also if another form is open or shows a later failure: a restart takes the banner away.
+    ///
+    /// The page about the folder takes the place of every form, so it always gets the line.
     fn stay_open(&mut self, topic: Topic, failure: &str) -> Task<Message> {
+        if self.setup.schema.problem().is_some() {
+            self.notices.add(topic, failure);
+        }
         let is_in_banner = self.notices.is_told(topic, failure);
         self.leaving.is_update_left_to_user |= is_in_banner || self.page_with_form().is_none();
         if self.give_up_leaving() {

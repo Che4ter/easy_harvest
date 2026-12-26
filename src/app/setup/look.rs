@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::app::FolderProblem;
 use crate::app::pensum::FoundHistory;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::settings::Settings;
@@ -16,17 +17,28 @@ pub(crate) enum FolderState {
     WithoutSettings,
     /// `settings.json` is not whole.
     HalfSettings,
-    /// `settings.json` or the folder cannot be read, for this reason.
+    /// `settings.json`, `schema.json` or the folder cannot be read, for this reason.
     Unreadable(String),
     /// The chosen folder is missing.
     NotThere,
+    /// A newer version has changed the files.
+    TooNew,
+    /// Nobody can tell which version the files are for.
+    DamagedNumber,
     /// Somebody has finished the setup here.
     SetUp,
 }
 
 /// What is in `dir`, with the settings when they are there. Writes nothing, also when a file is
-/// damaged.
-fn state_of(dir: &Path) -> (FolderState, Option<Settings>) {
+/// damaged. A damaged number does not count when the user `uses_anyway` what is there.
+fn state_of(dir: &Path, uses_anyway: bool) -> (FolderState, Option<Settings>) {
+    match FolderProblem::in_folder(dir) {
+        None => {}
+        Some(FolderProblem::Damaged) if uses_anyway => {}
+        Some(FolderProblem::Damaged) => return (FolderState::DamagedNumber, None),
+        Some(FolderProblem::TooOld) => return (FolderState::TooNew, None),
+        Some(FolderProblem::Unreadable(why)) => return (FolderState::Unreadable(why), None),
+    }
     let state = match settings_file::read(dir) {
         Ok(settings) => return (FolderState::SetUp, Some(settings)),
         Err(NotTakenOver::Damaged(_)) => FolderState::HalfSettings,
@@ -46,6 +58,8 @@ pub(super) struct Place {
     pub dir: PathBuf,
     /// The user has chosen it before, so it has to be there.
     pub is_chosen: bool,
+    /// They use it although its number is damaged.
+    pub uses_anyway: bool,
 }
 
 impl Place {
@@ -54,7 +68,7 @@ impl Place {
         let (state, settings) = if self.is_chosen && !self.dir.is_dir() {
             (FolderState::NotThere, None)
         } else {
-            state_of(&self.dir)
+            state_of(&self.dir, self.uses_anyway)
         };
         Look {
             state,
@@ -177,8 +191,9 @@ pub(in crate::app) fn unfinished(dir: &Path, is_known: bool) -> Option<FolderSta
     if is_known && !dir.is_dir() {
         return Some(FolderState::NotThere);
     }
-    match state_of(dir).0 {
-        FolderState::SetUp | FolderState::Unreadable(_) => None,
+    match state_of(dir, false).0 {
+        // The page about the folder says the last one.
+        FolderState::SetUp | FolderState::Unreadable(_) | FolderState::DamagedNumber => None,
         found => Some(found),
     }
 }

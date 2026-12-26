@@ -17,10 +17,14 @@ impl EasyHarvest {
     /// Takes over the history file and the other files with facts, and lets everything follow that is
     /// kept in memory. A history file that is missing or cannot be used is told once and changes
     /// nothing: it may be on its way. One that could not be used so far is used from now on when it
-    /// is there. Returns who has joined the team.
+    /// is there. A folder that is too new is closed, and nothing is taken over. Returns who has joined
+    /// the team.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store.
     pub(in crate::app) fn follow_other_computers(&mut self) -> Vec<i64> {
+        if self.look_at_schema() {
+            return Vec::new();
+        }
         let shown = self.shown_pensum();
         let copies = self.old_fields_with_our_pensum();
         let known: BTreeSet<_> = self.member_ids().collect();

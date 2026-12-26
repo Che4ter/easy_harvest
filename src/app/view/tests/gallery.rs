@@ -12,7 +12,7 @@ use crate::app::running_timer::RunningSince;
 use crate::app::team::DirectoryUser;
 use crate::app::{
     AccountRequest, AdjustmentMsg, BillableMsg, EntryMsg, ListEntry, PensumMsg, ProjectTrackingMsg,
-    SettingsMsg, VacationMsg, WorkDayMsg,
+    SchemaMsg, SettingsMsg, TypedNumber, UpdateAssets, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::models::ApprovalStatus;
@@ -385,4 +385,45 @@ async fn gallery_settings() {
     app.settings.team_lead_mode = false;
     app.settings.holiday_task_ids.clear();
     save(&app, "settings-hint").await;
+}
+
+/// The page of a data folder that the app must not use.
+#[tokio::test]
+#[ignore = "writes pictures, for scripts/gallery.sh"]
+async fn gallery_schema() {
+    for (name, number) in [("too-old", r#"{"version":2}"#), ("damaged", "cake")] {
+        let dir = folder(name);
+        let mut app = opened(dir.path(), &Page::Day);
+        std::fs::write(dir.path().join("schema.json"), number).unwrap();
+        drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
+        app.update_state = UpdateState::Available {
+            tag: "v9.0.0".into(),
+            assets: Some(UpdateAssets {
+                binary_url: NOBODY.into(),
+                expected_sha256: "aa".into(),
+                size: None,
+            }),
+        };
+        save(&app, &format!("schema-{name}")).await;
+        if name == "damaged" {
+            let ask = Message::Schema(SchemaMsg::AskToUse);
+            save_after(&mut app, "schema-damaged-question", [ask]).await;
+        }
+    }
+    let dir = folder("typed");
+    let mut app = opened(dir.path(), &Page::Settings);
+    app.setup.number = TypedNumber::Damaged;
+    save(&app, "schema-typed").await;
+    app.setup.number = TypedNumber::Asked;
+    save(&app, "schema-typed-question").await;
+    // A change in Harvest that has failed meanwhile, and a form behind the page.
+    let mut app = opened(dir.path(), &Page::Vacation);
+    drop(app.update(Message::Vacation(VacationMsg::ShowForm)));
+    std::fs::write(dir.path().join("schema.json"), r#"{"version":2}"#).unwrap();
+    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
+    app.notices.add(
+        Topic::VacationBooking(1),
+        "Your vacation was not booked: Harvest did not answer.",
+    );
+    save(&app, "schema-failed-change").await;
 }

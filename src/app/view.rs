@@ -1,15 +1,16 @@
 use super::banner::Notice;
 use super::{
-    ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg, UnsubmittedMsg,
-    UpdateState, window, without_full_stop,
+    ConnectMsg, EasyHarvest, Element, Message, NavMsg, Page, SetupMsg, TeamMsg, Topic,
+    UnsubmittedMsg, UpdateState, window, without_full_stop,
 };
+use crate::ui::schema_view::UpdateOffer;
 use crate::ui::theme::{
     ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, ITEM_GAP, SUCCESS, SURFACE,
     SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 use crate::ui::{
-    billable_view, bookings_view, carryover_view, day_view, project_tracking_view, settings_view,
-    stats_view, team_view, vacation_view,
+    billable_view, bookings_view, carryover_view, day_view, project_tracking_view, schema_view,
+    settings_view, stats_view, team_view, update_channel_view, vacation_view,
 };
 use iced::widget::{button, center, container, row, scrollable, stack, text};
 use iced::{Color, Theme};
@@ -68,8 +69,17 @@ impl EasyHarvest {
         stack![page, notice].into()
     }
 
-    /// The page with the tabs and the banners.
+    /// The page with the tabs and the banners, or the one that takes the place of all.
     fn whole_page(&self) -> Element<'_, Message> {
+        if let Some(problem) = self.setup.schema.problem() {
+            let leaving = self.leaving_notice();
+            let leaving = leaving.map(|notice| action_banner(&notice, ACCENT, Vec::new()));
+            let update = self.update_offer_on_schema_page();
+            let failed = self.notices.text_where(Topic::is_change_in_harvest);
+            let failed = failed.map(|text| action_banner(&text, DANGER, Vec::new()));
+            let page = schema_view::view(&self.setup.schema, problem, update);
+            return column![leaving, failed, page].into();
+        }
         let content: Element<Message> = match &self.page {
             Page::Settings => settings_view::view(self),
             Page::Day => day_view::view(self),
@@ -139,14 +149,9 @@ impl EasyHarvest {
             above = above.push(unsubmitted_banner(self));
         }
 
-        let update = if self.is_update_ready() {
-            let text = ready_text(self.page_with_form().as_ref(), self.has_unsaved_field());
-            Some(update_strip(text, Some(("Restart now", true))))
-        } else {
-            update_banner(&self.update_state)
-        };
-        if let Some(banner) = update {
-            above = above.push(banner);
+        let update = self.update_offer();
+        if let Some(text) = update.text {
+            above = above.push(update_strip(text, update.button));
         }
 
         let col = column![above, content].height(iced::Length::Fill);
@@ -163,6 +168,33 @@ impl EasyHarvest {
 }
 
 impl EasyHarvest {
+    /// What there is to say about a new version, and its button.
+    fn update_offer(&self) -> UpdateOffer {
+        if self.is_update_ready() {
+            let text = ready_text(self.page_with_form().as_ref(), self.has_unsaved_field());
+            return UpdateOffer {
+                text: Some(text),
+                button: Some(("Restart now", true)),
+            };
+        }
+        UpdateOffer {
+            text: update_text(&self.update_state),
+            button: update_button(&self.update_state),
+        }
+    }
+
+    /// [`Self::update_offer`] on the page about the folder, from where nothing leads to an open form.
+    fn update_offer_on_schema_page(&self) -> UpdateOffer {
+        let mut update = self.update_offer();
+        let is_typed = self.page_with_form().is_some() || self.has_unsaved_field();
+        if matches!(self.update_state, UpdateState::SwitchedOff) {
+            update.text = Some(update_channel_view::MANAGED.to_owned());
+        } else if self.is_update_ready() && is_typed {
+            update.text = Some(READY_AND_TYPED.to_owned());
+        }
+        update
+    }
+
     fn stats_page(&self) -> Element<'_, Message> {
         let who = self.shown_person();
         let note = carryover_view::empty_years_note(self, who);
@@ -414,6 +446,10 @@ fn unsubmitted_banner(state: &EasyHarvest) -> Element<'_, Message> {
     )
 }
 
+/// [`ready_text`] where nothing leads to what is typed.
+const READY_AND_TYPED: &str =
+    "The update is ready. If you restart now, what you have typed is lost.";
+
 /// What the banner says while a downloaded version waits: for the form that is open on `form_on`,
 /// for a typed field of the settings, or for the user.
 fn ready_text(form_on: Option<&Page>, is_field_typed: bool) -> String {
@@ -463,10 +499,6 @@ const fn update_button(state: &UpdateState) -> Option<(&'static str, bool)> {
         | UpdateState::AvailableByHand { .. }
         | UpdateState::InstalledNeedsManualRestart { .. } => None,
     }
-}
-
-fn update_banner(state: &UpdateState) -> Option<Element<'_, Message>> {
-    Some(update_strip(update_text(state)?, update_button(state)))
 }
 
 /// The strip with `status_text`, the button of the update and the way to the release.

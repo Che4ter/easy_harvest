@@ -2,6 +2,7 @@
 //! and only then does the view change. So a day another machine saved (OneDrive) stays, and the
 //! view never shows a change that is not saved.
 
+use super::pensum::Changer;
 use super::{EasyHarvest, Topic};
 use easy_harvest_core::time::{Date, Timestamp};
 use easy_harvest_store::io::LoadProblem;
@@ -162,6 +163,8 @@ impl EasyHarvest {
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         let topic = Topic::WorkDaySave(date, change);
         if !fresh.is_loaded() {
+            // A newer version can have changed what the file holds: then a page says so.
+            self.look_at_schema();
             self.notices.tell(topic, not_loaded(&fresh));
             return None;
         }
@@ -196,6 +199,8 @@ impl EasyHarvest {
         changed: Option<(Date, DayChange)>,
     ) -> bool {
         if let Err(e) = month.save(&self.settings.data_dir) {
+            let whose = changed.map_or(Changer::App, |_| Changer::User);
+            self.notices.note_refusal(&e, whose);
             match changed {
                 Some((day, change)) => {
                     let topic = Topic::WorkDaySave(day, change);

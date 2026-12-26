@@ -1,9 +1,11 @@
 use super::*;
 use crate::app::Clock;
-use crate::app::WorkDayMsg;
-use crate::app::harvest_stub::{Log, NOBODY, names_refusal, run, stub};
+use crate::app::drawn::shown;
+use crate::app::harvest_stub::{Log, NOBODY, messages, names_refusal, run, stub};
 use crate::app::{InstallError, Page};
+use crate::app::{NavMsg, SchemaMsg, WorkDayMsg};
 use crate::logging::capture::capture_log;
+use easy_harvest_store::schema::FILE_NAME;
 
 const HOUR: i64 = 60 * 60;
 const DAY: i64 = 24 * HOUR;
@@ -499,4 +501,64 @@ fn the_link_of_the_banner_opens_the_offered_version() {
             "{state:?}"
         );
     }
+}
+
+/// Brings the number `version` into the folder `seconds` after the start and has the app look at
+/// it; returns whether a check started.
+async fn sees_folder_of(app: &mut EasyHarvest, version: u8, seconds: i64) -> bool {
+    let now = Timestamp::from_unix_seconds(1_736_942_400 + seconds).unwrap();
+    app.clock = Clock::Fixed(now);
+    let number = format!(r#"{{"version":{version}}}"#);
+    std::fs::write(app.settings.data_dir.join(FILE_NAME), number).unwrap();
+    let is_open = app.setup.schema.problem().is_some();
+    let task = app.update(if is_open {
+        Message::Schema(SchemaMsg::TryAgain)
+    } else {
+        Message::Nav(NavMsg::PageChanged(Page::Vacation))
+    });
+    let mut is_started = app.update_schedule.checked_at == now;
+    if is_started {
+        assert!(task.units() > 0, "the request is sent");
+    } else if is_open {
+        for answer in messages(task).await {
+            drop(app.update(answer));
+        }
+        is_started = app.update_schedule.checked_at == now;
+    }
+    assert_eq!(app.is_too_old(), version > 1);
+    is_started
+}
+
+/// The last check may have been a day ago, and the page needs its button now.
+#[tokio::test]
+async fn the_page_of_a_newer_folder_asks_for_a_version_at_once() {
+    for has_test_versions in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        drop(app.update(Message::TestVersionsToggled(has_test_versions)));
+        assert!(sees_folder_of(&mut app, 2, 60).await, "{has_test_versions}");
+        assert!(!tick(&mut app, 120), "once");
+        let newer = UpdateCheck::Newer {
+            tag: BETA.into(),
+            assets: Some(assets()),
+        };
+        drop(app.update(Message::UpdateCheckResult(Channel::Test, newer)));
+        let texts = shown(&app).await;
+        assert!(texts.iter().any(|text| text == "Update now"), "{texts:?}");
+    }
+}
+
+/// Two computers can bring the number back and forth.
+#[tokio::test]
+async fn a_page_that_comes_again_and_again_asks_once_an_hour() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    drop(app.update(Message::TestVersionsToggled(true)));
+    assert!(sees_folder_of(&mut app, 2, 60).await);
+    for minute in 2..5 {
+        assert!(!sees_folder_of(&mut app, 1, 60 * minute).await);
+        assert!(!sees_folder_of(&mut app, 2, 60 * minute + 30).await);
+    }
+    assert!(!sees_folder_of(&mut app, 1, HOUR).await);
+    assert!(sees_folder_of(&mut app, 2, HOUR + 60).await);
 }

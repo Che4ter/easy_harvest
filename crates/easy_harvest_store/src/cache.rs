@@ -9,28 +9,32 @@ use easy_harvest_core::state::cache::ProjectCache;
 /// or cannot be parsed.
 pub fn load_projects(data_dir: &Path) -> Option<ProjectCache> {
     let path = data_dir.join("cache").join("project_assignments.json");
-    super::io::load_json(&path).into_parts().0
+    super::io::load_json(data_dir, &path).into_parts().0
 }
 
 /// Persist to `<data_dir>/cache/project_assignments.json`.
 ///
 /// # Errors
 ///
+/// - As [`super::schema::read`], and [`StoreError::NewerFolder`] when the folder has files of a newer version.
 /// - Returns [`StoreError::Write`] from creating the directory or the atomic write of the file, or [`StoreError::Serialize`] when the value cannot be turned into JSON.
 pub fn save_projects(cache: &ProjectCache, data_dir: &Path) -> Result<(), StoreError> {
+    super::schema::check(data_dir)?;
     let dir = data_dir.join("cache");
     super::io::create_dir(&dir)?;
     let path = dir.join("project_assignments.json");
     let json = super::io::to_json(&path, cache)?;
-    super::io::atomic_write(&path, &json)
+    super::schema::write_file(data_dir, &path, &json)
 }
 
 /// Remove the cache: it holds what the account that is logged out could see.
 ///
 /// # Errors
 ///
+/// - As [`super::schema::read`], and [`StoreError::NewerFolder`] when the folder has files of a newer version.
 /// - Returns [`StoreError::Write`] if the file exists and cannot be removed.
 pub fn clear(data_dir: &Path) -> Result<(), StoreError> {
+    super::schema::check(data_dir)?;
     let path = data_dir.join("cache").join("project_assignments.json");
     match std::fs::remove_file(&path) {
         Err(source) if source.kind() != std::io::ErrorKind::NotFound => {

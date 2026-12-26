@@ -22,3 +22,4 @@ unused-public 10 0  # `Employments`: employment.json uses it
 empty-spaces 0 0
 sizes-in-pages 142 25  # the first count of a new limit
 looks-in-pages 53 5  # the first count of a new limit
+unchecked-writes 0 0

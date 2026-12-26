@@ -12,6 +12,7 @@ impl Message {
             Self::Settings(msg) => msg.is_for_setup(),
             Self::Pensum(msg) => msg.is_for_setup(),
             Self::Unsubmitted(msg) => msg.is_for_setup(),
+            Self::Schema(msg) => msg.is_for_setup(),
             Self::TrayToggle
             | Self::TrayReady
             | Self::TrayUnavailable

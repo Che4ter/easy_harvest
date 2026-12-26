@@ -1,7 +1,7 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
 use super::late_booking::SharedSetting;
-use super::pensum::{HistoryBefore, HistorySaveError};
+use super::pensum::{Changer, HistoryBefore, HistorySaveError};
 use super::settings::{ProfileError, parse_weekly_hours};
 use super::settings_save::SettingsSaveError;
 use super::{EasyHarvest, Person, ValidatedProfile};
@@ -279,7 +279,7 @@ impl EasyHarvest {
         if !is_same {
             return Err(self.without_facts());
         }
-        self.change_settings(|settings| {
+        self.change_settings(Changer::User, |settings| {
             settings.total_holiday_days_per_year = profile.holidays;
         })?;
         Ok(())

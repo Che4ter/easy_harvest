@@ -330,6 +330,8 @@ impl EasyHarvest {
         }
         match result {
             Ok(assignments) => {
+                // They were written in the folder too, off this thread: a refusal shows here.
+                self.look_at_schema();
                 self.assignments = assignments;
                 self.assignments_load = AssignmentsLoad::Loaded;
                 self.recompute_project_options();

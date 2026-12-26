@@ -41,6 +41,9 @@ impl EasyHarvest {
             .copied()
             .collect();
         let taken_back = history.take_back(&self.settings.data_dir, *replaced);
+        if let Err(e) = &taken_back {
+            self.notices.note_refusal(e, Changer::App);
+        }
         let saved = taken_back.map_err(HistorySaveError::from).map(|corrupt| {
             let problem = corrupt.map(LoadProblem::Corrupt);
             self.notices.add_problems(problem);

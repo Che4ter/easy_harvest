@@ -11,9 +11,12 @@ use super::account::Wait;
 use super::off_thread::Kind;
 use super::settings_save::SettingsWrites;
 use super::setup::FiguresOf;
-use super::{AccountRequest, EasyHarvest, Message, SettingsMsg, Task};
+use super::{
+    AccountRequest, DAMAGED, EasyHarvest, Message, SettingsMsg, TOO_OLD, Task, TypedNumber,
+};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, FOLDER_NAME, default_data_dir};
+use easy_harvest_store::schema::{self, FolderSchema};
 use easy_harvest_store::settings::SettingsFile;
 use easy_harvest_store::token::{self, TokenLoad};
 use easy_harvest_store::{StoreError, migrate, settings as settings_file};
@@ -62,6 +65,10 @@ pub(super) enum FolderError {
         "The folder already holds Easy Harvest data, but its settings file is damaged. Repair or remove {} and try again. The data folder was not changed.", .0.display()
     )]
     Damaged(PathBuf),
+    #[error("{TOO_OLD} The data folder was not changed.")]
+    TooNew,
+    #[error("{DAMAGED} The data folder was not changed.")]
+    DamagedNumber,
     #[error("The name of this folder has characters the app cannot save. Choose another one.")]
     NoText,
     #[error("You may not write to this folder. Choose another one.")]
@@ -112,9 +119,21 @@ pub(super) fn point_to(dir: &Path, is_new: bool, pointer: &Path) -> Result<(), F
 }
 
 /// Makes `text` the data folder in place of `current`; the pointer goes to the file
-/// `pointer`.
-fn change_folder(text: &str, current: &Path, pointer: &Path) -> Result<Change, FolderError> {
+/// `pointer`. With `uses_anyway` a damaged number in the folder is replaced after that.
+fn change_folder(
+    text: &str,
+    current: &Path,
+    pointer: &Path,
+    uses_anyway: bool,
+) -> Result<Change, FolderError> {
     let new = typed_folder(text)?;
+    match schema::read(&new) {
+        Ok(FolderSchema::Newer(_)) => return Err(FolderError::TooNew),
+        Ok(FolderSchema::Current | FolderSchema::Older(_) | FolderSchema::Missing) => {}
+        Err(StoreError::NotUnderstood { .. }) if uses_anyway => {}
+        Err(StoreError::NotUnderstood { .. }) => return Err(FolderError::DamagedNumber),
+        Err(e) => return Err(FolderError::Unchecked(e)),
+    }
     let save_pointer = || point_to(&new, false, pointer);
     let has_data = migrate::holds_data(&new).map_err(FolderError::Unchecked)?;
     if migrate::is_same_folder(&new, current) {
@@ -124,6 +143,9 @@ fn change_folder(text: &str, current: &Path, pointer: &Path) -> Result<Change, F
             let _kept = prepare(&new, FolderError::NotSaved)?;
         }
         save_pointer()?;
+        if !has_data {
+            begin(&new, uses_anyway);
+        }
         return Ok(Change::Same);
     }
     if has_data {
@@ -135,6 +157,7 @@ fn change_folder(text: &str, current: &Path, pointer: &Path) -> Result<Change, F
             SettingsFile::Unreadable(e) => return Err(FolderError::Unreadable(e)),
         };
         save_pointer()?;
+        begin(&new, uses_anyway);
         return Ok(Change::Adopted(settings));
     }
     let not_created = |e| FolderError::NotCopied(copy_error_text(&new, &e));
@@ -149,6 +172,20 @@ fn change_folder(text: &str, current: &Path, pointer: &Path) -> Result<Change, F
         return Err(e);
     }
     Ok(Change::Copied)
+}
+
+/// Gives the folder `new`, which is in use now, the number of this version, with `uses_anyway` also in
+/// place of a damaged one. When that fails the folder is used all the same, and the next start tries
+/// it again.
+fn begin(new: &Path, uses_anyway: bool) {
+    let written = if uses_anyway {
+        schema::replace_damaged(new)
+    } else {
+        schema::write(new)
+    };
+    if let Err(e) = written {
+        super::report(&e);
+    }
 }
 
 /// Creates the folder `new` and checks that it takes files. A folder that refuses them is told as
@@ -336,10 +373,16 @@ impl EasyHarvest {
             self.warn_settings_blocked();
             return None;
         }
+        // Nothing is copied out of a folder of a newer version.
+        if self.look_at_schema() {
+            return None;
+        }
         let text = self.settings_form.data_dir_input.trim().to_owned();
         let current = self.settings.data_dir.clone();
+        let number = std::mem::take(&mut self.setup.number);
+        let uses_anyway = number.is_to_replace(Path::new(&text));
         Some(move || {
-            let change = change_folder(&text, &current, &pointer)?;
+            let change = change_folder(&text, &current, &pointer, uses_anyway)?;
             let dir = PathBuf::from(text);
             Ok(NewFolder { dir, change })
         })
@@ -359,6 +402,9 @@ impl EasyHarvest {
                 tracing::warn!(error = %e, "the data folder was not changed");
                 if let FolderError::NotWritable(cause) = &e {
                     super::report(cause);
+                }
+                if matches!(e, FolderError::DamagedNumber) {
+                    self.setup.number = TypedNumber::Damaged;
                 }
                 self.notices.tell(Topic::DataFolder, e.to_string());
                 return None;

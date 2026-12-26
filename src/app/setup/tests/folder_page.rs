@@ -117,7 +117,10 @@ async fn without_a_copy_the_history_stays_as_it_is() {
         "{error}"
     );
     assert_eq!(app.setup.step, Some(SetupStep::Check));
-    assert_eq!(files(&dir), before);
+    // The number stays: other computers can have used it with these files meanwhile.
+    let mut after = files(&dir);
+    assert!(after.remove("schema.json").is_some());
+    assert_eq!(after, before);
 }
 
 /// Whoever saw only work days does not know of it, and it is a sign that more is on its way.

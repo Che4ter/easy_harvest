@@ -18,8 +18,10 @@ pub mod pensum_history;
 pub mod persistence;
 #[cfg(unix)]
 pub mod rights;
+pub mod schema;
 pub mod settings;
 mod stored;
+mod taken_back;
 pub mod token;
 pub mod tracked;
 

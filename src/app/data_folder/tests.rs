@@ -1,16 +1,15 @@
 use super::*;
-use crate::app::VacationMsg;
 use crate::app::vacation_booking::VacationBookingError;
+use crate::app::{SetupMsg, SetupStep, VacationMsg};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
 use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::Tracked;
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
-use {
-    super::super::settings_save::SETTINGS_UNREADABLE,
-    crate::app::{Person, SetupMsg, SetupStep},
-};
+use {super::super::settings_save::SETTINGS_UNREADABLE, crate::app::Person};
+
+mod number;
 
 #[cfg(target_os = "linux")]
 fn send(app: &mut EasyHarvest, msg: SettingsMsg) {
@@ -73,7 +72,7 @@ fn folders() -> Folders {
 }
 
 fn change(folders: &Folders, text: &str) -> Result<Change, String> {
-    change_folder(text, &folders.old, &folders.pointer).map_err(|e| e.to_string())
+    change_folder(text, &folders.old, &folders.pointer, false).map_err(|e| e.to_string())
 }
 
 fn pointer(folders: &Folders) -> Option<String> {
@@ -93,37 +92,6 @@ fn an_empty_or_relative_path_is_refused() {
     }
     assert_eq!(files(&folders.old), before);
     assert_eq!(pointer(&folders), None);
-}
-
-#[test]
-fn an_empty_folder_gets_a_copy_and_the_pointer() {
-    let folders = folders();
-    let changed = change(&folders, &folders.new.display().to_string()).unwrap();
-    assert!(matches!(changed, Change::Copied));
-    let copied = files(&folders.new);
-    assert_eq!(copied.len(), 2);
-    for ((new, copy), (old, original)) in copied.iter().zip(files(&folders.old)) {
-        assert_eq!(new.file_name(), old.file_name());
-        assert_eq!(*copy, original);
-    }
-    assert!(pointer(&folders).unwrap().contains("new"));
-}
-
-#[test]
-fn a_folder_with_data_is_taken_over_and_not_written() {
-    let folders = folders();
-    settings_file::save(&settings(&folders.new, "2", 20.0)).unwrap();
-    add_template(&folders.new, "theirs");
-    let before = files(&folders.new);
-    let changed = change(&folders, &folders.new.display().to_string()).unwrap();
-    let Change::Adopted(Some(found)) = changed else {
-        panic!("not taken over");
-    };
-    assert_eq!(
-        (found.account_id.as_str(), found.total_weekly_hours),
-        ("2", 20.0)
-    );
-    assert_eq!(files(&folders.new), before);
 }
 
 #[test]
@@ -293,7 +261,7 @@ fn a_folder_without_permission_is_refused_at_the_first_start_too() {
     let below = locked.join("EasyHarvest");
     let start = |in_use: &Path, chosen: &Path| {
         let text = chosen.display().to_string();
-        change_folder(&text, in_use, &folders.pointer).map_err(|e| e.to_string())
+        change_folder(&text, in_use, &folders.pointer, false).map_err(|e| e.to_string())
     };
     for dir in [&folders.new, &nothing_yet, &locked] {
         allow(dir, 0o555);
@@ -312,7 +280,7 @@ fn a_folder_without_permission_is_refused_at_the_first_start_too() {
     for dir in [&folders.new, &nothing_yet] {
         allow(dir, 0o755);
         start(&nothing_yet, dir).unwrap();
-        assert_eq!(files(dir), Vec::new());
+        assert_eq!(number::data(dir), Vec::new());
     }
     // A folder in use with data is only read.
     allow(&folders.old, 0o555);
@@ -426,7 +394,7 @@ fn the_app_goes_on_with_the_new_folder_child() {
     let before = files(&theirs);
     go(&mut app, &theirs, Message::Setup(SetupMsg::Next));
     assert_eq!(app.setup.step, Some(SetupStep::Work));
-    assert_eq!(files(&theirs), before);
+    assert_eq!(number::data(&theirs), before);
     assert_eq!(app.settings.account_id, "2");
     assert_eq!(app.settings.total_weekly_hours, 20.0);
     assert_eq!(app.settings_form.weekly_hours_input, "20");

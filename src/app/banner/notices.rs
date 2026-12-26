@@ -3,10 +3,13 @@
 use std::fmt::Display;
 
 use easy_harvest_core::time::Date;
+use easy_harvest_store::StoreError;
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 
 use crate::app::late_booking::SharedSetting;
+use crate::app::pensum::Changer;
 use crate::app::person::Person;
+use crate::app::schema::FolderProblem;
 use crate::app::work_day_save::DayChange;
 
 /// What a line is about.
@@ -21,6 +24,8 @@ pub(crate) enum Topic {
     SettingsUnreadable,
     SettingsSave,
     DataFolder,
+    /// The number of the data folder could not be written.
+    FolderNumber,
     /// Work off the thread of the window that has crashed.
     Work,
     Autostart,
@@ -94,6 +99,26 @@ pub(crate) enum Topic {
     HistoryNotStarted,
     /// What other computers write into the pensum history does not arrive.
     HistoryNotRead,
+    /// A change that the data folder did not take, because a newer version has changed its files.
+    Refused,
+}
+
+impl Topic {
+    /// Whether it is a change in Harvest that has failed. Nobody else tells about it.
+    pub(crate) const fn is_change_in_harvest(self) -> bool {
+        matches!(
+            self,
+            Self::BookingDeletion(_)
+                | Self::TimerStart(_)
+                | Self::TimerStop(_)
+                | Self::EntrySave(_)
+                | Self::EntryTimer(_)
+                | Self::VacationBooking(_)
+                | Self::Correction
+                | Self::LeftAccount(_)
+                | Self::UpdateRuns
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +136,43 @@ pub(crate) struct Notices {
     /// The last number given to a failed change that has none of its own.
     last_number: u64,
     times_told: u64,
+    /// A save that a page of its own tells about.
+    refusal: Option<Refusal>,
+}
+
+/// A save that the data folder has refused.
+#[derive(Debug, Clone)]
+struct Refusal {
+    problem: FolderProblem,
+    /// The text of its error.
+    text: String,
+    /// The user, when one of several was theirs.
+    whose: Changer,
+    /// The lines that were there before.
+    before: Vec<Line>,
+}
+
+impl Refusal {
+    /// Whether `line` tells about the refused save. Another file can be too new in the same words:
+    /// when it was loaded, or in an earlier line.
+    fn is_told_by(&self, line: &Line) -> bool {
+        let is_about_save = line.topic != Topic::Files && line.text.contains(&self.text);
+        is_about_save && !self.before.contains(line)
+    }
+
+    /// `self` and the `later` one, as one.
+    fn and(self, later: Self) -> Self {
+        let whose = if self.whose == Changer::User {
+            self.whose
+        } else {
+            later.whose
+        };
+        Self {
+            whose,
+            before: self.before,
+            ..later
+        }
+    }
 }
 
 fn failure_text(what: &str, cause: &str) -> String {
@@ -126,6 +188,35 @@ impl Notices {
     pub(crate) fn next_number(&mut self) -> u64 {
         self.last_number += 1;
         self.last_number
+    }
+
+    /// Every save that has failed with `error` says so here, and `whose` change it held, before it
+    /// tells anything: a data folder that this version must not write to has a page of its own.
+    pub(crate) fn note_refusal(&mut self, error: &StoreError, whose: Changer) {
+        if let Some(problem) = FolderProblem::of(error).filter(FolderProblem::needs_page) {
+            let refusal = Refusal {
+                problem,
+                text: error.to_string(),
+                whose,
+                before: self.lines.clone(),
+            };
+            self.add_refusal(refusal);
+        }
+    }
+
+    fn add_refusal(&mut self, later: Refusal) {
+        self.refusal = Some(match self.refusal.take() {
+            Some(earlier) => earlier.and(later),
+            None => later,
+        });
+    }
+
+    /// Why the data folder has refused a save since the last call, and whose change it held. The
+    /// lines about that go: the page says it.
+    pub(crate) fn take_refusal(&mut self) -> Option<(FolderProblem, Changer)> {
+        let refusal = self.refusal.take()?;
+        self.lines.retain(|line| !refusal.is_told_by(line));
+        Some((refusal.problem, refusal.whose))
     }
 
     /// How often something was told, also the same line again.
@@ -198,6 +289,10 @@ impl Notices {
 
     /// [`Self::add`] for each line of `other`.
     pub(crate) fn append(&mut self, other: Self) {
+        if let Some(mut refusal) = other.refusal {
+            refusal.before.extend_from_slice(&self.lines);
+            self.add_refusal(refusal);
+        }
         for line in other.lines {
             self.add(line.topic, line.text);
         }

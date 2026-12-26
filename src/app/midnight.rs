@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use super::pensum::Changer;
 use super::work_day_save::{MonthFiles, holds, not_loaded, save_failed};
 use super::{EasyHarvest, Message, NavMsg, Notices, Page, Person, Topic, WorkDayEditState};
 use easy_harvest_core::state::midnight_split::{SplitOutcome, latest_open_before, split_open_day};
@@ -306,6 +307,7 @@ fn write_split(
                 true
             }
             Err(e) => {
+                notices.note_refusal(&e, Changer::App);
                 notices.add(Topic::Midnight, save_failed(&e));
                 all_saved = false;
                 false

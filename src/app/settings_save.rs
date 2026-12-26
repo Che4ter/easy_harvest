@@ -1,6 +1,7 @@
 //! The one way the app changes and saves `settings.json`: only what this session changed, and never
 //! while the file could not be read at startup.
 
+use super::pensum::Changer;
 use super::{EasyHarvest, Topic};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
@@ -59,7 +60,7 @@ fn profile_of(settings: &Settings) -> Profile {
 }
 
 impl EasyHarvest {
-    /// [`Self::change_store`] for the settings: `change` is made on a copy, which is saved and only
+    /// [`Self::change_store`] for the settings: the `change`, whose it is, is made on a copy, which is saved and only
     /// then takes the place of the ones in memory.
     ///
     /// # Errors
@@ -71,6 +72,7 @@ impl EasyHarvest {
     /// - [`SettingsSaveError::Store`] when the save failed.
     pub(super) fn change_settings(
         &mut self,
+        whose: Changer,
         change: impl FnOnce(&mut Settings),
     ) -> Result<(), SettingsSaveError> {
         if self.settings_writes == SettingsWrites::Blocked {
@@ -88,7 +90,8 @@ impl EasyHarvest {
         let address = next.harvest_web_address.clone();
         let mut seen = self.settings_seen.clone();
         let was_typed = self.typed_fields();
-        let corrupt = easy_harvest_store::settings::save_changes(&mut next, &mut seen)?;
+        let corrupt = easy_harvest_store::settings::save_changes(&mut next, &mut seen)
+            .inspect_err(|e| self.notices.note_refusal(e, whose))?;
         self.settings = next;
         self.settings_seen = seen;
         self.notices.remove(Topic::SettingsSave);
@@ -146,19 +149,18 @@ impl EasyHarvest {
     ///
     /// As [`Self::change_settings`].
     pub(super) fn save_settings(&mut self) -> Result<(), SettingsSaveError> {
-        self.change_settings(|_| {})
+        self.change_settings(Changer::App, |_| {})
     }
 
-    /// [`Self::save_settings`]; a write error is added to the error banner.
-    /// Returns whether the settings were saved.
+    /// Saves what the user changed in the settings in memory, as [`Self::change_settings_or_warn`].
     pub(super) fn save_settings_or_warn(&mut self) -> bool {
         self.change_settings_or_warn(|_| {})
     }
 
-    /// [`Self::change_settings`]; a write error is added to the error banner. Returns whether the
+    /// [`Self::change_settings`] by the user; a write error is added to the error banner. Returns whether the
     /// settings were saved.
     pub(super) fn change_settings_or_warn(&mut self, change: impl FnOnce(&mut Settings)) -> bool {
-        let result = self.change_settings(change);
+        let result = self.change_settings(Changer::User, change);
         if let Err(e) = &result {
             self.warn_settings_not_saved(e);
         }

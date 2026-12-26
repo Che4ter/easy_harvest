@@ -111,14 +111,25 @@ const RETRY_INTERVAL_SECS: i64 = 60 * 60;
 /// one for all computers, which are often started at the same time.
 const MAX_SPREAD_SECS: u64 = 60 * 60;
 
-/// When the last release check started and on which channel.
+/// What a release check looks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Wanted {
+    channel: Channel,
+    /// Whether the app is too old for its folder. The page that says so needs a button.
+    is_for_page: bool,
+}
+
+/// When the last release check started and what for.
 #[derive(Debug)]
 pub(crate) struct UpdateSchedule {
     /// `None` if the system does not name the program file. Then nothing is checked: nobody could
     /// say whether updates are switched off or an update can be installed.
     installation: Option<Installation>,
-    channel: Channel,
+    /// What the last check was for.
+    wanted: Wanted,
     checked_at: Timestamp,
+    /// When the page of an app that is too old asked last.
+    asked_by_page: Option<Timestamp>,
     /// Whether the last check that ended gave no result.
     has_failed: bool,
     /// Added to the interval; differs between computers.
@@ -141,8 +152,12 @@ impl UpdateSchedule {
     ) -> Self {
         Self {
             installation,
-            channel: channel_of(settings),
+            wanted: Wanted {
+                channel: channel_of(settings),
+                is_for_page: false,
+            },
             checked_at: now,
+            asked_by_page: None,
             has_failed: false,
             spread_secs: random_spread(),
             is_window_awaited: true,
@@ -160,6 +175,12 @@ impl UpdateSchedule {
             CHECK_INTERVAL_SECS
         };
         now.is_due(self.checked_at, interval + self.spread_secs)
+    }
+
+    /// Whether the page of an app that is too old may ask, which can come and go with the number.
+    fn may_page_ask(&self, now: Timestamp) -> bool {
+        self.asked_by_page
+            .is_none_or(|last| now.is_due(last, RETRY_INTERVAL_SECS))
     }
 }
 
@@ -254,11 +275,32 @@ impl EasyHarvest {
         .discard()
     }
 
-    /// Starts a release check on the channel of the settings, if the program file is known.
+    /// The channel of the settings. An app that is too old for its folder may need a test version,
+    /// so it looks for them too, whatever the settings say.
+    pub(super) fn channel(&self) -> Channel {
+        if self.is_too_old() {
+            Channel::Test
+        } else {
+            channel_of(&self.settings)
+        }
+    }
+
+    fn wanted_version(&self) -> Wanted {
+        Wanted {
+            channel: self.channel(),
+            is_for_page: self.is_too_old(),
+        }
+    }
+
+    /// Starts a release check on [`Self::channel`], if the program file is known.
     pub(super) fn check_for_update(&mut self) -> Task<Message> {
-        let channel = channel_of(&self.settings);
-        self.update_schedule.channel = channel;
+        let wanted = self.wanted_version();
+        let channel = wanted.channel;
+        self.update_schedule.wanted = wanted;
         self.update_schedule.checked_at = self.now_stamp;
+        if wanted.is_for_page {
+            self.update_schedule.asked_by_page = Some(self.now_stamp);
+        }
         let Some(installation) = self.update_schedule.installation.clone() else {
             return Task::none();
         };
@@ -290,15 +332,25 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Follows the channel in the settings, whether the toggle, another computer or another data
-    /// folder changed it: an offered test version goes at once, then a check runs. While an
-    /// update is under way both wait for its end.
+    /// Follows [`Self::channel`], whether the toggle, another computer or another data folder
+    /// changed it: an offered test version goes at once, then a check runs. One also runs when the
+    /// page of an app that is too old comes. While an update is under way all wait for its end.
     pub(super) fn follow_update_channel(&mut self) -> Task<Message> {
-        let channel = channel_of(&self.settings);
-        if channel == self.update_schedule.channel || self.is_updating() {
+        let wanted = self.wanted_version();
+        let before = self.update_schedule.wanted;
+        if wanted == before || self.is_updating() {
             return Task::none();
         }
-        if channel == Channel::Stable && self.update_state.offers_test_version() {
+        if wanted.channel == before.channel {
+            self.update_schedule.wanted = wanted;
+            let may_ask = wanted.is_for_page && self.update_schedule.may_page_ask(self.now_stamp);
+            return if may_ask {
+                self.check_for_update()
+            } else {
+                Task::none()
+            };
+        }
+        if wanted.channel == Channel::Stable && self.update_state.offers_test_version() {
             self.update_state = UpdateState::Idle;
         }
         self.check_for_update()
@@ -323,7 +375,7 @@ impl EasyHarvest {
             assets: assets.clone(),
         };
         self.leaving.is_update_left_to_user = false;
-        let channel = channel_of(&self.settings);
+        let channel = self.channel();
         Task::future(async move {
             if is_switched_off(&installation).await {
                 return Message::UpdateCheckResult(channel, UpdateCheck::SwitchedOff);
@@ -337,13 +389,13 @@ impl EasyHarvest {
     /// update is under way. After a failed check an offer stays. Updates that are switched off end
     /// a download too, but not an install: that one is about to replace the program.
     pub(super) fn on_update_check_result(&mut self, channel: Channel, result: UpdateCheck) {
-        if channel == self.update_schedule.channel {
+        if channel == self.update_schedule.wanted.channel {
             self.update_schedule.has_failed = result == UpdateCheck::Failed;
         }
         let is_ignored = if result == UpdateCheck::SwitchedOff {
             self.is_updating() && !matches!(self.update_state, UpdateState::Downloading { .. })
         } else {
-            self.is_updating() || channel != channel_of(&self.settings)
+            self.is_updating() || channel != self.channel()
         };
         if is_ignored {
             return;

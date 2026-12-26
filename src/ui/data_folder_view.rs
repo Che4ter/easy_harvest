@@ -6,6 +6,7 @@ use iced::{Alignment, Element};
 use super::kit::{
     Ground, caption, card, field_label, input, outline_btn, primary_btn, section_heading,
 };
+use super::schema_view;
 use super::theme::{ITEM_GAP, SECTION_GAP, SUCCESS};
 use crate::app::{EasyHarvest, Message, SettingsMsg};
 
@@ -25,6 +26,15 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
     let is_applied = form.saved.data_dir;
     let feedback = is_applied.then(|| field_label("Applied!").color(SUCCESS));
 
+    // In the place of the button: it would do the same as the first of them.
+    let actions = match state.setup.number.is_asking() {
+        Some(is_asking) => schema_view::typed_folder(is_asking),
+        None => row![apply, feedback]
+            .spacing(ITEM_GAP)
+            .align_y(Alignment::Center)
+            .into(),
+    };
+
     let content = column![
         section_heading("Data Folder"),
         caption(
@@ -33,9 +43,7 @@ pub(super) fn section(state: &EasyHarvest) -> Element<'_, Message> {
         row![path, browse]
             .spacing(ITEM_GAP)
             .align_y(Alignment::Center),
-        row![apply, feedback]
-            .spacing(ITEM_GAP)
-            .align_y(Alignment::Center),
+        actions,
         note(state),
         form.log_problem.as_deref().map(caption),
     ];

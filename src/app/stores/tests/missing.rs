@@ -74,6 +74,7 @@ fn budgets_that_are_away_at_the_log_out_are_not_written_anew_at_once() {
     assert!(app.save_settings_or_warn());
     let change = |app: &mut EasyHarvest, id| {
         app.change_store(
+            crate::app::pensum::Changer::User,
             |app| &mut app.project_tracking.budgets,
             (Topic::Budgets, "Failed to save budgets"),
             |budgets| budgets.next_id = id,

@@ -30,6 +30,10 @@ async fn gallery_setup() {
     app.setup.step = Some(SetupStep::Folder);
     with_every_notice(&mut app);
     save(&app, "setup-1-notices").await;
+    app.setup.follow_look(FolderState::DamagedNumber);
+    save(&app, "setup-1-damaged").await;
+    app.setup.number = TypedNumber::Asked;
+    save(&app, "setup-1-damaged-question").await;
     app.setup.step = Some(SetupStep::Work);
     app.setup.task = TaskChoice::Open;
     app.assignments.clear();
