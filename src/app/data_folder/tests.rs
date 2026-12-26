@@ -262,6 +262,24 @@ fn the_cause_of_a_refused_folder_is_logged() {
     assert!(log.contains(&app.settings_form.data_dir_input), "{log}");
 }
 
+/// The field holds text, so such a folder would become another one with a similar name.
+#[cfg(unix)]
+#[test]
+fn a_picked_folder_whose_name_is_no_text_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let folders = folders();
+    let mut app = EasyHarvest::test_instance(&folders.old);
+    let before = app.settings_form.data_dir_input.clone();
+    let picked = folders.new.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    let task = app.update(Message::Settings(SettingsMsg::DataDirPicked(Some(picked))));
+    assert_eq!(task.units(), 0);
+    assert_eq!(app.settings_form.data_dir_input, before);
+    assert_eq!(
+        app.notices.text().as_deref(),
+        Some("The name of this folder has characters the app cannot save. Choose another one.")
+    );
+}
+
 /// Nothing is copied at the very first start, so no copy fails. The folder in the field is the one
 /// in use then.
 #[cfg(unix)]

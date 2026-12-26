@@ -47,6 +47,8 @@ pub(super) enum FolderError {
         "The folder already holds Easy Harvest data, but its settings file is damaged. Repair or remove {} and try again. The data folder was not changed.", .0.display()
     )]
     Damaged(PathBuf),
+    #[error("The name of this folder has characters the app cannot save. Choose another one.")]
+    NoText,
     #[error("You may not write to this folder. Choose another one.")]
     NotWritable(StoreError),
     #[error("Your data could not be copied, so the data folder was not changed \u{2014} {0}")]
@@ -220,7 +222,13 @@ impl EasyHarvest {
 
     pub(super) fn on_settings_data_dir_picked(&mut self, picked: Option<PathBuf>) -> Task<Message> {
         if let Some(path) = picked {
-            self.settings_form.data_dir_input = path.display().to_string();
+            // The field and the pointer hold text; `display` would name another folder.
+            let Some(text) = path.to_str() else {
+                self.notices
+                    .tell(Topic::DataFolder, FolderError::NoText.to_string());
+                return Task::none();
+            };
+            text.clone_into(&mut self.settings_form.data_dir_input);
             self.settings_form.saved.data_dir = false;
             self.settings_form.data_dir_note = None;
             if self.is_setup_open() {
