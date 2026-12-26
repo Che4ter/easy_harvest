@@ -220,14 +220,28 @@ fn is_denied(e: &std::io::Error) -> bool {
 /// Write `data` to `path` atomically: write to a temp file, fsync, then rename.
 /// This prevents data loss if the process is killed mid-write.
 ///
+/// A link at `path` stays: the file it leads to is written, which keeps its rights.
+///
 /// # Errors
 ///
-/// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then.
+/// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then. Also when `path` is a link that leads nowhere.
 pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
-    write_whole(path, data.as_bytes(), &|| Ok(())).map_err(|source| StoreError::Write {
+    let written = if path.is_symlink() {
+        write_target(path, data.as_bytes())
+    } else {
+        write_whole(path, data.as_bytes(), None, &|| Ok(()))
+    };
+    written.map_err(|source| StoreError::Write {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// Replaces the file that `link` leads to.
+fn write_target(link: &Path, data: &[u8]) -> std::io::Result<()> {
+    let target = std::fs::canonicalize(link)?;
+    let rights = std::fs::metadata(&target)?.permissions();
+    write_whole(&target, data, Some(rights), &|| Ok(()))
 }
 
 /// As [`atomic_write`] for a file that does not exist yet.
@@ -237,7 +251,7 @@ pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
 /// - Returns the error of the system, `AlreadyExists` when there is something at `path`, also a link
 ///   that leads nowhere.
 pub(crate) fn write_whole_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    write_whole(path, data, &|| match path.symlink_metadata() {
+    write_whole(path, data, None, &|| match path.symlink_metadata() {
         Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
@@ -245,9 +259,11 @@ pub(crate) fn write_whole_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
 }
 
 /// Writes `data` to a temporary file and renames it to `path` if `may_replace` allows it right before.
+/// Without `rights` only the user can read it.
 fn write_whole(
     path: &Path,
     data: &[u8],
+    rights: Option<std::fs::Permissions>,
     may_replace: &dyn Fn() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -258,7 +274,10 @@ fn write_whole(
     write_new(&tmp, data)?;
     // Asked again before each attempt: a file can come while the rename is denied (FS-01).
     let rename = || may_replace().and_then(|()| std::fs::rename(&tmp, path));
-    retry_denied(RENAME_ATTEMPTS, rename).inspect_err(|_| remove_leftover(&tmp))
+    rights
+        .map_or(Ok(()), |rights| std::fs::set_permissions(&tmp, rights))
+        .and_then(|()| retry_denied(RENAME_ATTEMPTS, rename))
+        .inspect_err(|_| remove_leftover(&tmp))
 }
 
 /// Load and parse JSON from `path`, treating any read error the same as "no data yet".

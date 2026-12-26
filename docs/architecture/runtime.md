@@ -24,6 +24,9 @@ the store): a file that this session has read or written and that is missing is 
 a minute is over (`MISSING_WAIT`), counted from the first save that was refused, which the banner tells.
 A file that never was there is written at once.
 
+A data file can be a link, for example into a folder under version control. A save replaces the file it
+leads to, with the rights that file has, and the link stays. One that leads nowhere is not written.
+
 A file of the data folder is damaged only when it is no whole JSON: then it is backed up and replaced.
 One that is whole and holds something this version does not know comes from a later version on another
 computer. It counts as unreadable (`StoreError::NotUnderstood`): it is neither backed up nor written,
