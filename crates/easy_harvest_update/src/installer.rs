@@ -1,4 +1,6 @@
+use easy_harvest_http::Limit;
 use serde_json::Value;
+use std::time::Duration;
 
 use crate::installation::Installation;
 
@@ -127,14 +129,18 @@ fn download_limit(expected_size: Option<u64>) -> u64 {
     expected_size.map_or(MAX_DOWNLOAD_BYTES, |size| size.min(MAX_DOWNLOAD_BYTES))
 }
 
+/// How long a download waits for the next bytes. As long as Harvest has for a whole answer; not
+/// measured.
+const MAX_SILENCE: Duration = Duration::from_secs(30);
+
 /// The answer to a request for `url` that takes `accept`, once its status is a success.
 pub(crate) async fn http_get(
     url: &str,
-    timeout_secs: u64,
+    limit: Limit,
     app_version: &str,
     accept: &str,
 ) -> Result<reqwest::Response, UpdateError> {
-    let client = crate::http_client(std::time::Duration::from_secs(timeout_secs), url)?;
+    let client = crate::http_client(limit, url)?;
     let resp = client
         .send(|http| {
             http.get(url)
@@ -159,7 +165,7 @@ pub(crate) async fn http_get(
 ///
 /// # Errors
 ///
-/// - [`UpdateError::Http`] if the request fails, times out (300 seconds) or its body cannot be read.
+/// - [`UpdateError::Http`] if the request fails, if the server sends nothing for 30 seconds, or if its body cannot be read.
 /// - [`UpdateError::Status`] if the status is not a success.
 /// - [`UpdateError::TooLarge`] if the body is longer than the limit.
 pub async fn download_bytes(
@@ -168,7 +174,7 @@ pub async fn download_bytes(
     app_version: &str,
 ) -> Result<Vec<u8>, UpdateError> {
     let limit = download_limit(expected_size);
-    let resp = http_get(url, 300, app_version, "*/*").await?;
+    let resp = http_get(url, Limit::Silence(MAX_SILENCE), app_version, "*/*").await?;
     easy_harvest_http::read_up_to(resp, limit)
         .await?
         .ok_or(UpdateError::TooLarge { limit })

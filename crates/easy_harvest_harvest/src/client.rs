@@ -8,7 +8,7 @@ use easy_harvest_core::models::{
     TimeEntriesResponse, TimeEntry, UpdateTimeEntry, User, UsersResponse,
 };
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_http::HttpClient;
+use easy_harvest_http::{HttpClient, Limit};
 
 /// Why a call failed.
 ///
@@ -88,7 +88,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The builder of every Harvest HTTP client. It follows no redirects: the API sends none, and
 /// following one would hand the body and account ID to another host.
 pub(crate) fn client_builder() -> reqwest::ClientBuilder {
-    easy_harvest_http::client_builder(REQUEST_TIMEOUT).redirect(reqwest::redirect::Policy::none())
+    easy_harvest_http::client_builder(Limit::Whole(REQUEST_TIMEOUT))
+        .redirect(reqwest::redirect::Policy::none())
 }
 
 /// The builder for a stub server on this computer: plain HTTP, whatever proxy the computer has.

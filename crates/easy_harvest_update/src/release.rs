@@ -1,8 +1,13 @@
 //! The release check: is a newer release (stable, or on the test channel also beta) on GitHub, and where is its binary?
 
+use easy_harvest_http::Limit;
 use serde_json::Value;
+use std::time::Duration;
 
 use crate::installer::{UpdateAssets, UpdateError, find_update_assets, http_get};
+
+/// A check runs unasked, so it gives up early. Not measured.
+const CHECK_LIMIT: Limit = Limit::Whole(Duration::from_secs(10));
 
 /// The most bytes read of an answer. The test channel asks for 30 releases, and GitHub takes up to
 /// 125,000 characters of notes for each.
@@ -172,7 +177,7 @@ pub async fn newer_release(
 ) -> Result<Option<(String, Option<UpdateAssets>)>, UpdateError> {
     let current = parse_semver(app_version)
         .ok_or(UpdateError::Build("its version is not a release version"))?;
-    let answer = http_get(url, 10, app_version, "application/vnd.github+json").await?;
+    let answer = http_get(url, CHECK_LIMIT, app_version, "application/vnd.github+json").await?;
     let body = easy_harvest_http::read_up_to(answer, MAX_ANSWER_BYTES)
         .await?
         .ok_or(UpdateError::AnswerTooLarge)?;

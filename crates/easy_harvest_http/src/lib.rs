@@ -9,13 +9,30 @@ use std::time::Duration;
 /// instead of after the whole-request limit.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The builder of every HTTP client of the app: `timeout` for the whole request, the connect
-/// limit, HTTPS only.
-pub fn client_builder(timeout: Duration) -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .timeout(timeout)
+/// How long a request may take.
+#[derive(Debug, Clone, Copy)]
+pub enum Limit {
+    /// From the start until the last byte of the answer.
+    Whole(Duration),
+    /// Without a byte from the server. For a long download, which on a slow line is not wrong as
+    /// long as it goes on; the reader limits its size.
+    Silence(Duration),
+}
+
+/// The builder of every HTTP client of the app: the `limit` of a request, the one for connecting,
+/// HTTPS only, no `Referer`.
+///
+/// A host that a request is redirected to need not know the address before. The caller says which
+/// redirects are followed.
+pub fn client_builder(limit: Limit) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .https_only(true)
+        .referer(false);
+    match limit {
+        Limit::Whole(limit) => builder.timeout(limit),
+        Limit::Silence(limit) => builder.read_timeout(limit),
+    }
 }
 
 /// Makes the builder of a client, with the settings of the computer at that moment.

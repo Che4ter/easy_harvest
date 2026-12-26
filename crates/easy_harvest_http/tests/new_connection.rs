@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use easy_harvest_http::{HttpClient, client_builder, nothing_was_sent};
+use easy_harvest_http::{HttpClient, Limit, client_builder, nothing_was_sent};
 
 /// Nobody listens there.
 const DEAD: &str = "127.0.0.1:9";
@@ -80,7 +80,7 @@ impl ProxySetting {
     fn client(&self) -> HttpClient {
         let setting = self.clone();
         HttpClient::new(move || {
-            let builder = client_builder(Duration::from_secs(20))
+            let builder = client_builder(Limit::Whole(Duration::from_secs(20)))
                 .https_only(false)
                 .no_proxy();
             match setting.0.lock().unwrap().as_deref() {

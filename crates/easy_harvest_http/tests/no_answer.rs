@@ -7,7 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use easy_harvest_http::{client_builder, no_answer_text};
+use easy_harvest_http::{Limit, client_builder, no_answer_text};
 
 const NOT_REACHED: &str =
     "Harvest cannot be reached. Check your internet connection, VPN or proxy.";
@@ -34,7 +34,7 @@ fn answer(stream: TcpStream, status: &str) {
 
 /// The text for a request to `https://<address>` that fails, through `proxy` if there is one.
 async fn text_of(address: &str, proxy: Option<&str>) -> String {
-    let builder = client_builder(Duration::from_secs(20)).no_proxy();
+    let builder = client_builder(Limit::Whole(Duration::from_secs(20))).no_proxy();
     let builder = match proxy {
         Some(proxy) => builder.proxy(reqwest::Proxy::all(format!("http://{proxy}")).unwrap()),
         None => builder,
