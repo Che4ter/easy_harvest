@@ -3,7 +3,7 @@ Spec review: ready for the owner (2026-12-26, three independent rounds against t
 
 # Carryover from facts: design
 
-**Date:** 2026-12-26 · **Status:** draft, nothing is built · **Size:** project
+**Date:** 2026-12-26 · **Status:** built, not released · **Size:** project
 Decision record: a new ADR-0008 replaces from [ADR-0007](../../decisions/0007-pensum-history.md) the point "The computed
 carryover moves into the new file" and amendments 2 and 3. The pensum by date, the file of its own and extra vacation stay.
 

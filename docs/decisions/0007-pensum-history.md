@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; partly superseded by ADR-0008 (the computed carryover in the file, amendments 2 and 3)
 date: 2026-12-23
 decision-makers: owner
 category: data

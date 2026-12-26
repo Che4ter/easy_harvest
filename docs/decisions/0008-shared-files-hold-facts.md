@@ -41,11 +41,23 @@ Chosen: (B).
   `pensum_history.json`.
 * **One function calculates what each year starts with**, for pages, team cards, settings and setup. Its result cannot
   be written to a file.
-* **Past years are read from Harvest at each start and once a day.**
+* **Past years are read from Harvest at each start and once a day**, by every computer for itself, and kept in memory.
 * **Carryovers that v1.13.0 calculated stay as fixed figures** until somebody removes them, because nobody knows with which
   pensum it did that. No new ones come.
-* **The data folder has a schema version.** An app that is too old for a folder says so and changes nothing in it.
+* **The data folder has a schema version**, `schema.json`, one for all its files. An app that is too old for a folder
+  says so and changes nothing in it. The number is looked at right before each write.
 * **There is no operation beside v1.13.0.** The fields of older versions are read once, at the import. All computers are updated.
+* **A folder with data and without `settings.json` is not used** from the settings page, as in the setup: the settings
+  can be on their way.
+
+Rules for `employment.json`:
+
+* A change of two computers is merged by field. A figure is one value: the last save wins as a whole.
+* Damaged or unreadable, or missing although `schema.json` or the mark `employment_since` says it was there: no
+  balance and no save. The user can try again or start a new history.
+* A file that goes missing while the app runs does not take away what was read; a save writes it anew after a minute.
+* An import never replaces an entry. Only "Remove" in this app deletes one of a member.
+* No figure depends on two saves: a form with two files saves `employment.json` first, and nothing is taken back.
 
 This replaces from ADR-0007 the point "The computed carryover moves into the new file" and amendments 2 and 3. The
 pensum by date, the file of its own and extra vacation days stay.

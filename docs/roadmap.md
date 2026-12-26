@@ -17,6 +17,7 @@ Released with v1.13.0 (2026-12-17).
 | Item | What |
 |---|---|
 | Pensum history and half vacation days | [design](superpowers/specs/2026-12-22-pensum-history-design.md), [ADR-0007](decisions/0007-pensum-history.md) |
+| Carryover from facts | [design](superpowers/specs/2026-12-26-carryover-from-facts-design.md), [ADR-0008](decisions/0008-shared-files-hold-facts.md): the data folder holds what was entered, every computer calculates the carryover; schema version of the folder |
 | Extra vacation days | [design](superpowers/specs/2026-12-23-extra-vacation-design.md), [ADR-0007, amendment 1](decisions/0007-pensum-history.md#amendment-1-2026-12-23-extra-vacation-days) |
 | First-time setup | [design](superpowers/specs/2026-12-23-setup-flow-design.md): five pages, the balance is shown before anything is saved; who uses the app already is asked once since when to count |
 | Bookings page | find and check the bookings of projects |

@@ -1,8 +1,8 @@
-> **Status (2026-12-23):** current — for users: updates, data folder, working hours, pensum, vacation days, carryover, bookings, team lead mode, and help for macOS and Linux.
+> **Status (2026-12-26):** current — for users: updates, data folder, working hours, pensum, vacation days, carryover, bookings, team lead mode, and help for macOS and Linux.
 
 # Usage
 
-- [Updates](#updates), [without a network](#without-a-network), [data folder](#data-folder), [token](#token)
+- [Updates](#updates), [without a network](#without-a-network), [data folder](#data-folder), [an app that is too old](#update-easy-harvest-first), [token](#token)
 - [Work days and working hours](#work-days-and-working-hours), [pensum](#pensum), [vacation days](#vacation-days), [extra vacation days](#extra-vacation-days)
 - [Carryover](#carryover), [Recalculate All](#recalculate-all)
 - [Bookings](#bookings), [team lead mode](#team-lead-mode)
@@ -22,7 +22,13 @@ A check that fails shows no message. The reason is in the [log](it.md#where-thin
 
 ### Several computers
 
-**If several computers share one data folder, close the old version on all of them first, then update them all.** A v1.13.0 that still runs overwrites the settings, the team and the overtime adjustments. What you entered in the new version is then lost.
+**If several computers share one data folder, update all of them, one after the other.** Close the old version on all of them first. Update one, wait until the folder has synced, then start the next one.
+
+The first start takes the pensum, start day, vacation days and carryover over by itself. From then on:
+
+- What you change in an older version in pensum, start day, vacation days or carryover does not count in the new one. Enter it here again.
+- An older version that still runs can undo changes of the full-time week, the vacation tasks, overtime corrections and the team. A team member you removed can come back this way.
+- The new version says so when it notices it: "An older version of Easy Harvest is still used with this folder. …" An older version does not say anything about it.
 
 If you update from v1.13.0 or older in January, read [Recalculate All](#recalculate-all) too.
 
@@ -40,7 +46,9 @@ A red banner says what did not work. It goes away when it works again, when you 
 
 ## Data folder
 
-The data folder holds your settings, pensum history, favorites, work days, templates, overtime adjustments, project budgets and team settings, as JSON files. If it is in OneDrive or Dropbox, all your computers have the same data. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
+The data folder holds your settings, pensum, vacation days, carryover, favorites, work days, templates, overtime adjustments, project budgets and team settings, as JSON files. If it is in OneDrive or Dropbox, all your computers have the same data. A change is applied to what the file holds at that moment, so the changes of two computers both stay.
+
+`employment.json` holds what you or your company entered: start day, pensum, vacation days per year, extra vacation days and the carryovers that are fixed figures. No balance is stored. Every computer calculates it from this file and from Harvest.
 
 You can change the folder in **Settings → Data Folder**. The app copies all files to the new folder. If that folder already holds Easy Harvest data, this data is used and nothing is overwritten. The files in the previous folder stay where they are.
 
@@ -50,9 +58,28 @@ Where the folder is if you did not choose one, and where the app keeps the rest:
 
 ### The folder has no settings
 
-If the first page of the setup says that there are files of Easy Harvest in the folder but no settings, OneDrive may still be loading. Wait. The page looks again by itself. **Settings → Data Folder** does not change to such a folder either: try again later, or choose an empty folder if the settings are really gone.
+A folder that has files of Easy Harvest but no `settings.json` is not used, because OneDrive may still be loading it. **Settings → Data Folder** does not change to it: wait and try again, or choose an empty folder if the settings are really gone.
 
-**Set up anew** is only for settings that are really gone. Your pensum stays, and the old history is kept as `pensum_history.json.before-setup`.
+The first page of the setup says "There are files of Easy Harvest in this folder, but no settings." and looks again by itself. **Set up anew** there is only for settings that are really gone. Your pensum with its changes and your extra vacation days stay, and the app asks again when you started and what you had left. A copy of the file of before is kept as `employment.json.before-setup`.
+
+### The file with your pensum is missing or damaged
+
+If `employment.json` is damaged, cannot be read, or is not there although the folder had one, the app shows no balance. The Day page shows no target and no bar. Booking and the work day go on.
+
+**Settings → Pensum** says what is wrong:
+
+- **Try again** reads the file again. The app also looks by itself when you open a page.
+- **Start a new history** writes a new file from what the settings and the team list still hold: for an update from an older version, the values of the day of the update, with one pensum for all days. Changes and extra vacation days entered before are lost. A damaged file is kept as `employment.json.corrupt`. For a missing file the app asks first, because the folder may still be syncing.
+
+If the file only disappears while the app runs, the app goes on with what it has read. When `settings.json`, `team_settings.json` or `overtime_adjustments.json` cannot be read, there is no balance either, and the app says which file it is. Without a file `overtime_adjustments.json` there are no corrections.
+
+A team member for whom the file has no entry has no figures, and their card says why.
+
+### Update Easy Harvest first
+
+The folder notes in `schema.json` which version its files are for. If a newer version on another computer has changed them, this app writes nothing there and shows one page, **Update Easy Harvest first**, in place of all others. Update the app with the button on that page. It also offers test versions. **All releases** opens the releases page, **Choose another folder** leads to another one.
+
+If `schema.json` itself is damaged, the page offers **Try again** and **Use this folder anyway**. Use the second one only if no newer version uses this folder, because this one could damage its files.
 
 ## Token
 
@@ -72,7 +99,7 @@ Entries that are locked, billed or waiting for approval in Harvest cannot be cha
 
 ## Pensum
 
-**Settings → Pensum** lists the pensum since the start and every change with its date. You can enter a change ahead. Earlier days keep their pensum. If a change affects past years, their carryover is calculated again.
+**Settings → Pensum** lists the pensum since the start and every change with its date. You can enter a change ahead. Earlier days keep their pensum. If a change affects past years, their carryover follows at once, except behind a figure [taken over from an older version](#carryover).
 
 If your pensum changed before you started with this list:
 
@@ -89,41 +116,47 @@ A booking that may be right already, for example 4.1 h after a change from 100 t
 
 Vacation days that were not taken stay days when the pensum changes.
 
-Another number of vacation days per year counts from the current year on. A past year keeps the number it was calculated with. If an older version calculated it, it keeps the number set at the first start of this version. [Recalculate All](#recalculate-all) applies today's number to past years too.
+Another number of vacation days per year counts from the current year on. A past year keeps its own. [Recalculate All](#recalculate-all) applies today's number to past years too.
 
 If you quit the app while it books vacation, it waits until the booking is done, at most five minutes (Windows and Linux). If the booking fails, the app stays open and says why. When the computer shuts down, the app cannot wait. Then look at the **Vacation** page at the next start: some days may be missing.
 
 ## Carryover
 
-What is left at the end of a year goes into the next one. The app calculates it.
+What is left at the end of a year goes into the next one. The app calculates it each time from your start day, pensum, vacation days, corrections and bookings, so a change shows at once.
 
-**Settings → Carryover** takes the figure your company gives you, or what you had left before you started with the app: vacation in days, overtime in hours. Use a minus for days you took too many or hours you owe. This figure counts in place of the calculated one, also after **Recalculate All**. The days stay the same when the pensum is corrected.
+**Settings → Carryover** lists what each year starts with. Three kinds of figures can stand there:
 
-If you change something in the app for a past year, the carryover follows at once. If it was taken over from an older version, it does not follow. The app says so, and what to do. A figure you typed stays without a message. What was booked late for last year in Harvest itself follows on the next day.
+- **Calculated.** The normal case. It has no buttons.
+- **Entered by you.** The figure your company gives you, or what you had left before you started with the app: vacation in days, overtime in hours. Use a minus for days you took too many or hours you owe. It counts in place of the calculated one, also after **Recalculate All**. The days stay the same when the pensum is corrected.
+- **Taken over from an older version.** It is what v1.13.0 showed, and it stays until you remove it. If you change something before it, a banner says that the change is not in it.
+
+A fixed figure has a delete button. Without the figure the year is calculated.
+
+### Past years
+
+The app reads your past years from Harvest at each start and once a day. Until they are there, the pages show "Loading earlier years…" in place of the balance. If Harvest does not answer, they show "Earlier years are missing" with **Refresh**, and the app tries again by itself. **Refresh** also reads again what was changed in Harvest itself. In team lead mode the same applies to each member, one after the other, so the first time takes a while.
 
 ### Since when the app counts
 
-The app has to know since when to count. Without that nothing is carried into a new year. If it does not know, a yellow bar asks at every start until you answer. Click **Answer**, check the figures and click **Start**. Years before that day show no balance any more.
+The app has to know since when to count. Without that nothing is calculated: only the fixed figures count, and a year without one starts with 0. A yellow bar asks at every start until you answer. Click **Answer**, check the figures and click **Start**. Years before that day show no balance.
 
-You can change the day later in **Settings → Counts from**.
+You can change the day later in **Settings → Counts from**, but not empty it.
 
 If almost nothing is booked in Harvest for the first years, the app counts missing hours for them. It says so on the **Overtime** page and in **Settings → Carryover**. Click the button below the text, for example **Count from 2024**.
 
 ### Recalculate All
 
-This button in **Settings → Carryover** calculates all years again, with your list of pensum changes and today's vacation days per year. Figures you typed stay.
+This button in **Settings → Carryover** removes the figures taken over from an older version, except the one of your first year, and gives all past years today's vacation days per year. Figures you typed or confirmed at the yellow bar stay. Without a [start day](#since-when-the-app-counts) the button changes nothing.
 
 **First enter earlier changes of your pensum with their date.** Without them the app calculates all years with today's pensum, and the overtime is wrong.
 
 You need the button in these cases:
 
 - You updated from v1.13.0 or older in January. The app takes over the carryover that the old version calculated on 1 January. What you book for December afterwards is missing in it. Press the button once when December is complete.
-- The app says that a change is not in the carryover, and names this button.
-- Something was changed in Harvest itself for a year before last year.
+- The app says that a change is not in a carryover, and names this button.
+- Something was changed in Harvest itself before a figure taken over from an older version.
 
 Team leads press it on the card of each member too.
-
-The button does not change figures that you confirmed when you answered the yellow bar: they count as typed. If the app does not know [since when to count](#since-when-the-app-counts), the button also leaves the first carryover as it is. Correct these figures in **Settings → Carryover**.
 
 ## Extra vacation days
 
@@ -131,7 +164,7 @@ The button does not change figures that you confirmed when you answered the yell
 
 **If you raised the vacation days per year for such days before, the days would count twice.** Set them back first, then add the entry. For a past year press [Recalculate All](#recalculate-all) afterwards.
 
-v1.13.0 and older do not count the extra vacation days. On the same data folder they leave the list as it is.
+v1.13.0 and older do not count the extra vacation days.
 
 ## Bookings
 
@@ -143,13 +176,14 @@ Choose a project first. The page begins with your own bookings of this month. Ch
 
 **Settings → Team Lead Mode** adds the **Team** page. Only Harvest administrators see this switch.
 
-- Add the members in the settings, each with pensum, vacation days and the day from which the app counts (**Counts from**). The app calculates their carryover. The Team page shows their overtime and their vacation booked and remaining, calculated from their Harvest entries.
+- Add the members in the settings, each with their pensum. They start with your number of vacation days per year. The app looks in Harvest for the day of their first booking and enters it as **Counts from**. Check it on their card: it can be changed, but not emptied. The Team page shows their overtime and their vacation booked and remaining, calculated from their Harvest entries.
+- If a member's entries are still in the folder when you add them again, they count again. The app says so if another pensum is typed.
 - A member has the same list of pensum changes as you. What you enter there does not change the member's own app.
 - A member without own vacation tasks uses yours.
 - **Impersonate** shows the app as this member sees it, read-only. You cannot book or change anything for the member.
 - A project budget can count the hours of **Me + team**.
 
-The app shows only what Harvest gives to your token. The names and values of the members are stored in `team_settings.json` and `pensum_history.json` in your data folder. Whoever can read this folder can read them. The app does not tell the members.
+The app shows only what Harvest gives to your token. The names and values of the members are stored in `team_settings.json` and `employment.json` in your data folder. Whoever can read this folder can read them. The app does not tell the members.
 
 ## macOS does not open the app
 

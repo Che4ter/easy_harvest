@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — runtime view of startup, booking time and self-update in easy_harvest (arc42 chapter 6).
+> **Status (2026-12-26):** current — runtime view of startup, past years, the schema version, booking time and self-update in easy_harvest (arc42 chapter 6).
 
 # Runtime view
 
@@ -41,7 +41,8 @@ its data is not shown, and the banner advises to update the app.
    and then notes it there; the icon is installed after that too. If the log
    itself cannot be started, the data folder section of the settings and the
    first page of the setup say so.
-2. `EasyHarvest::new` loads bootstrap config, settings, the current month's work
+2. `EasyHarvest::new` loads the bootstrap config and looks at the number of the data folder
+   ([Schema version](#schema-version-of-the-data-folder)). Then it loads settings, the current month's work
    days, favorites, templates and the other stores from the data directory. It opens the window,
    which says "Starting…" until the API token is read from the OS keyring off its thread
    (next section): the system may ask for a password first. A token in the plaintext file `harvest_token` of an
@@ -55,21 +56,11 @@ its data is not shown, and the banner advises to update the app.
    day; the banner names that day, because another computer may have ended it
    and the sync may still be on its way. Every file that is damaged or cannot be
    read is named in the banner too, and so is a chosen data folder that is not
-   there. Then the pensum history gets an entry for everyone who has none, made
-   from the fields of older versions, but only from settings and team files that
-   were read. What older versions read is updated from it, and a file is
-   written only when something changed. Where an older version changed the first
-   work day or the full-time week, the carryovers are calculated
-   again and until then not copied over its values. When the history is damaged, cannot be
-   read or is missing although `pensum_history_since` is set, no balance and no
-   vacation is calculated and nothing writes its file until it can be read, which each look at
-   the folder tries again, or the user chooses "Start a new history" in the settings or on the
-   page with the usual values. For a missing file the banner says that the folder is probably still syncing, and
-   "Start a new history" asks first.
+   there. Then `employment.json` is read, and everyone who has no entry in it is
+   imported ([The facts](#the-facts)).
 3. With a token and an account id it builds a `HarvestClient` and opens the day
    page; otherwise it opens settings. It starts the background tasks (fetching the user, entries, project assignments and the
-   update check). Once the user is known, the carryover jobs start
-   ([Carryover jobs](#carryover-jobs)).
+   update check). Once the user is known, the past years are asked for ([Past years](#past-years)).
 
 The zone of the system is read with every message. When it is set but cannot be read, the app counts
 in UTC, which can put work times and the change of day off by hours: a notice says so as long as it
@@ -122,122 +113,104 @@ counts as soon as work follows that can be cut off. Work that fails ends the wis
 is on no thread of the blocking pool, because the runtime waits for the end of those. While the app starts, quitting ends it at once. An update is not installed during
 the work. Unit tests run such work at the end of `update`, unless `is_real` is set.
 
-## Carryover jobs
+## The facts
 
-`start_carryover_job` (`src/app/carryover.rs`) is the one way a carryover is calculated: at
-start, on each new day while the app runs, after an own booking of a past year was made, changed or
-deleted, after a change of the data folder, after a change
-of the pensum, the first work day, the full-time week or the vacation tasks, after a carryover was
-typed or deleted, after an adjustment or an extra vacation day of a past year was added or deleted,
-after vacation bookings were corrected, when a result is outdated or a year is missing, and
-for "Recalculate All". One job per person reads all years it needs in one task, in order, each
-continuing from the one before; `years_to_compute` says which. Members are calculated only in team lead mode, and all of them when
-it is switched on. They are calculated one after the other, so the 100 requests Harvest allows in
-15 seconds last; a 429 is waited for by the client.
+`employment.json` holds what a person entered or a company decided
+([ADR-0008](../decisions/0008-shared-files-hold-facts.md)): for the user and each member the first
+work day, the pensum by date, the vacation days per year with their changes, the extra vacation days
+and the fixed figures a year starts with (`Employments` in `state/employment.rs`). A figure is
+`typed` or `imported` (calculated by an older version). `PensumState` (`src/app/pensum/facts.rs`)
+holds the file, or the reason why it cannot be used.
 
-1. Nothing remembers that a past year changed. `outdated_from` (`src/app/pensum/due.rs`) compares
-   the note in each result (below) with what applies now and says the first year that differs. That
-   one and all after it are due.
-2. The job takes over the settings and, for the user, the adjustments, for a member the team. So it
-   also counts what another computer changed.
-3. The answer replaces all its years with their notes. An answer
-   counts only for the job that runs now: a newer job, log out, another data folder and removing
-   the member stop the requests and drop the answer. After an error nothing is stored, the
-   years stay due and the banner says so. An answer that cannot be saved counts as an error too. The next
-   start and the next day try again. The jobs of a new day that failed also get a second try after
-   five minutes, because the computer may have just woken up without a network. The banner has one line for the user and one for the whole team. A new cause
-   replaces the user's line, and a success removes only these lines.
-4. After the save the files are read again. When a result is outdated by then, the job runs once
-   more, not a third time.
+The facts change in one way, `save_facts` (`src/app/pensum.rs`): it takes over what other computers
+wrote, imports who has no entry, applies the change and saves. Only what is saved is in memory
+afterwards.
 
-A new day starts the jobs of everybody as a start does, so what was booked late for last year counts
-although the app stays in the tray for weeks. For an older year only the app's own bookings are
-known: `follow_own_booking` (`src/app/late_booking.rs`) makes the results after their year stale and starts the user's job.
-A carryover taken over from an older version stays in both cases. After an own booking before it
-the banner says that it does not count and that "Recalculate All" counts it. Without a start day
-nothing calculates the first known carryover; then the line asks for the right figure. The line goes
-as soon as that carryover was calculated in any way or another start day is saved. A deletion that
-Harvest refuses gives no line. Nothing is calculated or said before a carryover the user typed, also
-when only the pensum history still has it (`typed_years_of`): an older version on another computer
-can write its settings back without the entry.
+**Import** (`src/app/pensum/import.rs`, `state/employment/import.rs`). Somebody without an entry gets
+one from `settings.json` or `team_settings.json`: start day, pensum and vacation days as they are,
+typed carryovers as `typed` in hours, calculated ones as `imported` in days with the pensum of that
+moment. With a known start day a calculated zero is left out. An entry that is there is never
+replaced. Nothing else reads the fields of older versions. A new folder and a new member get them
+once, because v1.13.0 takes a file without them for a damaged one.
 
-Each result also notes what its year was calculated with (`calculated_with`): the pensum of the
-year, the extra vacation days, the sum of the adjustments, the vacation tasks (of a member without
-own ones those of the team lead), the first work day with the full-time week (`computed_for`) and
-what the year itself started with (`carried`), so that each
-year builds on the one that stands before it, also when two computers wrote them. When something
-else applies to a past year now, it is outdated, however the change came in: also when an older
-version made it. A change that is taken back before the job leaves the results as they are, except one
-of the pensum. That and the extra days are in the same file as the results. The others are compared only while the last
-look at their file could read it (`JustRead`), that is at the start, at each look at the folder and
-for each job. A result without a note counts as calculated with what applies when
-it is first read, and gets its note then.
+**Order of writes.** `schema.json`, then `employment.json`, then the mark `employment_since` in
+`settings.json` and `team_settings.json`. A form with values of two files saves `employment.json`
+first; when the second file cannot be saved, the form stays open and the next press saves the rest.
+Nothing is taken back, and no figure depends on two saves. A setup in a folder without an entry for
+the user saves the settings first: the next start imports the same person from them. So does the work profile
+that is saved in place of a damaged `settings.json`. A new member is
+saved in `employment.json` first, then in the team.
 
-What no note can tell makes the results `stale`, a field of each result: a late own booking,
-corrected vacation bookings, "Recalculate All", an adjustment that is changed here, other typed days
-and a changed pensum, which also counts after a year without a result. Such a result stays stale
-until somebody who knows it has calculated it again.
+**When the file cannot be used.** It is damaged (also without `members`, `figures` or `changes`),
+unreadable, or missing although `schema.json` or `employment_since` says it was there: no balance,
+no save, and "Try again" or "Start a new history". The same holds while `settings.json`,
+`team_settings.json` or `overtime_adjustments.json` cannot be read, without a new history. A file
+that goes missing or cannot be read while the app runs leaves what was read in memory, and the banner
+says so once. While the pensum is not known the day page has no target and no bar.
 
-Without a first work day the calculation begins with the first known carryover. One that was taken
-over from an older version says nothing of what came before it, so another full-time week or
-other vacation tasks leave it as it is. One that was calculated here follows. That the first work day
-is lost is no reason to calculate a year again. A year in which it lay after 1 January is not
-calculated at all until there is one again; the result of the first work year notes the day at once
-(`remove_before_start`)
-([ADR-0007](../decisions/0007-pensum-history.md), amendment 3). The card of a
-member names the first year that waits, also one that was deleted meanwhile (`waiting_for_start`).
+**Older versions.** v1.13.0 does not know `employment_since` and drops it from each file it saves.
+`follow_older_version` (`src/app/older_version.rs`) then says in the banner that an older version is
+still used; closing the line notes the mark again.
 
-A carryover the user typed is an entry in the settings, in hours, with its days in the pensum
-history (`typed_vacation`). `PersonPensum::vacation_days_into` gives the days: the typed ones while
-the entry holds the hours written with them, otherwise those the hours are worth on 1 January.
-`carried` notes and compares days, so a corrected pensum changes the hours of a typed carryover and
-not its days.
+## Past years
 
-The files of a synced folder can arrive one after the other, so a note holds only what was read.
-Without `settings.json` or the team file nothing is noted for the people in it. The adjustments
-stay open in the note until their file can be read. Nobody who never entered one has that file;
-when it is still missing a week after the first start with a history (`pensum_history_since`), it
-counts as empty (`AdjustmentsFile::Gone`), also for a computer that still has adjustments in memory.
-Years that lead to a figure taken over are not compared with it. Until then an adjustment that an older version enters for a
-year this version never calculated cannot be told from a late file and needs "Recalculate All".
+What a year starts with is calculated by `year_starts` (`easy_harvest_core::carryover`) each time a
+page is drawn: its figure, else what is left of the year before. No result is kept, in memory or in a
+file. A year whose bookings are not loaded gives no result, and neither do the years after it, up to
+the next figure. Without a start day only the figures count.
 
-Each computed carryover holds the vacation days per year it was calculated with; one taken over
-from the files of an older version holds the number that was set at that moment. `year_inputs`
-(`src/app/person.rs`) uses that number for its year again once the year is past. Another number in
-the settings thus counts from the current year on; only "Recalculate All" and deleting a carryover
-use it for past years.
+The bookings are kept in memory as hours by day and task (`BookedHours`), by person and year
+(`PastYears` in `src/app/past_years.rs`). One condition, checked after each message in
+`load_missing_years` (`src/app/past_years/loading.rs`), starts the requests: a past year is needed,
+is not loaded or is due to be read again, and no request for it runs. So it does not matter why a
+year is missing.
 
-Until the answer arrives the old values are shown with "Carryover is being updated". While a year is
-outdated and no job runs, for example after an error, the note is "Carryover is not up to date"
-(`carryover_note`).
+- One request per person covers the first year to last year. The user comes first, then the members
+  one after the other, in team lead mode or while a member is shown. Harvest allows 100 requests in
+  15 seconds; a 429 is waited for by the client.
+- Loaded years are due again on a new day, after "Refresh" or "Recalculate All", after an own booking
+  of a past year was made, changed or deleted, and at the end of a correction of bookings. The
+  bookings before count until the answer comes. What a page loads for its own year counts for a past
+  year only when it was asked for in a later one.
+- After an error the next try waits five minutes, then an hour each. The banner has one line for the
+  user and one for the members.
+
+While a needed year is not loaded, Overtime and Vacation say "Loading earlier years…", or after an
+error "Earlier years are missing" with "Refresh". The team page counts the members that are through.
+
+A figure taken over from an older version stays when something before it changes. The banner says so
+(`note_not_counted` and `note_shared_not_counted` in `src/app/late_booking.rs`). "Recalculate All"
+removes these figures, except that of the first year, and gives all years today's vacation days.
 
 ## Changes of another computer
 
 The app can stay in the tray for weeks while another computer changes the same folder. On each new
 day, when a page is opened and when the window is shown from the tray, `follow_other_computers`
-(`src/app/pensum/other_computers.rs`) takes over the team, the adjustments, `pensum_history.json`
-and the settings:
+(`src/app/pensum/other_computers.rs`) looks at the number of the folder, then takes over the team,
+the adjustments, `employment.json` and the settings, and imports who is new:
 
-1. What changed follows in memory: the day target, the vacation page, the fields older versions
-   read, a balance on screen. A list of bookings with the old hours, or their correction, ends. An
-   open form stays and is checked against the new list when it is saved.
-   The profile form shows the new values, but a field in which something else is typed stays
-   (`follow_profile`); a save that finds them does the same.
-2. An outdated or a missing year starts the job of that person, unless one runs or the last one
-   failed today; on a new day everybody's job starts anyway. When another year than before is the
-   first outdated one, it starts in any case. While bookings are corrected the user's own results
-   become stale at each look: the other computer calculated with half of them.
-3. A file is written only when something is left to change, for example the copy of a planned pensum
-   that comes into force today.
+1. What changed follows in memory: the day target, the balances, which are calculated when drawn,
+   the profile form (a field in which something else is typed stays, `follow_profile`). A list of
+   bookings with the old hours, or their correction, ends. An open form stays and is checked against
+   the new list when it is saved.
+2. A file is written only when somebody has no entry yet or a mark is to be noted.
 
 A file that is missing, damaged or half synced changes nothing in memory and is not written. The
-banner says so once, and the next of these moments tries again.
+banner says so once, and the next of these moments tries again. An `employment.json` that could not
+be used is read again at each of these moments too.
 
-A history that could not be used at the start is read again at each of these moments too
-(`PensumState::read_again`). Once it is there, the app goes on as after a start with it: it
-compares the results with the settings and the team, removes who was removed meanwhile, starts all
-carryover jobs, last year included, and closes the banner. What is typed in the profile form stays. The
-page with the usual values says when the pensum is another one than it showed.
+## Schema version of the data folder
+
+`schema.json` says which format the files of the folder have: `{ "version": 1 }`
+(`easy_harvest_store::schema`). The app reads it at the start, when a folder is chosen, at each look
+at the folder, and right before each write into it. A folder gets the number with its first
+`employment.json`; a lower one is raised before anything else is written.
+
+With a higher number the app writes nothing in the folder and asks Harvest for nothing. One page
+takes the place of all others (`src/app/schema.rs`, `ui/schema_view.rs`), with the update, the link
+to all releases and another folder. A damaged number offers "Try again" and, after a question,
+"Use this folder anyway". A number that cannot be read offers "Try again". `schema/gate.rs` says for
+every message whether it counts meanwhile.
 
 ## Setup
 
@@ -248,7 +221,7 @@ and the credential store are written. After a restart the setup begins with the 
 that everybody sees which one it is; with a stored token the page for it is left out.
 
 - `update_in_setup` lets through only the messages the setup needs. There are no tabs, no saves,
-  no carryover jobs and no midnight split, and the tray menu has no work day.
+  no requests for past years and no midnight split, and the tray menu has no work day.
 - The folder is looked at (`setup/look.rs`) on every clock tick, when the window is shown, after the
   connection and before the last button, without a trace: a half file gets no backup.
 - Only "Yes" and "Start" look in `update`, so that nothing comes between the look and what follows
@@ -258,8 +231,8 @@ that everybody sees which one it is; with a stored token the page for it is left
 - The notices of the window (no time zone, waiting before the end, no connection) stand above the
   page as they do above the others.
 - "Continue" during a look goes on when the look answers.
-- A look also reads the overtime adjustments, which the balance on the last page needs. Nothing is
-  read after the other messages.
+- A look also reads `employment.json` and the overtime adjustments, which the balance on the last
+  page needs. Nothing is read after the other messages.
 - A chosen folder that is gone is told and not created again, also the default one and also when it
   goes away during the setup (`SetupState::chosen`).
 - A `settings.json` that has arrived wins over everything typed: "This folder is set up already."
@@ -267,26 +240,21 @@ that everybody sees which one it is; with a stored token the page for it is left
   the settings is taken if the token has it; else the last page says what "Start" changes.
 - Files of the app without settings mean that the folder may still be loading. The setup stays on
   page 1 or goes back there, also from the last page, until the settings are there or the user
-  chooses "Set up anew". That choice counts for this folder and not for a pensum history that comes
-  later.
-- The last page shows the balance up to yesterday before anything is saved. `preview_inputs` puts
-  what was typed into the settings and the history in memory, picks the years as a
-  carryover job does, and puts everything back (`EasyHarvest::try_out`). The bookings go through
-  `compute_years` and `load_year`, the functions behind the jobs and the pages. It is asked for
-  again when what it is calculated from changes, and an answer for older values is not used.
-  Without an answer from Harvest the setup can be finished all the same: after an error at once,
-  else after ten seconds (`PATIENCE`), while the request goes on.
+  chooses "Set up anew". That choice counts for this folder and not for an `employment.json` that
+  comes later. The settings page does not change to such a folder.
+- The last page shows the balance up to yesterday before anything is saved. It calculates with
+  `year_starts` from what was typed (`draft_facts`) and the bookings it asks for itself. They are
+  asked for again only when other years or another day are needed. Without an answer from Harvest the
+  setup can be finished all the same: after an error at once, else after ten seconds (`PATIENCE`),
+  while the request goes on.
 - The links on the last page lead back to the page where a line was entered (`change_on`). On a
   second computer there are none.
-- "Start" looks into the folder once more, saves the history and then the settings, and reads the
-  whole folder as a start does (`start_with_folder`). When a save fails, the page stays with what
-  was typed. If the history was new and only the settings failed, its file is removed again
-  (`pensum_history::take_back`), as it would look like the first file of another computer. It is
-  moved aside and compared first, so a history that arrives in the same moment stays. When a second
-  one arrives before the first is put back, the newer one stays and the other is kept as
-  `pensum_history.json.other-computer`.
-- After "Set up anew" today's pensum of the history stays. "Start" first copies the file to
-  `pensum_history.json.before-setup`, because the new first work day can take years out.
+- "Start" looks into the folder once more, writes the number, saves the facts and the settings in
+  the order of [The facts](#the-facts), and reads the whole folder as a start does
+  (`start_with_folder`). When a save fails, the page stays with what was typed.
+- After "Set up anew" the pensum with its changes and the extra days of the user stay, the start day
+  and the carryovers are asked again. "Start" first copies the file to
+  `employment.json.before-setup`.
 
 Whoever has settings never sees the setup. After a log out they connect on the same page, with the
 tabs, and confirm the values only when it is another account or person. The day the app counts from
@@ -299,12 +267,10 @@ Whoever is logged in and has no start day sees a bar on every page until it is a
   stored value with all its digits, so whoever confirms them keeps every figure of that year.
 - Page 5 compares the balance and the days left with those of today's settings, from the same
   bookings.
-- An older version on another computer can write settings without the start day and the typed
-  carryover. `restore_typed` (`pensum/due.rs`) takes the figure from the history then.
 - `FiguresOf` (`setup/question.rs`) says whose figures the fields may show. It is only in memory.
   After a log out of the user themselves nobody can tell.
 - "Back", a tab or a start day that another computer has saved end the question. Only "Start"
-  writes, through `store_profile` as after a log in.
+  writes, through `save_profile` as after a log in.
 - "Count from" beside the text about years without bookings (`empty_years.rs`) opens them for another
   year, with empty fields.
 
@@ -314,19 +280,18 @@ In the merge of the team file a change made here wins over a removal made there,
 a member who is gone would bring them back. Whoever changes something for a member therefore asks
 `is_still_in_team` first (`src/app/team/removed.rs`), which takes over the team file. When the
 member is gone, their form closes, their requests stop and the banner says that nothing was changed
-for them. The answer of a carryover job is dropped without a message. Viewing a member who is gone
+for them. Requests for their past years are stopped without a message. Viewing a member who is gone
 ends. The hours on the Projects page were counted for the old team, so they go too, also those on
 their way; an open page asks for them again (`follow_changed_team`).
 
-Their entry leaves the pensum history (`remove_entries_of` in `src/app/pensum.rs`) in two cases
-only: the member is removed in this app, or they were in the team this session knew and a team file
-that was really read does not have them any more. While the history cannot be read or saved, the
-app remembers them until it is closed and tries again.
+Their entry leaves `employment.json` (`remove_entries_of` in `src/app/pensum.rs`) only when the
+member is removed in this app. While the file cannot be read or saved, the app remembers them until
+it is closed and tries again at each look.
 
-An entry of somebody who is not in the team is otherwise left as it is, in the file and in memory:
-the two files are synced one after the other, so the team file with a new member may arrive later
-than their history. The entry is used as soon as they are in the team. Adding a member by hand
-starts a new one.
+An entry of somebody who is not in the team stays and counts nowhere: the two files are synced one
+after the other, so the team file with a new member may arrive later than their entry, and v1.13.0
+can save a team without a new member. A member who is added while their entry is still there keeps
+it, and the banner says so when another pensum was typed. Somebody who was removed here begins anew.
 
 ## After a pensum change
 
@@ -356,9 +321,8 @@ A correction goes this way, whichever button started it
 
 1. The buttons exist for the user's own bookings, not while a member is viewed. The message names
    the group and no person, so nothing can be sent for a member.
-2. Before the first request the results from the earliest past year on become stale and a running
-   carryover job is stopped. Until the correction ends no job runs for the user. So the carryover
-   follows also when the correction or the app ends early.
+2. When the correction ends, however it ends, the past years are due to be read again. A confirmed
+   change before a figure taken over from an older version is told in the banner.
 3. One booking after the other is read again and then gets its new hours, only the hours. It is
    left alone when its hours, task, date, lock or timer are no longer as listed, when it is gone,
    or when it is no vacation by the settings of that moment. Each request is a step of its own in
@@ -385,25 +349,24 @@ What is kept, all in memory, and what ends it:
 
 | Kept | Ends with |
 |---|---|
-| the list and its requests | a later save, other weekly hours, a change of another computer (nothing is sent from then on), closing it, log out, another data folder, removing the member, reading the history file anew |
+| the list and its requests | a later save, other weekly hours, a change of another computer (nothing is sent from then on), closing it, log out, another data folder, removing the member, reading `employment.json` anew |
 | the hours before each change | the same, but they stay after a later save and a change of another computer while the list is unfinished |
-| the known parts of the user's bookings | log out, another data folder, reading the history file anew |
+| the known parts of the user's bookings | log out, another data folder, reading `employment.json` anew |
 
 After an error while reading, the list shows the reason with "Try again".
 
 ## The first message after midnight
 
 `update` reads the clock before each message. When the date moved forward it runs the midnight
-split, takes over what other computers wrote and copies the pensum now in force into the fields
-older versions read (`follow_other_computers`), then handles the message, and only then moves an
+split, marks the past years as due, takes over what other computers wrote
+(`follow_other_computers`), then handles the message, and only then moves an
 idle day view to the new day, so a click acts on the day the user saw. The view stays when a form,
 an edit or a delete question is open or the message chose a date itself. When the year changed, the
 vacation, overtime, billable and projects pages go on to the new one in the same way if they showed
 the last one (`follow_new_year`); a page with an open form or question stays, and so does one on
 another year. The Bookings page reckons its period from the current day and loads again if it is
 open.
-The carryover jobs start last: all of them when the year changed, on any other new day the failed
-ones and those with an outdated or a missing year. The clock tick also runs while only the tray icon is
+After the message the past years that are due are asked for. The clock tick also runs while only the tray icon is
 shown (once a minute), so the tray menu follows the new day.
 
 ## Booking time (new entry)
@@ -542,6 +505,8 @@ whether it is shown.
      to 60 minutes), so that the computers of a company do not ask at the same moment. After a
      check that failed it is one hour plus the spread, each time: a computer that starts before its
      network is up would otherwise fail every day.
+   - While the app is too old for its data folder it checks once an hour, on the channel `Test`,
+     whatever the setting says: a test version may have raised the number.
    - It runs when the channel in the settings changes, by the toggle in Settings or by another
      computer. A change to `Stable` first withdraws an offered or failed test version;
      a stable one stays, because the check that follows can fail.

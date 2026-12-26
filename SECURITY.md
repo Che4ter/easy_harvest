@@ -15,10 +15,10 @@ The paths per system are in [docs/it.md](docs/it.md#where-things-are).
 | What | Where | Notes |
 |---|---|---|
 | Harvest Personal Access Token | the credential store of the system | never in a file. If the store refuses it, the app keeps it in memory until it is closed |
-| Settings: Harvest account ID and web address, weekly hours, vacation days, carryover, pensum history, extra vacation days with their notes, overtime adjustments with their reasons | data folder, JSON files | |
+| Settings: Harvest account ID and web address, weekly hours, pensum, vacation days, carryover, extra vacation days with their notes, overtime adjustments with their reasons | data folder, JSON files | |
 | Work days: start, breaks and end of each day | data folder, `work_days/` | |
 | Favorites, entry templates with their notes, project budgets | data folder, JSON files | |
-| Team lead mode: names and Harvest user IDs of the members, their pensum, vacation days, first work day, carryover, adjustments with reasons and extra vacation days with notes | data folder, `team_settings.json` and `pensum_history.json` | entered by the team lead |
+| Team lead mode: names and Harvest user IDs of the members, their pensum, vacation days, first work day, carryover, adjustments with reasons and extra vacation days with notes | data folder, `team_settings.json` and `employment.json` | entered by the team lead |
 | Projects, clients and tasks you can book on, with your Harvest account ID and user ID | data folder, `cache/` | |
 | Path of the data folder | settings folder, `bootstrap.json` | |
 | Log: errors and warnings with file paths and the addresses of failed requests, without the user and the dates asked for; no token and no answers from Harvest, except the name of a product the app does not know | log folder, 14 daily files | |
