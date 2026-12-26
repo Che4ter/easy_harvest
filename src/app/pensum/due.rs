@@ -499,6 +499,7 @@ pub(in crate::app) fn remove_before_start(
     });
     let into = day.year() + 1;
     let typed = person.typed_vacation.get(&into).and_then(typed_figure);
+    let has_entry = typed_years(old).contains(&into);
     if let Some(result) = person.carryover.get_mut(&into)
         && let Some(note) = &mut result.calculated_with
         && let Some(then) = &mut note.computed_for
@@ -506,8 +507,8 @@ pub(in crate::app) fn remove_before_start(
     {
         then.first_work_day = Some(day);
         result.stale = true;
-        // Typed for another start day: it is none of the figures that stay with this one.
-        result.adopted &= typed != Some(Carried::from(&*result));
+        // Typed for another start day, and no entry says that it counts for this one too.
+        result.adopted &= has_entry || typed != Some(Carried::from(&*result));
     }
 }
 

@@ -133,6 +133,35 @@ async fn a_typed_figure_goes_with_another_start_day() {
     }
 }
 
+/// With its entry in the settings the typed figure counts for the other start day too, so it also
+/// stays when both are lost once more.
+#[tokio::test]
+async fn a_typed_figure_with_its_entry_stays_with_another_start_day() {
+    let (dir, mut app) = only_in_the_history(Some(d(2023, 1, 1))).await;
+    let entry = YearCarryover {
+        holiday_hours: 16.4,
+        overtime_hours: 77.0,
+        is_user_defined: true,
+        ..YearCarryover::default()
+    };
+    app.settings.carryover.insert(2025, entry);
+    let other = Some(d(2024, 7, 1));
+    app.settings.first_work_day = other;
+    app.save_settings_or_warn();
+    calculate(&mut app, Person::Own).await;
+    assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+
+    lose_the_start_day(dir.path());
+    edit_file(dir.path(), "settings.json", |settings| {
+        settings["carryover"] = serde_json::json!({});
+    });
+    look(&mut app).await;
+    app.settings.first_work_day = other;
+    app.save_settings_or_warn();
+    calculate(&mut app, Person::Own).await;
+    assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+}
+
 /// What the user brought along on the first day is a typed figure too.
 #[tokio::test]
 async fn all_again_leaves_the_typed_figure_of_the_first_work_year() {
