@@ -13,21 +13,22 @@ step() { printf '\n==> %s\n' "$*"; }
 step "cargo fmt --check"
 cargo fmt --check
 
-# CARGO_BUILD_WARNINGS=deny fails the step on a cargo lint (`missing_lints_inheritance`,
-# `unused_dependencies`); `-D warnings` reaches only rustc and clippy (RSDEP-07).
-step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D warnings"
-CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked -- -D warnings
+# A warning of rustc, Clippy, rustdoc or cargo fails the step (RSDEP-01). `-- -D warnings` would miss
+# cargo's own lints.
+export CARGO_BUILD_WARNINGS=deny
 
-step "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings"
-CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
+step "cargo clippy --workspace --all-targets --locked"
+cargo clippy --workspace --all-targets --locked
+
+step "cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu"
+cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu
 
 # `--all-targets` turns the `test-util` features on, which hides what only tests use.
-step "CARGO_BUILD_WARNINGS=deny cargo check --workspace --locked"
-CARGO_BUILD_WARNINGS=deny cargo check --workspace --locked
+step "cargo check --workspace --locked"
+cargo check --workspace --locked
 
-# RUSTDOCFLAGS="-D warnings" turns a broken intra-doc link or a rustdoc lint into a failure.
-step "RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps --locked"
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+step "cargo doc --workspace --no-deps --locked"
+cargo doc --workspace --no-deps --locked
 
 step "disallowed paths in clippy.toml resolve"
 scripts/check-disallowed.sh

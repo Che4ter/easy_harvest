@@ -365,6 +365,10 @@ unused `itoa` of the first check is likely the same case. Cargo's warnings do no
 `CARGO_BUILD_WARNINGS=deny` on every clippy step (gate, CI jobs `linux`, `windows` and `macos`) makes
 both lints fail them; cargo-shear stays the full unused-dependency check.
 
+`structure`, warnings (2026-12-26): `CARGO_BUILD_WARNINGS=deny` stands alone now, without
+`-- -D warnings` and `RUSTDOCFLAGS`, and also on the test and doc steps. Checked on cargo 1.100.1: a
+planted broken doc link and a planted unused variable in a test each end with exit code 101.
+
 `clock`, `Instant::now`: decided in ADR-0005, not banned. It reads the monotonic clock and
 only measures elapsed time (the debug startup timing, the unsubmitted-check interval), so it cannot
 mix two dates the way a wall-clock read can.
@@ -380,3 +384,10 @@ that day, switches `clippy::excessive_nesting` on in both `clippy.toml`. Lower l
 arguments and `bool`s break today's code, so they are counted by `tests/structure` against
 `structure-budget.txt`, by clippy's own rules, and become `clippy.toml` settings when the count
 is 0. The amendment above kept the defaults for lines and arguments; this replaces that sentence.
+
+Playbook 0.8.0 (2026-12-26): `use_self` and `exit` are on, `unsafe_code` and the group `correctness`
+are `deny`. `avoid-breaking-exported-api = false` in both `clippy.toml`, because no crate here has
+callers outside the workspace; it showed one place, `UpdateChannel::is_stable`, whose reference
+serde asks for. Banned too: `reqwest::Response::bytes`, `text` and `json`, which read a body without
+a limit, and `tokio::sync::mpsc::unbounded_channel`. The tray keeps one such channel with an
+`#[expect]`: its thread runs the system's message loop and may not wait for room.

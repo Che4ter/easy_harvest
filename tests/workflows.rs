@@ -751,7 +751,7 @@ fn ci_and_release_use_the_same_tool_versions() -> io::Result<()> {
 }
 
 /// Whether `cargo deny` runs on a schedule, on the default branch, for both lockfiles, and as a
-/// job of the release.
+/// job of the release, with a program whose checksum was checked.
 fn deny_runs_weekly(deny: &str) -> bool {
     let code: Vec<&str> = deny
         .lines()
@@ -773,14 +773,21 @@ fn deny_runs_weekly(deny: &str) -> bool {
         });
     let runs = code
         .iter()
-        .filter(|line| line.contains("uses: EmbarkStudios/cargo-deny-action@"))
+        .filter(|line| {
+            line.trim()
+                .strip_prefix("run: '\"$RUNNER_TEMP/cargo-deny\" ")
+                .is_some_and(|arguments| arguments.ends_with(" check'"))
+        })
         .count();
     schedule
         && code.contains(&"  workflow_call:")
         && runs == 2
         && code
             .iter()
-            .any(|line| line.trim() == "manifest-path: scripts/clippy-probe/Cargo.toml")
+            .any(|line| line.contains("--manifest-path scripts/clippy-probe/Cargo.toml"))
+        && code.iter().any(|line| {
+            line.contains("${CARGO_DENY_SHA256}") && line.ends_with("| sha256sum --check -")
+        })
 }
 
 #[test]
@@ -792,7 +799,9 @@ fn known_vulnerabilities_are_looked_up_every_week() -> io::Result<()> {
         ("    - cron: '23 5 * * 1'", "    # - cron: '23 5 * * 1'"),
         ("23 5 * * 1", "23 5 1 1 *"),
         ("  workflow_call:\n", ""),
-        ("manifest-path: scripts/clippy-probe/Cargo.toml", ""),
+        ("--manifest-path scripts/clippy-probe/Cargo.toml", ""),
+        ("--all-features check", "--version"),
+        ("| sha256sum --check -", ""),
     ] {
         let faulty = deny.replacen(from, to, 1);
         assert_ne!(faulty, deny, "{from:?} was not found");

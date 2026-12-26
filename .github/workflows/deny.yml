@@ -28,20 +28,35 @@ jobs:
     name: cargo-deny
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Released binary of github.com/EmbarkStudios/cargo-deny, pinned by version and SHA-256 (the
+      # digest GitHub shows for the release asset, 2026-12-26). Its action downloads the program
+      # without a check. The same version as in scripts/quality-gate.sh; published on 2026-12-03.
+      CARGO_DENY_VERSION: 0.22.3
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      # cargo-deny asks cargo for the dependencies.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
-          command: check
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
 
-      # The probe crate has its own lockfile; cargo-deny finds deny.toml in the repo root (the
-      # working directory). `arguments` replaces the action's default `--all-features`, as in the gate.
-      - name: cargo-deny (scripts/clippy-probe lockfile)
-        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
-        with:
-          manifest-path: scripts/clippy-probe/Cargo.toml
-          arguments: --config deny.toml
-          command: check
+      - name: Download cargo-deny and verify its checksum
+        run: |
+          name="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/cargo-deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${name}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  $RUNNER_TEMP/cargo-deny.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$name/cargo-deny"
+
+      - name: cargo deny check
+        run: '"$RUNNER_TEMP/cargo-deny" --all-features check'
+
+      # The probe crate has its own lockfile; deny.toml is the one in the repo root.
+      - name: cargo deny check (scripts/clippy-probe lockfile)
+        run: '"$RUNNER_TEMP/cargo-deny" --manifest-path scripts/clippy-probe/Cargo.toml --config deny.toml check'
