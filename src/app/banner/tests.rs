@@ -621,3 +621,38 @@ async fn the_clock_asks_for_a_day_only_when_it_is_shown_and_missing() {
         assert_eq!(number(&app), before, "{name}");
     }
 }
+
+/// The user and the app itself can fail at the same file.
+#[test]
+fn a_history_that_was_not_saved_twice_is_one_line() {
+    let mut notices = Notices::default();
+    let text = "The history was not saved: the disk is full.";
+    for by_user in [true, false] {
+        notices.add(Topic::HistorySave { by_user }, text);
+    }
+    notices.add(Topic::Files, "Something else is wrong.");
+    let both = format!("{text}\nSomething else is wrong.");
+    assert_eq!(notices.text(), Some(both.clone()));
+    notices.remove(Topic::HistorySave { by_user: true });
+    assert_eq!(notices.text(), Some(both), "the other one is still true");
+}
+
+/// Many long lines scroll, so that the page below stays in the smallest window.
+#[tokio::test]
+async fn many_lines_leave_room_for_the_page() {
+    use crate::app::drawn::{self, draw, place};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    let size = iced::Size::new(480.0, 480.0);
+    let before = draw(app.view(iced::window::Id::unique()), size).await;
+    let long = "The carryover could not be calculated because Harvest did not answer in time. ";
+    for number in 0..6 {
+        app.notices
+            .add(Topic::Files, format!("{number}: {}", long.repeat(3)));
+    }
+    let drawn = draw(app.view(iced::window::Id::unique()), size).await;
+    let add = place(&drawn.texts, "+ Add Entry");
+    assert!(add.y + add.height < 480.0, "{add:?}");
+    let close = |drawn: &drawn::Drawn| drawn.buttons("×").len();
+    assert_eq!(close(&drawn), close(&before) + 1, "it can be closed");
+}

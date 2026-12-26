@@ -11,7 +11,7 @@ use crate::ui::{
     billable_view, bookings_view, carryover_view, day_view, pensum_view, project_tracking_view,
     settings_view, stats_view, team_view, vacation_view,
 };
-use iced::widget::{button, center, container, row, stack, text};
+use iced::widget::{button, center, container, row, scrollable, stack, text};
 use iced::{Color, Theme};
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use easy_harvest_core::unsubmitted::harvest_site;
@@ -308,6 +308,9 @@ fn nav_bar(current: &Page, team_lead_mode: bool, impersonating: bool) -> Element
         .into()
 }
 
+/// About seven lines of text; more of them scroll, so that the page below stays in a small window.
+const BANNER_LINES_HEIGHT: f32 = 150.0;
+
 /// Full-width coloured bar: message on the left, buttons on the right. Each line of the message is
 /// about something else, so there is a gap between them.
 fn action_banner<'a>(
@@ -320,6 +323,7 @@ fn action_banner<'a>(
         line.color(Color::WHITE).into()
     });
     let lines = column(lines).spacing(6).width(iced::Length::Fill);
+    let lines = container(scrollable(lines)).max_height(BANNER_LINES_HEIGHT);
     let mut content = row![lines].spacing(8).align_y(iced::Alignment::Center);
     for action in actions {
         content = content.push(action);

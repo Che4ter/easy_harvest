@@ -203,10 +203,16 @@ impl Notices {
         self.text_where(|_| true)
     }
 
-    /// [`Self::text`] of the lines that `is_shown` names.
+    /// [`Self::text`] of the lines that `is_shown` names. The history that
+    /// was not saved twice for the same reason, once for the user and once for the app, is one line.
     pub(crate) fn text_where(&self, is_shown: impl Fn(Topic) -> bool) -> Option<String> {
-        let shown = self.lines.iter().filter(|line| is_shown(line.topic));
-        let shown: Vec<_> = shown.map(|line| line.text.as_str()).collect();
+        let is_history = |line: &Line| matches!(line.topic, Topic::HistorySave { .. });
+        let mut shown = Vec::new();
+        for line in self.lines.iter().filter(|line| is_shown(line.topic)) {
+            if !is_history(line) || !shown.contains(&line.text.as_str()) {
+                shown.push(&line.text);
+            }
+        }
         (!shown.is_empty()).then(|| shown.join("\n"))
     }
 
