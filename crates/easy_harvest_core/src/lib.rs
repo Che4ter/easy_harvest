@@ -5,6 +5,7 @@
 pub mod booked;
 pub mod bookings;
 pub mod budget_split;
+pub mod carryover;
 pub mod holidays;
 pub mod models;
 pub mod pensum;
