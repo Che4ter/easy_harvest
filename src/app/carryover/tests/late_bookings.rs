@@ -1,7 +1,9 @@
 //! Bookings of a past year that come after its carryover was calculated: in Harvest, and with this
 //! app.
 
-use super::late_files::started;
+use super::any_order::edit_file;
+use super::late_files::{look, started};
+use super::start_day_lost::lose_the_start_day;
 use super::*;
 use crate::app::harvest_stub::{Request, assignment, entry_msg};
 use crate::app::{EntryMsg, VacationMsg};
@@ -709,4 +711,89 @@ async fn a_change_is_named_although_a_year_before_the_typed_carryover_is_outdate
     );
     calculate(&mut app, Person::Own).await;
     assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
+}
+
+/// An older version writes the settings without the start day and the typed carryover, which only the
+/// history has from then on. Whatever changes until the same day is entered again, the figure stays;
+/// "Recalculate All" gives it up.
+#[tokio::test]
+async fn a_typed_figure_stays_whatever_changes_while_the_start_day_is_lost() {
+    for cause in [
+        "nothing",
+        "booking in 2024",
+        "booking in 2023",
+        "adjustment",
+        "pensum",
+        "all again",
+    ] {
+        let (url, _) = harvest(&Late::default());
+        let (dir, mut app) = started_in_2026(&url).await;
+        let first = Some(d(2023, 1, 1));
+        app.settings.first_work_day = first;
+        app.save_settings_or_warn();
+        calculate(&mut app, Person::Own).await;
+        app.settings_form.carryover_year_input = "2025".into();
+        app.settings_form.carryover_holiday_input = "2".into();
+        app.settings_form.carryover_overtime_input = "77".into();
+        app.settings_form.carryover_overwrite_confirm = Some(2025);
+        run(&mut app, Message::Settings(SettingsMsg::CarryoverSave)).await;
+        assert_eq!(app.settings_form.carryover_error, None);
+
+        lose_the_start_day(dir.path());
+        edit_file(dir.path(), "settings.json", |settings| {
+            settings["carryover"] = serde_json::json!({});
+        });
+        look(&mut app).await;
+        assert_eq!(app.settings.first_work_day, None);
+        assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+        match cause {
+            "booking in 2024" => book(&mut app, d(2024, 3, 1), "4").await,
+            "booking in 2023" => book(&mut app, d(2023, 3, 1), "4").await,
+            "adjustment" => {
+                assert!(app.stale_adjusted_year(Person::Own, 2024).is_some());
+            }
+            "pensum" => change(&mut app, Person::Own, |own| {
+                let before = own.pensum.initial;
+                for (month, percentage) in [(3, pct(50.0)), (9, before)] {
+                    let new = PensumChange { percentage };
+                    own.pensum.changes.insert(d(2024, month, 1), new);
+                }
+            }),
+            "all again" => run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await,
+            _ => {}
+        }
+        calculate(&mut app, Person::Own).await;
+        assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+
+        app.settings.first_work_day = first;
+        app.save_settings_or_warn();
+        calculate(&mut app, Person::Own).await;
+        let into_2025 = &app.person_pensum(Person::Own).unwrap().carryover[&2025];
+        let is_kept = is_same(into_2025.overtime_hours, 77.0);
+        assert_eq!(is_kept, cause != "all again", "{cause}: {into_2025:?}");
+        assert_eq!(outdated_from(&app, Person::Own), None, "{cause}");
+    }
+}
+
+/// A pensum that differs only before the first work day, or before the year that led to the first
+/// known figure, changes no figure.
+#[tokio::test]
+async fn a_pensum_before_the_known_years_leaves_the_figures() {
+    for (first, into, changed) in [(Some(d(2022, 1, 1)), 2023, 2021), (None, 2024, 2022)] {
+        let (url, _) = harvest(&Late::default());
+        let (_dir, mut app) = started_in_2026(&url).await;
+        app.settings.first_work_day = first;
+        app.save_settings_or_warn();
+        change(&mut app, Person::Own, |own| own.carryover.clear());
+        know(&mut app, Person::Own, &[(into, adopted(4.0, 50.0))]);
+        change(&mut app, Person::Own, |own| {
+            let before = own.pensum.initial;
+            for (month, percentage) in [(3, pct(50.0)), (9, before)] {
+                let new = PensumChange { percentage };
+                own.pensum.changes.insert(d(changed, month, 1), new);
+            }
+        });
+        let result = &app.person_pensum(Person::Own).unwrap().carryover[&into];
+        assert!(!result.stale, "{first:?}");
+    }
 }

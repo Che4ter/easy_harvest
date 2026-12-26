@@ -11,6 +11,7 @@ use easy_harvest_core::pensum::{Difference, Pensum, WorkHours};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::{
     CalculatedWith, Carried, ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
+    TypedVacation,
 };
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
@@ -140,11 +141,31 @@ pub(in crate::app) fn typed_years_of(
         .collect()
 }
 
+/// With the start day that was lost entered again, the figure that was given back is still the one
+/// that was typed, unless "Recalculate All" gave it up.
 fn kept_years(person: &PersonPensum, first_work_day: Option<Date>) -> impl Iterator<Item = i32> {
+    let is_given_back = move |year: &i32, typed: Carried| {
+        person.carryover.get(year).is_some_and(|result| {
+            let day = belongs_to(result).and_then(|then| then.first_work_day);
+            let is_same_day = day == first_work_day;
+            result.adopted && !result.stale && is_same_day && Carried::from(result) == typed
+        })
+    };
     let typed = person.typed_vacation.iter();
     typed
-        .filter(move |(_, typed)| first_work_day.is_none() && typed.overtime_hours.is_some())
+        .filter(move |(year, vacation)| {
+            let typed = typed_figure(vacation);
+            typed.is_some_and(|typed| first_work_day.is_none() || is_given_back(year, typed))
+        })
         .map(|(&year, _)| year)
+}
+
+/// What the user typed for a year, if the history has both parts of it.
+fn typed_figure(vacation: &TypedVacation) -> Option<Carried> {
+    Some(Carried {
+        vacation_days: vacation.vacation_days,
+        overtime_hours: vacation.overtime_hours?,
+    })
 }
 
 /// What counts without a file with adjustments.
@@ -431,18 +452,25 @@ pub(in crate::app) fn stale_after(
     ) else {
         return;
     };
-    let typed = typed_years_of(person, current.first_work_day, old);
-    stale_up_to_typed(person, &typed, year);
+    stale_up_to_typed(person, current.first_work_day, old, year);
 }
 
-/// Has the results that `year` led to calculated again, up to the next of the `typed` carryovers.
-fn stale_up_to_typed(person: &mut PersonPensum, typed: &BTreeSet<i32>, year: i32) {
+/// Has the results that `year` led to calculated again, up to the one below the next typed carryover.
+/// Of a year that only the history still has as typed, the result is the typed figure itself.
+fn stale_up_to_typed(
+    person: &mut PersonPensum,
+    first_work_day: Option<Date>,
+    old: &OldCarryover,
+    year: i32,
+) {
+    let typed = typed_years_of(person, first_work_day, old);
     let end = typed.range(year + 1..).next().copied();
-    for (_, result) in person
-        .carryover
-        .range_mut(year + 1..=end.unwrap_or(i32::MAX))
-    {
-        result.stale = true;
+    let entries = typed_years(old);
+    let results = person.carryover.range_mut(year + 1..);
+    for (into, result) in results.take_while(|(into, _)| end.is_none_or(|end| **into <= end)) {
+        if Some(*into) != end || entries.contains(into) {
+            result.stale = true;
+        }
     }
 }
 
@@ -534,10 +562,7 @@ pub(super) fn restore_typed(history: &mut PensumHistory, who: Person, files: Oth
         .typed_vacation
         .iter()
         .filter_map(|(&year, vacation)| {
-            let carried = Carried {
-                vacation_days: vacation.vacation_days,
-                overtime_hours: vacation.overtime_hours?,
-            };
+            let carried = typed_figure(vacation)?;
             let is_there = typed.contains(&year)
                 || person.carryover.get(&year).map(Carried::from) == Some(carried);
             (!is_there).then_some((year, carried))
@@ -579,14 +604,16 @@ pub(super) fn follow_changed_pensum(
         Some(Difference::FromStart) => first_known_year(person, first_work_day, old),
         Some(Difference::From(date)) => Some(date.year()),
     };
+    // Nothing of an earlier year is in a figure: the first known one is not calculated from it.
+    let start = first_work_day.map(Date::year);
+    let start = start.or_else(|| Some(first_known_year(person, None, old)? - 1));
     let last = person.carryover.keys().next_back().copied();
-    let (Some(first), Some(last)) = (first, last) else {
+    let (Some(first), Some(start), Some(last)) = (first, start, last) else {
         return;
     };
-    let typed = typed_years_of(person, first_work_day, old);
-    for year in first..last {
+    for year in first.max(start)..last {
         if person.pensum.of_year(year) != before.of_year(year) {
-            stale_up_to_typed(person, &typed, year);
+            stale_up_to_typed(person, first_work_day, old, year);
         }
     }
 }
