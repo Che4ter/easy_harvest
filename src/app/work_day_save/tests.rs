@@ -186,7 +186,7 @@ fn a_month_of_the_folder_before_is_not_missing_in_the_new_one() {
     of_december.save(new.path()).unwrap();
     app.settings_form.data_dir_input = new.path().display().to_string();
     let pointer = old.path().join("bootstrap.json");
-    assert!(app.change_data_folder(&pointer).is_some());
+    assert!(app.change_data_folder_now(&pointer).is_some());
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
     assert!(disk(new.path()).get(d(15)).is_some());
 }

@@ -77,6 +77,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `vacation_booking.rs` | booking a vacation range, all days or none | `days_to_book` |
 | `work_day_edit.rs` | the work-day edit mode; it compares whole minutes and keeps the UTC offset of a day recorded in another time zone | `WorkDayEditState`, `EditField`, `apply_edit` |
 | `work_day_save.rs` | the change of one work day. The month file is read fresh, the change is applied to what it holds, and the view changes only after the save. A transition that no longer fits a day another computer changed, and an edit of such a day, save nothing and show that day | |
+| `off_thread.rs` | the credential store and the copy of the data folder off the thread of the window; other messages wait for it | `OffThread`, `off_thread`, `WorkDone` |
 | `midnight.rs` | the midnight split: at startup, on each clock read that moves the date forward (pending while an edit is open on a date it would write) and before a work-day transition. After a split it looks on each tick whether the sync brought a real end for the split day, keeps it and removes the unchanged continuation | `MidnightState`, `recheck_split` |
 | `person.rs` | whose data is shown or calculated, which tasks count as their vacation (a member without own ones has those of the lead), and the inputs of a year's calculation for them | `Person`, `work_hours`, `vacation_tasks`, `year_inputs` |
 | `profile.rs` | the profile fields as text and back; it sets where the history starts for someone who has none, any other pensum is changed in the list | |

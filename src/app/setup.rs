@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::pensum_history::Carried;
@@ -231,16 +232,26 @@ pub(super) fn first_step(is_connected: bool, is_unfinished: bool) -> Option<Setu
 }
 
 impl EasyHarvest {
-    /// The token of the credential store. Before the setup is finished a plaintext one in the data
+    /// Goes on with the token of the credential store. Before the setup is finished a plaintext one in the data
     /// folder stays where it is.
-    pub(super) fn stored_token(&mut self) -> Option<ApiToken> {
-        let loaded = if self.is_setup_open() {
-            token::load_stored(&*self.credentials)
-        } else {
-            token::load(&*self.credentials, &self.settings.data_dir)
+    pub(super) fn with_stored_token(
+        &mut self,
+        then: impl FnOnce(&mut Self, Option<ApiToken>) -> Task<Message> + Send + 'static,
+    ) {
+        let is_setup = self.is_setup_open();
+        let credentials = Arc::clone(&self.off_thread.credentials);
+        let dir = self.settings.data_dir.clone();
+        let load = move || {
+            if is_setup {
+                token::load_stored(&*credentials)
+            } else {
+                token::load(&*credentials, &dir)
+            }
         };
-        self.keep_token_load(&loaded);
-        loaded.token
+        self.off_thread(load, |app, loaded| {
+            app.keep_token_load(&loaded);
+            then(app, loaded.token)
+        });
     }
 
     /// Whether the setup is open: there are no other pages, and nothing is written into the data
@@ -445,7 +456,7 @@ impl EasyHarvest {
         self.use_stores(stores);
         self.start_with_loaded_history();
         // Moves a token out of the plaintext file of an older version.
-        self.stored_token();
+        self.with_stored_token(|_, _| Task::none());
         self.take_figures_of_folder();
         if self.settings.account_id != account {
             if !self.settings.account_id.is_empty() {

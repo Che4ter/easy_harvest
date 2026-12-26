@@ -27,6 +27,7 @@ impl Message {
             | Self::TrayHidden
             | Self::TrayMenuRefreshed
             | Self::QuitApp
+            | Self::WorkDone(_)
             | Self::Leaving(_)
             | Self::WorkDay(_)
             | Self::Settings(_)

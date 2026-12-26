@@ -5,6 +5,7 @@
 use crate::app::Topic;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::account::Wait;
 use super::settings_save::SettingsWrites;
@@ -13,6 +14,7 @@ use super::{AccountRequest, EasyHarvest, Message, SettingsMsg, Task};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::bootstrap::{BootstrapConfig, FOLDER_NAME, default_data_dir};
 use easy_harvest_store::settings::SettingsFile;
+use easy_harvest_store::token::{self, TokenLoad};
 use easy_harvest_store::{StoreError, migrate, settings as settings_file};
 
 #[cfg(test)]
@@ -26,6 +28,20 @@ enum Change {
     Copied,
     /// The folder held data, which is used now; its settings file, if it had one.
     Adopted(Option<Box<Settings>>),
+}
+
+/// The folder in use from now on.
+struct NewFolder {
+    dir: PathBuf,
+    change: Change,
+    /// What was stored for the user, when the settings there are of another account.
+    token: Option<TokenLoad>,
+}
+
+/// Whether the settings `found` are those of another account than the one in use. Without one
+/// that one goes along.
+fn is_other_account(found: &str, in_use: &str) -> bool {
+    !found.is_empty() && found != in_use
 }
 
 /// Why the folder cannot be used; nothing was changed. `Display` is what the banner shows.
@@ -96,13 +112,13 @@ pub(super) fn point_to(dir: &Path, is_new: bool, pointer: &Path) -> Result<(), F
     })
 }
 
-/// Makes `text` the data folder in place of the one of `current`; the pointer goes to the file
+/// Makes `text` the data folder in place of `current`; the pointer goes to the file
 /// `pointer`.
-fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Change, FolderError> {
+fn change_folder(text: &str, current: &Path, pointer: &Path) -> Result<Change, FolderError> {
     let new = typed_folder(text)?;
     let save_pointer = || point_to(&new, false, pointer);
     let has_data = migrate::holds_data(&new).map_err(FolderError::Unchecked)?;
-    if migrate::is_same_folder(&new, &current.data_dir) {
+    if migrate::is_same_folder(&new, current) {
         // Data there is only read here, so nobody has to be allowed to write to it.
         if !has_data {
             // The folder in use stays, also when the pointer cannot be saved.
@@ -124,7 +140,7 @@ fn change_folder(text: &str, current: &Settings, pointer: &Path) -> Result<Chang
     }
     let not_created = |e| FolderError::NotCopied(copy_error_text(&new, &e));
     let copied = prepare(&new, not_created)?
-        .add_data_files(&current.data_dir, &new)
+        .add_data_files(current, &new)
         .map_err(|errors| {
             let lines: Vec<_> = errors.iter().map(|e| copy_error_text(&new, e)).collect();
             FolderError::NotCopied(lines.join("; "))
@@ -242,7 +258,8 @@ impl EasyHarvest {
     /// Uses the typed data folder; "Applied!" shows only when all of it worked.
     pub(super) fn on_settings_save_data_dir(&mut self) -> Task<Message> {
         let pointer = self.setup.pointer.clone();
-        self.change_data_folder(&pointer).unwrap_or_else(Task::none)
+        self.change_data_folder(pointer, |_| ());
+        Task::none()
     }
 
     /// Whether the field of the data folder names another one than the one in use.
@@ -251,21 +268,77 @@ impl EasyHarvest {
         Path::new(typed.trim()) != saved
     }
 
-    /// Changes to the typed folder and writes its path to the file `pointer`; `None` when nothing
-    /// was changed, and the banner says why.
+    /// Changes to the typed folder and writes its path to the file `pointer`, then goes on with
+    /// `then`. When nothing was changed, the banner says why.
+    pub(super) fn change_data_folder(
+        &mut self,
+        pointer: PathBuf,
+        then: impl FnOnce(&mut Self) + Send + 'static,
+    ) {
+        if let Some(change) = self.folder_change(pointer) {
+            self.settings_form.data_dir_note = Some("Changing the data folder\u{2026}".into());
+            self.off_thread(change, |app, changed| {
+                let Some(task) = app.use_new_folder(changed) else {
+                    return Task::none();
+                };
+                then(app);
+                task
+            });
+        }
+    }
+
+    /// [`Self::change_data_folder`] at once; `None` when nothing was changed.
+    #[cfg(test)]
+    pub(super) fn change_data_folder_now(&mut self, pointer: &Path) -> Option<Task<Message>> {
+        let changed = self.folder_change(pointer.to_path_buf())?();
+        self.use_new_folder(changed)
+    }
+
+    /// The change to the typed folder, which can take long: it copies all files, and it reads the
+    /// token when the settings there are of another account.
     ///
     /// While `settings.json` could not be read nothing is written: the app runs on defaults,
     /// and the unread file would be left behind.
-    pub(super) fn change_data_folder(&mut self, pointer: &Path) -> Option<Task<Message>> {
+    fn folder_change(
+        &mut self,
+        pointer: PathBuf,
+    ) -> Option<impl FnOnce() -> Result<NewFolder, FolderError> + Send + 'static> {
         self.settings_form.saved.data_dir = false;
         self.settings_form.data_dir_note = None;
         if self.settings_writes == SettingsWrites::Blocked {
             self.warn_settings_blocked();
             return None;
         }
-        let input = self.settings_form.data_dir_input.clone();
-        let change = match change_folder(&input, &self.settings, pointer) {
-            Ok(change) => change,
+        let text = self.settings_form.data_dir_input.trim().to_owned();
+        let current = self.settings.data_dir.clone();
+        let account = self.settings.account_id.clone();
+        let credentials = self
+            .client
+            .is_some()
+            .then(|| Arc::clone(&self.off_thread.credentials));
+        Some(move || {
+            let change = change_folder(&text, &current, &pointer)?;
+            let dir = PathBuf::from(text);
+            let is_other = match &change {
+                Change::Adopted(Some(found)) => is_other_account(&found.account_id, &account),
+                Change::Adopted(None) | Change::Same | Change::Copied => false,
+            };
+            let token = credentials
+                .filter(|_| is_other)
+                .map(|credentials| token::load(&*credentials, &dir));
+            Ok(NewFolder { dir, change, token })
+        })
+    }
+
+    /// Uses the folder that was `changed` to; `None` when it was not, and the banner says why.
+    fn use_new_folder(&mut self, changed: Result<NewFolder, FolderError>) -> Option<Task<Message>> {
+        self.settings_form.data_dir_note = None;
+        let NewFolder {
+            dir: new,
+            change,
+            token,
+        } = match changed {
+            Ok(changed) => changed,
             Err(e) => {
                 tracing::warn!(error = %e, "the data folder was not changed");
                 if let FolderError::NotWritable(cause) = &e {
@@ -277,7 +350,6 @@ impl EasyHarvest {
         };
         // An earlier failure is over; what follows adds its own lines.
         self.clear_banner();
-        let new = PathBuf::from(input.trim());
         let old = std::mem::replace(&mut self.settings.data_dir, new.clone());
         // The token lives in the OS credential store, which does not depend on the folder.
         let is_kept = matches!(change, Change::Adopted(None));
@@ -295,7 +367,7 @@ impl EasyHarvest {
                     old.display()
                 ));
                 if let Some(settings) = found {
-                    self.use_settings(*settings)
+                    self.use_settings(*settings, token)
                 } else {
                     self.settings_seen = settings_file::seen(&Settings::new(new.clone()));
                     true
@@ -328,7 +400,7 @@ impl EasyHarvest {
 
     /// Uses the settings found in the new folder. Returns whether they have to be saved, because
     /// the account goes along.
-    fn use_settings(&mut self, mut found: Settings) -> bool {
+    fn use_settings(&mut self, mut found: Settings, token: Option<TokenLoad>) -> bool {
         self.settings_seen = settings_file::seen_in_file(&found);
         self.pensum.set_settings_known(true);
         found.autostart = self.settings.autostart;
@@ -348,18 +420,18 @@ impl EasyHarvest {
             self.settings.account_id = account;
             return !self.settings.account_id.is_empty();
         }
-        if self.settings.account_id != account && self.client.is_some() {
-            self.reconnect();
+        if let Some(loaded) = token {
+            self.reconnect(loaded);
         }
         false
     }
 
     /// Builds the client for the account of the settings with the stored token.
-    fn reconnect(&mut self) {
-        let token = self.stored_token();
+    fn reconnect(&mut self, loaded: TokenLoad) {
+        self.keep_token_load(&loaded);
         self.forget_loaded_with_folder();
         self.connect.connected_as = None;
-        self.set_up_client(token);
+        self.set_up_client(loaded.token);
     }
 
     /// Discards the answers still on their way, loads the entries again and calculates the

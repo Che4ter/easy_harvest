@@ -57,7 +57,7 @@ fn disconnecting_while_viewing_a_member_shows_the_own_day_target() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     drop(app.update_team(TeamMsg::ImpersonationStart(9)));
-    drop(app.on_settings_disconnect());
+    drop(app.update(Message::Settings(crate::app::SettingsMsg::Disconnect)));
     assert_target(&app, 8.2);
 }
 

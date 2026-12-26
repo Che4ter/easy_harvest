@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use super::folder::texts;
 use super::*;
@@ -219,7 +219,7 @@ impl Computer {
         app.now = zone.local(at);
         app.use_stores(stores);
         app.connect = crate::app::ConnectForm::new(&app.settings.account_id);
-        app.credentials = Box::new(self.store.clone());
+        app.off_thread.credentials = std::sync::Arc::new(self.store.clone());
         app.hosts = Hosts::Stub(self.url.clone());
         app.setup.pointer = self.root.path().join("config").join("bootstrap.json");
         app.window.visible = true;

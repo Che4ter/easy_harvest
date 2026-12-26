@@ -12,7 +12,7 @@ const USER: &str = "harvest_api_token";
 pub(crate) const LEGACY_FILE: &str = "harvest_token";
 
 /// The single credential entry holding the Harvest API token.
-pub trait CredentialStore {
+pub trait CredentialStore: Send + Sync {
     /// Read the stored token.
     ///
     /// # Errors

@@ -1441,7 +1441,7 @@ const ENDS: [End; 7] = [
     }),
     ("another folder", OWN, |app, other| {
         app.settings_form.data_dir_input = other.display().to_string();
-        let change = app.change_data_folder(&other.join("bootstrap.json"));
+        let change = app.change_data_folder_now(&other.join("bootstrap.json"));
         drop(change.unwrap());
     }),
     ("an unusable history", OWN, |app, _| {

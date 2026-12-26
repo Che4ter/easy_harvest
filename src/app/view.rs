@@ -11,7 +11,7 @@ use crate::ui::{
     billable_view, bookings_view, carryover_view, day_view, pensum_view, project_tracking_view,
     settings_view, stats_view, team_view, vacation_view,
 };
-use iced::widget::{button, container, row, text};
+use iced::widget::{button, center, container, row, text};
 use iced::{Color, Theme};
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use easy_harvest_core::unsubmitted::harvest_site;
@@ -47,6 +47,9 @@ pub(super) fn app_theme() -> Theme {
 
 impl EasyHarvest {
     pub(crate) fn view(&self, _window: window::Id) -> Element<'_, Message> {
+        if self.off_thread.is_starting() {
+            return center(text("Starting\u{2026}")).into();
+        }
         let content: Element<Message> = match &self.page {
             Page::Settings => settings_view::view(self),
             Page::Day => day_view::view(self),

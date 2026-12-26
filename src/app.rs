@@ -19,6 +19,7 @@ use easy_harvest_update::installation::Installation;
 use easy_harvest_update::installer::{InstallError, UpdateAssets};
 use easy_harvest_update::release::Channel;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 mod account;
 mod adjustments;
@@ -48,6 +49,7 @@ mod leaving;
 mod load;
 mod managed_budgets;
 mod midnight;
+mod off_thread;
 mod pensum;
 mod pensum_follow_up;
 mod person;
@@ -121,9 +123,7 @@ pub(crate) use setup::{FolderState, Preview, SetupStep, StartField, VacationTask
 pub(crate) use setup::{Since, TaskChoice};
 #[cfg(test)]
 use startup::StartupStores;
-use startup::{
-    initial_settings_form, join_notices, load_credentials, load_start, load_startup_stores,
-};
+use startup::{initial_settings_form, join_notices, load_start, load_startup_stores, load_token};
 pub(crate) use stats::{StatsMsg, StatsPageState, YearError};
 use subscription::TrayLink;
 pub(crate) use team::{TeamMsg, TeamPageState};
@@ -169,6 +169,9 @@ pub(crate) enum Message {
     TrayMenuRefreshed,
     QuitApp,
     Leaving(LeavingMsg),
+
+    /// Work off the thread of the window has ended.
+    WorkDone(off_thread::WorkDone),
 
     // Entries / Timer
     Entry(Box<EntryMsg>),
@@ -305,7 +308,7 @@ pub(crate) struct EasyHarvest {
     pub settings_writes: SettingsWrites,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
-    pub credentials: Box<dyn easy_harvest_store::token::CredentialStore>,
+    pub off_thread: off_thread::OffThread,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -494,10 +497,6 @@ impl EasyHarvest {
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: JSON loads done");
 
-        let (credentials, loaded_token) = load_credentials(&settings.data_dir, &start);
-        #[cfg(debug_assertions)]
-        tracing::info!(elapsed = ?t0.elapsed(), "startup: load_token (keyring) done");
-
         let mut state = Self {
             page: Page::Settings,
             clock: Clock::System,
@@ -514,7 +513,7 @@ impl EasyHarvest {
             settings_seen: stores.settings_seen,
             settings_writes: stores.settings_writes,
             client: None,
-            credentials,
+            off_thread: off_thread::OffThread::new(Arc::new(easy_harvest_store::token::OsKeyring)),
             harvest_user_id: None,
             account_requests: Box::default(),
             harvest_user_is_admin: false,
@@ -562,8 +561,18 @@ impl EasyHarvest {
             tray: tray::EXISTS.then(TrayLink::default),
         };
 
-        state.begin(start, loaded_token);
-        let task = state.open_window_and_start_load();
+        // The window does not wait for the credential store, which may ask for a password.
+        state.off_thread.begin_start();
+        let credentials = Arc::clone(&state.off_thread.credentials);
+        let dir = state.settings.data_dir.clone();
+        state.off_thread(
+            move || (load_token(&*credentials, &dir, &start), start),
+            |app, (loaded, start)| {
+                app.begin(start, loaded);
+                app.start_load()
+            },
+        );
+        let task = Task::batch([state.open_first_window(), state.start_work()]);
 
         #[cfg(debug_assertions)]
         tracing::info!(elapsed = ?t0.elapsed(), "startup: EasyHarvest::new done");
@@ -571,34 +580,29 @@ impl EasyHarvest {
         (state, task)
     }
 
-    /// Open the first window and queue the startup loads of the first page.
-    fn open_window_and_start_load(&mut self) -> Task<Message> {
-        self.refresh_template_overflow();
-        // Open the initial window.  With `iced::daemon` windows must be opened
-        // manually; the daemon does not create one automatically.
-        self.recompute_expected_hours();
+    /// Opens the first window. With `iced::daemon` windows must be opened manually; the daemon does
+    /// not create one automatically.
+    fn open_first_window(&mut self) -> Task<Message> {
         let (win_id, open_task) = window::open(window_settings());
         self.window_id = Some(win_id);
+        open_task.map(|id| Message::WindowIdReceived(Some(id)))
+    }
 
+    /// Queue the startup loads of the first page.
+    fn start_load(&mut self) -> Task<Message> {
+        self.refresh_template_overflow();
+        self.recompute_expected_hours();
         let update_task = self.check_for_update();
         if self.page == Page::Day {
             let user_task = self.load_profile(account::Wait::Shown);
-            Task::batch([
-                user_task,
-                open_task.map(|id| Message::WindowIdReceived(Some(id))),
-                update_task,
-            ])
+            Task::batch([user_task, update_task])
         } else {
             let resume = if self.is_setup_open() {
                 self.resume_setup()
             } else {
                 Task::none()
             };
-            Task::batch([
-                open_task.map(|id| Message::WindowIdReceived(Some(id))),
-                update_task,
-                resume,
-            ])
+            Task::batch([update_task, resume])
         }
     }
 
@@ -669,7 +673,9 @@ impl EasyHarvest {
             settings,
             settings_writes: SettingsWrites::Allowed,
             client: None,
-            credentials: Box::new(easy_harvest_store::token::fake::MemoryStore::default()),
+            off_thread: off_thread::OffThread::new(Arc::new(
+                easy_harvest_store::token::fake::MemoryStore::default(),
+            )),
             harvest_user_id: None,
             account_requests: Box::default(),
             harvest_user_is_admin: false,

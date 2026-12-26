@@ -33,7 +33,7 @@ fn company() -> (String, Log) {
 /// An administrator of that company, on the day page.
 fn admin(dir: &Path, url: &str, is_team_lead: bool) -> EasyHarvest {
     let mut app = connected(dir, url);
-    app.credentials = Box::new(MemoryStore::with_token("t"));
+    app.off_thread.credentials = std::sync::Arc::new(MemoryStore::with_token("t"));
     app.harvest_user_is_admin = true;
     app.settings.team_lead_mode = is_team_lead;
     app
@@ -297,7 +297,7 @@ fn a_file_with_the_list_is_gone_after_a_change_to_its_folder() {
     write_old_lists(&new);
     app.settings_form.data_dir_input = new.display().to_string();
     let pointer = root.path().join("bootstrap.json");
-    assert!(app.change_data_folder(&pointer).is_some());
+    assert!(app.change_data_folder_now(&pointer).is_some());
     assert_eq!(app.settings.data_dir, new);
     assert_eq!(cached(&new), ["project_assignments.json"]);
 }

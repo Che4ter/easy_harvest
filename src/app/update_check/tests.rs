@@ -337,9 +337,9 @@ fn the_first_check_runs_at_the_start() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     app.page = Page::Settings;
-    let with_check = app.open_window_and_start_load().units();
+    let with_check = app.start_load().units();
     app.update_schedule.installation = None;
-    let without = app.open_window_and_start_load().units();
+    let without = app.start_load().units();
     assert_eq!(with_check, without + 1);
 }
 

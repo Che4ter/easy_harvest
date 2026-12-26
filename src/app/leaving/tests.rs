@@ -184,7 +184,7 @@ async fn a_failed_booking_of_an_account_that_was_left_is_told_all_the_same() {
         let (mut app, _booking) = booking(dir.path(), NOBODY);
         let answer = of_account(&app, booked(Err(leftovers()))).await;
         drop(app.update(Message::QuitApp));
-        drop(app.on_settings_disconnect());
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
         if next_account {
             app.client = Some(client(NOBODY));
         }
@@ -224,7 +224,7 @@ async fn a_failed_entry_of_an_account_that_was_left_is_told_all_the_same() {
         let _saving = save(&mut app);
         let answer = of_account(&app, entry_msg(answer)).await;
         drop(app.update(Message::QuitApp));
-        drop(app.on_settings_disconnect());
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
         drop(app.update(answer));
         assert!(!exits(app.update(finished(Change::Entry))));
         let banner = app.notices.text().unwrap();
@@ -255,7 +255,7 @@ async fn a_deletion_that_fails_for_an_account_that_was_left_lets_the_app_end() {
     ] {
         let (mut app, _booking) = booking(dir.path(), NOBODY);
         let answer = of_account(&app, deleted).await;
-        drop(app.on_settings_disconnect());
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
         drop(app.update(Message::QuitApp));
         drop(app.update(answer));
         let told = "A booking was not deleted: API error (404)";
@@ -272,7 +272,7 @@ async fn other_answers_of_an_account_that_was_left_are_dropped() {
     for answer in [booked(Ok(())), failed] {
         let (mut app, _booking) = booking(dir.path(), NOBODY);
         let answer = of_account(&app, answer).await;
-        drop(app.on_settings_disconnect());
+        drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
         drop(app.update(answer));
         assert_eq!(app.notices.text(), None);
         assert!(app.vacation.entries.is_empty());
@@ -418,7 +418,7 @@ async fn the_app_is_asked_before_its_window_closes() {
     let mut app = connected(dir.path(), NOBODY);
     for tray in [app.tray.clone(), None] {
         app.tray = tray;
-        assert!(!closes_by_itself(app.open_window_and_start_load()));
+        assert!(!closes_by_itself(app.open_first_window()));
         app.window_id = None;
         assert!(!closes_by_itself(app.open_window_if_closed()));
     }

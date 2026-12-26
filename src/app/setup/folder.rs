@@ -205,15 +205,14 @@ impl EasyHarvest {
     pub(super) fn leave_folder_page(&mut self, how: GoOn) -> Task<Message> {
         if !self.is_setup_open() {
             let pointer = self.setup.pointer.clone();
-            let Some(task) = self.change_data_folder(&pointer) else {
-                return Task::none();
-            };
-            if self.client.is_some() {
-                self.open_work_page();
-            } else {
-                self.setup.step = Some(SetupStep::Connect);
-            }
-            return task;
+            self.change_data_folder(pointer, |app| {
+                if app.client.is_some() {
+                    app.open_work_page();
+                } else {
+                    app.setup.step = Some(SetupStep::Connect);
+                }
+            });
+            return Task::none();
         }
         if self.setup.step != Some(SetupStep::Folder) {
             return Task::none();
@@ -415,13 +414,16 @@ impl EasyHarvest {
     /// Finds the account of the stored token, as after a restart in the middle of the setup. The
     /// page for the token opens when there is none or when that fails.
     pub(in crate::app) fn connect_with_stored_token(&mut self) -> Task<Message> {
-        let Some(token) = self.stored_token() else {
-            self.setup.step = Some(SetupStep::Connect);
-            return Task::none();
-        };
-        self.connect.start_over();
-        self.connect.needs_account_id = false;
-        self.connect.token_input = token;
-        self.look_up_accounts()
+        self.with_stored_token(|app, token| {
+            let Some(token) = token else {
+                app.setup.step = Some(SetupStep::Connect);
+                return Task::none();
+            };
+            app.connect.start_over();
+            app.connect.needs_account_id = false;
+            app.connect.token_input = token;
+            app.look_up_accounts()
+        });
+        Task::none()
     }
 }

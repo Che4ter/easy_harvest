@@ -1,0 +1,181 @@
+//! Work that can block for long: the credential store of the system, which may ask the user for a
+//! password, and the copy of the data folder. It runs off the thread of the window (RSUI-08). Every
+//! message that comes meanwhile waits and is handled afterwards in its order, so nothing changes under
+//! the work: no page saves into a folder that is being copied.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use easy_harvest_store::token::CredentialStore;
+
+use super::tasks::on_blocking_pool;
+use super::{EasyHarvest, Message, Task, Topic, WorkDayMsg};
+
+#[cfg(test)]
+mod tests;
+
+/// What to do with the result of the work, which it holds.
+trait Then: Send {
+    fn go_on(self: Box<Self>, app: &mut EasyHarvest) -> Task<Message>;
+}
+
+impl<F: FnOnce(&mut EasyHarvest) -> Task<Message> + Send> Then for F {
+    fn go_on(self: Box<Self>, app: &mut EasyHarvest) -> Task<Message> {
+        self(app)
+    }
+}
+
+type Work = Box<dyn FnOnce() -> Box<dyn Then> + Send>;
+
+/// The end of a piece of work.
+#[derive(Clone)]
+pub(crate) struct WorkDone(Arc<Mutex<Option<Box<dyn Then>>>>);
+
+/// Leaves out what the work has found: it can be the token.
+impl std::fmt::Debug for WorkDone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkDone").finish_non_exhaustive()
+    }
+}
+
+impl WorkDone {
+    fn new(then: Option<Box<dyn Then>>) -> Self {
+        Self(Arc::new(Mutex::new(then)))
+    }
+}
+
+/// What the app does beside the thread of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// The first work of the app reads the token: until then it is not known what to show.
+    Starting,
+    Working,
+    Idle,
+}
+
+/// The work that waits or runs, one piece at a time, and the messages that wait for it.
+pub(crate) struct OffThread {
+    /// Only such work uses it.
+    pub(super) credentials: Arc<dyn CredentialStore>,
+    waiting: VecDeque<Work>,
+    phase: Phase,
+    held: VecDeque<Message>,
+    /// Tests run the work at the end of `update`, unless they are about the time in between.
+    #[cfg(test)]
+    pub(super) is_real: bool,
+}
+
+impl OffThread {
+    pub(super) fn new(credentials: Arc<dyn CredentialStore>) -> Self {
+        Self {
+            credentials,
+            waiting: VecDeque::new(),
+            phase: Phase::Idle,
+            held: VecDeque::new(),
+            #[cfg(test)]
+            is_real: false,
+        }
+    }
+
+    /// The next piece of work reads what the app needs to show anything.
+    pub(super) fn begin_start(&mut self) {
+        self.phase = Phase::Starting;
+    }
+
+    pub(super) fn is_starting(&self) -> bool {
+        self.phase == Phase::Starting
+    }
+
+    /// Keeps `message` for later. The clock goes on for as long as the question for the password is
+    /// open, so only its first tick is kept.
+    fn hold(&mut self, message: Message) {
+        let is_tick = |message: &Message| matches!(message, Message::WorkDay(WorkDayMsg::Tick));
+        if !(is_tick(&message) && self.held.iter().any(is_tick)) {
+            self.held.push_back(message);
+        }
+    }
+}
+
+impl std::fmt::Debug for OffThread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OffThread")
+            .field("waiting", &self.waiting.len())
+            .field("phase", &self.phase)
+            .field("held", &self.held.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl EasyHarvest {
+    /// Runs `work` off the thread of the window once this message is handled, and then `then` with
+    /// its result.
+    pub(super) fn off_thread<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce(&mut Self, T) -> Task<Message> + Send + 'static,
+    ) {
+        let work: Work = Box::new(move || {
+            let result = work();
+            Box::new(move |app: &mut Self| then(app, result))
+        });
+        self.off_thread.waiting.push_back(work);
+    }
+
+    /// Handles `message`, or keeps it while work is on its way.
+    pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        if self.off_thread.phase != Phase::Idle && !matches!(message, Message::WorkDone(_)) {
+            self.off_thread.hold(message);
+            return Task::none();
+        }
+        let mut tasks = vec![self.update_now(message), self.start_work()];
+        while self.off_thread.phase == Phase::Idle
+            && let Some(held) = self.off_thread.held.pop_front()
+        {
+            tasks.push(self.update_now(held));
+            tasks.push(self.start_work());
+        }
+        Task::batch(tasks)
+    }
+
+    /// Starts the next piece of work, if there is one.
+    pub(super) fn start_work(&mut self) -> Task<Message> {
+        #[cfg(test)]
+        if !self.off_thread.is_real {
+            let mut tasks = Vec::new();
+            while let Some(work) = self.off_thread.waiting.pop_front() {
+                let done = WorkDone::new(Some(work()));
+                tasks.push(self.update_now(Message::WorkDone(done)));
+            }
+            return Task::batch(tasks);
+        }
+        let Some(work) = self.off_thread.waiting.pop_front() else {
+            return Task::none();
+        };
+        if self.off_thread.phase == Phase::Idle {
+            self.off_thread.phase = Phase::Working;
+        }
+        Task::perform(on_blocking_pool(work), |done| {
+            let then = done.map_err(|e| tracing::error!(error = %e, "work off the thread failed"));
+            Message::WorkDone(WorkDone::new(then.ok()))
+        })
+    }
+
+    /// Goes on with what a piece of work has found.
+    pub(super) fn finish_work(&mut self, done: &WorkDone) -> Task<Message> {
+        let was_starting = self.off_thread.is_starting();
+        self.off_thread.phase = Phase::Idle;
+        let then = done.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(then) = then {
+            return then.go_on(self);
+        }
+        // The work has crashed, which is a fault of the app.
+        if was_starting {
+            return iced::exit();
+        }
+        self.connect.connecting = false;
+        self.settings_form.data_dir_note = None;
+        let text = "Something went wrong in the app, and what you did last may not be done.";
+        self.notices.tell(Topic::Work, text);
+        Task::none()
+    }
+}

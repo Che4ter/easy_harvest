@@ -16,7 +16,6 @@ use crate::app::{
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::time::{Date, Timestamp};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const PAGES: [Page; 7] = [

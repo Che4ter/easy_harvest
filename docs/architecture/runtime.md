@@ -39,8 +39,9 @@ its data is not shown, and the banner advises to update the app.
    itself cannot be started, the data folder section of the settings and the
    first page of the setup say so.
 2. `EasyHarvest::new` loads bootstrap config, settings, the current month's work
-   days, favorites, templates and the other stores from the data directory, and
-   reads the API token from the OS keyring. A token in the plaintext file `harvest_token` of an
+   days, favorites, templates and the other stores from the data directory. It opens the window,
+   which says "Starting…" until the API token is read from the OS keyring off its thread
+   (next section): the system may ask for a password first. A token in the plaintext file `harvest_token` of an
    older version is moved there, unless there is one already, and the file is deleted; a banner
    then advises to replace the token, until the user closes it. When `midnight_split_since` is
    unset it records today's date there, saving `settings.json` only when the
@@ -63,10 +64,9 @@ its data is not shown, and the banner advises to update the app.
    page with the usual values. For a missing file the banner says that the folder is probably still syncing, and
    "Start a new history" asks first.
 3. With a token and an account id it builds a `HarvestClient` and opens the day
-   page; otherwise it opens settings. It opens the window and starts the
-   background tasks (fetching the user, entries, project assignments and the
+   page; otherwise it opens settings. It starts the background tasks (fetching the user, entries, project assignments and the
    update check). Once the user is known, the carryover jobs start
-   (next section).
+   ([Carryover jobs](#carryover-jobs)).
 
 The zone of the system is read with every message. When it is set but cannot be read, the app counts
 in UTC, which can put work times and the change of day off by hours: a notice says so as long as it
@@ -101,6 +101,15 @@ What the clock tries again would bring back a line of the red banner that the us
 closed lines are kept until the user does something new, and for these causes the banner leaves
 them out until it has worked once or another cause comes (`note_repeated` and `by_clock` in
 `src/app/banner.rs`).
+
+## Work off the thread of the window
+
+The credential store may ask the user for a password, and a change of the data folder copies all files.
+Both run on the blocking pool (`EasyHarvest::off_thread` in `src/app/off_thread.rs`), one piece at a
+time, and what follows is done with the result in the next message, `WorkDone`. Every other message
+that comes meanwhile is kept and handled afterwards in its order. So the window is drawn all the time,
+but nothing is changed or saved during the work: what is typed or clicked while a folder is copied goes
+into the new folder. Unit tests run such work at the end of `update`, unless `is_real` is set.
 
 ## Carryover jobs
 

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use easy_harvest_core::models::User;
 use easy_harvest_core::secret::ApiToken;
@@ -369,11 +370,15 @@ impl EasyHarvest {
         }
         self.connect.start_over();
         self.connect.needs_account_id = false;
-        if self.connect.token_input.is_empty() {
-            self.connect.token_input = self.stored_token().unwrap_or_default();
-        }
         self.connect.asks_which = true;
-        self.look_up_accounts()
+        if !self.connect.token_input.is_empty() {
+            return self.look_up_accounts();
+        }
+        self.with_stored_token(|app, token| {
+            app.connect.token_input = token.unwrap_or_default();
+            app.look_up_accounts()
+        });
+        Task::none()
     }
 
     /// Asks for the accounts of the token in the field. The settings are read first: another computer
@@ -482,13 +487,47 @@ impl EasyHarvest {
                 return self.connect_error(text);
             }
         };
+        let token = self.connect.token_input.trimmed();
+        let account_id = connected.account.id.to_string();
+        let client = match self.hosts.harvest(&token, &account_id) {
+            Ok(client) => client,
+            Err(e) => return self.connect_error(report(&e)),
+        };
+        let is_setup = self.is_setup_open();
+        let credentials = Arc::clone(&self.off_thread.credentials);
+        let dir = self.settings.data_dir.clone();
+        let save = move || {
+            let saved = if is_setup {
+                token::save_stored(&*credentials, &token)
+            } else {
+                token::save(&*credentials, &token, &dir)
+            };
+            saved.map(|()| token)
+        };
+        // It goes on until the token is saved.
+        self.connect.connecting = true;
+        self.off_thread(save, |app, saved| {
+            app.connect.connecting = false;
+            // On failure the client still uses the token for this session; the notice says so until
+            // it is fixed.
+            app.token_notice = match saved {
+                Ok(token) => {
+                    app.connect.saved_token = token;
+                    None
+                }
+                Err(e) => Some(report(&e)),
+            };
+            app.use_connection(connected, client)
+        });
+        Task::none()
+    }
+
+    /// Goes on with the account the user has connected to.
+    fn use_connection(&mut self, connected: Connected, client: HarvestClient) -> Task<Message> {
         let is_same_person = self.is_same_person(&connected);
         let is_usual_account = self.is_usual_account(&connected);
         let whose = self.figures_for(&connected.owner(), connected.cached.as_ref());
-        let task = self.finish_connect(connected);
-        if self.connect.error.is_some() {
-            return task;
-        }
+        let task = self.finish_connect(connected, client);
         self.set_figures_of(whose);
         let next = self.follow_connection(is_same_person, is_usual_account);
         Task::batch([task, next])
@@ -523,31 +562,19 @@ impl EasyHarvest {
             && connected.cached.as_ref() == Some(&owner)
     }
 
-    /// Saves the token and the account and starts loading the user. For another person or account
+    /// Saves the account and starts loading the user. For another person or account
     /// the app forgets what it has loaded.
-    pub(super) fn finish_connect(&mut self, connected: Connected) -> Task<Message> {
+    pub(super) fn finish_connect(
+        &mut self,
+        connected: Connected,
+        client: HarvestClient,
+    ) -> Task<Message> {
         let is_same_person = self.is_same_person(&connected);
         let is_last_user = self.is_last_user(&connected);
         let Connected {
             user_name, account, ..
         } = connected;
-        let token = self.connect.token_input.trimmed();
         let account_id = account.id.to_string();
-        let client = match self.hosts.harvest(&token, &account_id) {
-            Ok(client) => client,
-            Err(e) => return self.connect_error(report(&e)),
-        };
-        // On failure the client still uses the token for this session; the notice says so until
-        // it is fixed.
-        let saved = if self.is_setup_open() {
-            token::save_stored(&*self.credentials, &token)
-        } else {
-            token::save(&*self.credentials, &token, &self.settings.data_dir)
-        };
-        if saved.is_ok() {
-            self.connect.saved_token = token;
-        }
-        self.token_notice = saved.err().map(|e| report(&e));
         let earlier = std::mem::replace(&mut self.settings.account_id, account_id.clone());
         if !earlier.is_empty() && earlier != account_id {
             self.forget_web_address();

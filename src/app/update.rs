@@ -38,8 +38,11 @@ pub(crate) enum NavMsg {
 impl EasyHarvest {
     /// Handles `message`. The midnight split runs before it; the day view moves to the new day
     /// only after it, so a click acts on the day the user saw.
-    pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        let task = if self.is_setup_open() {
+    pub(super) fn update_now(&mut self, message: Message) -> Task<Message> {
+        let task = if let Message::WorkDone(done) = &message {
+            // Before a look at the clock, which can save.
+            self.finish_work(done)
+        } else if self.is_setup_open() {
             self.update_in_setup(message)
         } else {
             self.update_by_clock(message)
@@ -110,6 +113,8 @@ impl EasyHarvest {
 
             // ── Work Day ──
             Message::WorkDay(msg) => self.update_work_day(msg),
+
+            Message::WorkDone(done) => self.finish_work(&done),
 
             // ── Settings ──
             Message::Settings(msg) => self.update_settings(msg),

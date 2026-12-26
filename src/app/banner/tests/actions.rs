@@ -261,7 +261,7 @@ fn a_data_folder_that_cannot_be_used_keeps_the_other_lines() {
     app.notices.add(Topic::EntrySave(1), NOTICE);
     let mut change_to = |folder: &std::path::Path| {
         app.settings_form.data_dir_input = folder.display().to_string();
-        let is_changed = app.change_data_folder(&pointer).is_some();
+        let is_changed = app.change_data_folder_now(&pointer).is_some();
         (is_changed, lines(&app))
     };
     let (is_changed, shown) = change_to(&file);

@@ -11,6 +11,7 @@ use easy_harvest_harvest::client::HarvestClient;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::{cache, token};
 use requests::ReadRequests;
+use std::sync::Arc;
 
 mod requests;
 #[cfg(test)]
@@ -222,7 +223,20 @@ impl EasyHarvest {
     /// the common settings stays when it is one that only another computer uses.
     pub(super) fn on_settings_disconnect(&mut self) -> Task<Message> {
         // Clear token from the credential store and any legacy file.
-        let clear_result = token::clear(&*self.credentials, &self.settings.data_dir);
+        let credentials = Arc::clone(&self.off_thread.credentials);
+        let dir = self.settings.data_dir.clone();
+        self.off_thread(
+            move || token::clear(&*credentials, &dir),
+            |app, cleared| {
+                app.log_out(cleared);
+                Task::none()
+            },
+        );
+        Task::none()
+    }
+
+    /// Forgets the account, whose token is `cleared`.
+    fn log_out(&mut self, cleared: Result<(), token::TokenStoreError>) {
         self.take_over_settings();
         if !self.is_account_changed_elsewhere() {
             self.settings.account_id = String::new();
@@ -234,10 +248,9 @@ impl EasyHarvest {
         self.client = None;
         self.forget_account();
         // A failed removal stays in the token notice; the banner keeps a save error.
-        self.token_notice = clear_result.err().map(|e| super::report(&e));
+        self.token_notice = cleared.err().map(|e| super::report(&e));
         self.setup.step = setup::first_step(false, false);
         self.page = Page::Settings;
-        Task::none()
     }
 
     /// Forgets what the account or its user could see, in memory and in `cache/`, before somebody

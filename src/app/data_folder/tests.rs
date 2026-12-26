@@ -1,15 +1,15 @@
 use super::*;
 use crate::app::VacationMsg;
 use crate::app::vacation_booking::VacationBookingError;
+use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::templates::{EntryTemplate, Templates};
 use easy_harvest_harvest::client::HarvestClient;
-use easy_harvest_store::{Tracked, token};
+use easy_harvest_store::Tracked;
 // Only the tests in a child process need them.
 #[cfg(target_os = "linux")]
 use {
     super::super::settings_save::SETTINGS_UNREADABLE,
     crate::app::{Person, SetupMsg, SetupStep},
-    easy_harvest_core::secret::ApiToken,
 };
 
 #[cfg(target_os = "linux")]
@@ -73,8 +73,7 @@ fn folders() -> Folders {
 }
 
 fn change(folders: &Folders, text: &str) -> Result<Change, String> {
-    change_folder(text, &settings(&folders.old, "1", 41.0), &folders.pointer)
-        .map_err(|e| e.to_string())
+    change_folder(text, &folders.old, &folders.pointer).map_err(|e| e.to_string())
 }
 
 fn pointer(folders: &Folders) -> Option<String> {
@@ -255,7 +254,7 @@ fn the_cause_of_a_refused_folder_is_logged() {
     let mut app = EasyHarvest::test_instance(&folders.old);
     app.settings_form.data_dir_input = folders.new.display().to_string();
     let log = crate::logging::capture::capture_log(|| {
-        assert!(app.change_data_folder(&folders.pointer).is_none());
+        assert!(app.change_data_folder_now(&folders.pointer).is_none());
     });
     assert_eq!(app.notices.text().as_deref(), Some(NOT_WRITABLE));
     assert!(log.contains("Permission denied"), "{log}");
@@ -294,8 +293,7 @@ fn a_folder_without_permission_is_refused_at_the_first_start_too() {
     let below = locked.join("EasyHarvest");
     let start = |in_use: &Path, chosen: &Path| {
         let text = chosen.display().to_string();
-        change_folder(&text, &settings(in_use, "", 41.0), &folders.pointer)
-            .map_err(|e| e.to_string())
+        change_folder(&text, in_use, &folders.pointer).map_err(|e| e.to_string())
     };
     for dir in [&folders.new, &nothing_yet, &locked] {
         allow(dir, 0o555);
@@ -421,7 +419,7 @@ fn the_app_goes_on_with_the_new_folder_child() {
     assert_eq!(BootstrapConfig::load().0.data_dir, copy);
 
     // Going back after a log out takes over the data of another computer.
-    app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+    app.off_thread.credentials = std::sync::Arc::new(token::fake::MemoryStore::with_token("t"));
     app.client = HarvestClient::for_stub(&ApiToken::new("t"), "1", "http://127.0.0.1:9").ok();
     app.harvest_user_id = Some(1);
     app.setup.step = Some(SetupStep::Folder);
@@ -467,7 +465,7 @@ fn an_old_token_file_in_the_new_folder_is_announced_until_the_notice_is_closed()
     } = folders();
     let mut app = EasyHarvest::test_instance(&old);
     let store = token::fake::MemoryStore::with_token("t");
-    app.credentials = Box::new(store);
+    app.off_thread.credentials = std::sync::Arc::new(store);
     app.client = HarvestClient::for_stub(
         &easy_harvest_core::secret::ApiToken::new("t"),
         "1",
@@ -483,7 +481,7 @@ fn an_old_token_file_in_the_new_folder_is_announced_until_the_notice_is_closed()
 
     for dir in [&new, &third] {
         app.settings_form.data_dir_input = dir.display().to_string();
-        drop(app.change_data_folder(&pointer).unwrap());
+        drop(app.change_data_folder_now(&pointer).unwrap());
         assert_eq!(app.settings.data_dir, *dir);
         let notice = app.old_token_notice.as_deref().unwrap_or_default();
         assert!(notice.contains("The file has been deleted."), "{notice:?}");
@@ -501,12 +499,12 @@ fn what_the_account_before_showed_is_forgotten_with_the_folder() {
     } = folders();
     let mut app = crate::app::harvest_stub::connected(&old, "http://127.0.0.1:9");
     app.settings.account_id = "1".into();
-    app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+    app.off_thread.credentials = std::sync::Arc::new(token::fake::MemoryStore::with_token("t"));
     app.unsubmitted_weeks = crate::app::tests::one_week();
     std::fs::create_dir_all(&new).unwrap();
     settings_file::save(&settings(&new, "2", 40.0)).unwrap();
     app.settings_form.data_dir_input = new.display().to_string();
-    drop(app.change_data_folder(&pointer).unwrap());
+    drop(app.change_data_folder_now(&pointer).unwrap());
     assert_eq!(app.settings.account_id, "2");
     assert!(app.unsubmitted_weeks.is_empty() && app.assignments.is_empty());
 }
@@ -538,7 +536,7 @@ fn the_overtime_of_the_old_folder_is_forgotten_with_it() {
     std::fs::create_dir_all(&new).unwrap();
     settings_file::save(&settings(&new, "1", 40.0)).unwrap();
     app.settings_form.data_dir_input = new.display().to_string();
-    drop(app.change_data_folder(&pointer).unwrap());
+    drop(app.change_data_folder_now(&pointer).unwrap());
     assert_eq!(app.settings.data_dir, new);
     assert_eq!(app.page_with_form(), None);
     assert!(!app.is_loading(&Page::Stats));
@@ -568,7 +566,7 @@ fn what_is_open_about_a_member_closes_with_the_folder() {
     std::fs::create_dir_all(&new).unwrap();
     settings_file::save(&settings(&new, "1", 40.0)).unwrap();
     app.settings_form.data_dir_input = new.display().to_string();
-    drop(app.change_data_folder(&pointer).unwrap());
+    drop(app.change_data_folder_now(&pointer).unwrap());
     assert_eq!(app.settings.data_dir, new);
     assert!(
         app.adjustment_forms.is_empty(),
@@ -596,14 +594,14 @@ async fn a_booking_that_fails_after_the_change_of_the_folder_is_told_as_such() {
         } = folders();
         let mut app = connected(&old, NOBODY);
         app.settings.account_id = "1".into();
-        app.credentials = Box::new(token::fake::MemoryStore::with_token("t"));
+        app.off_thread.credentials = std::sync::Arc::new(token::fake::MemoryStore::with_token("t"));
         let failure = VacationBookingError::NotBooked("Harvest did not answer.".into());
         let failure = Message::Vacation(VacationMsg::EntriesCreated(Err(failure)));
         let answer = messages(app.answer_for_account(Task::done(failure))).await;
         std::fs::create_dir_all(&new).unwrap();
         settings_file::save(&settings(&new, account, 40.0)).unwrap();
         app.settings_form.data_dir_input = new.display().to_string();
-        drop(app.change_data_folder(&pointer).unwrap());
+        drop(app.change_data_folder_now(&pointer).unwrap());
         assert!(app.client.is_some());
         for message in answer {
             drop(app.update(message));
@@ -645,7 +643,7 @@ async fn a_booking_on_its_way_is_still_known_after_the_change_of_the_folder() {
     std::fs::create_dir_all(&new).unwrap();
     settings_file::save(&settings(&new, "1", 40.0)).unwrap();
     app.settings_form.data_dir_input = new.display().to_string();
-    drop(app.change_data_folder(&pointer).unwrap());
+    drop(app.change_data_folder_now(&pointer).unwrap());
     let wait = "Another vacation booking is still running. Please wait.";
     assert_eq!(book(&mut app).1.as_deref(), Some(wait));
     drop(app.update(Message::QuitApp));
@@ -672,7 +670,7 @@ fn a_connection_on_its_way_ends_with_the_change_of_the_folder() {
     settings_file::save(&settings(&new, "2", 40.0)).unwrap();
     let late = crate::app::connect::tests::accepted(&app, 1);
     app.settings_form.data_dir_input = new.display().to_string();
-    drop(app.change_data_folder(&pointer).unwrap());
+    drop(app.change_data_folder_now(&pointer).unwrap());
     drop(app.update(late));
     assert_eq!(app.settings.account_id, "2");
     assert!(app.client.is_none());
@@ -787,9 +785,11 @@ fn the_folder_page_writes_nothing_while_the_settings_are_blocked() {
 fn a_connection_the_new_folder_cannot_set_up_is_told() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(token::fake::MemoryStore::with_token("cake-is-a-lie"));
     app.settings.account_id = "12\n34".into();
-    app.reconnect();
+    app.reconnect(TokenLoad {
+        token: Some(ApiToken::new("cake-is-a-lie")),
+        ..TokenLoad::default()
+    });
     assert!(app.client.is_none());
     let notice = app.token_notice.unwrap();
     assert!(

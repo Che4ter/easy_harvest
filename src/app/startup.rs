@@ -210,19 +210,8 @@ pub(super) fn load_startup_stores(
     }
 }
 
-/// The OS credential store and the token loaded from it. Migrates a legacy
-/// plaintext token file; the load is applied by `apply_token_load` (with no
-/// token the Settings page opens).
-pub(super) fn load_credentials(
-    data_dir: &Path,
-    start: &SetupStart,
-) -> (Box<dyn CredentialStore>, TokenLoad) {
-    let credentials: Box<dyn CredentialStore> = Box::new(token::OsKeyring);
-    let loaded = load_token(&*credentials, data_dir, start);
-    (credentials, loaded)
-}
-
-/// The token of `store`; before the setup is finished nothing is moved out of the data folder. At
+/// The token of `store`. Migrates a legacy plaintext token file; the load is applied by
+/// `apply_token_load` (with no token the Settings page opens). Before the setup is finished nothing is moved out of the data folder. At
 /// the first start nobody has connected yet, so a store that cannot be
 /// read (Linux without a keyring) is only noted in the log; connecting reports it.
 pub(super) fn load_token(

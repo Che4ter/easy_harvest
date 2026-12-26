@@ -29,7 +29,7 @@ fn a_split_does_not_follow_into_a_folder_with_its_own_data() {
         tick(&mut app);
         app.settings_form.data_dir_input = new.path().display().to_string();
         let pointer = old.path().join("bootstrap.json");
-        assert!(app.change_data_folder(&pointer).is_some());
+        assert!(app.change_data_folder_now(&pointer).is_some());
         drop(app.update(Message::Nav(NavMsg::DatePickerSelect(december))));
         send(&mut app, WorkDayMsg::Start);
 
@@ -175,7 +175,7 @@ fn a_month_that_was_away_during_a_copy_is_told_in_the_new_folder() {
     std::fs::remove_file(old.path().join(JANUARY)).unwrap();
     app.settings_form.data_dir_input = new.path().display().to_string();
     let pointer = old.path().join("bootstrap.json");
-    assert!(app.change_data_folder(&pointer).is_some());
+    assert!(app.change_data_folder_now(&pointer).is_some());
     assert!(
         banner(&app).contains("2025-01 is missing"),
         "{}",

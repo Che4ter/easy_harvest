@@ -2831,7 +2831,7 @@ fn booking_moves_managed_totals() {
 
 mod token_storage {
     use super::*;
-    use crate::app::startup::{load_token, setup_start};
+    use crate::app::startup::setup_start;
     use easy_harvest_store::StoreError;
     use easy_harvest_store::io::LoadProblem;
     use easy_harvest_store::token::fake::MemoryStore;
@@ -2846,7 +2846,7 @@ mod token_storage {
     fn connect_with_failing_store_keeps_session_and_shows_notice() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
-        app.credentials = Box::new(MemoryStore::broken());
+        app.off_thread.credentials = std::sync::Arc::new(MemoryStore::broken());
 
         connect(&mut app);
 
@@ -2874,7 +2874,7 @@ mod token_storage {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         let store = MemoryStore::default();
-        app.credentials = Box::new(store.clone());
+        app.off_thread.credentials = std::sync::Arc::new(store.clone());
 
         connect(&mut app);
 
@@ -2889,7 +2889,7 @@ mod token_storage {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
         let store = MemoryStore::with_token("secret-token");
-        app.credentials = Box::new(store.clone());
+        app.off_thread.credentials = std::sync::Arc::new(store.clone());
         std::fs::write(legacy_file_path(dir.path()), "secret-token").unwrap();
 
         drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
@@ -2903,7 +2903,7 @@ mod token_storage {
     fn disconnect_with_failing_store_shows_reason() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
-        app.credentials = Box::new(MemoryStore::broken());
+        app.off_thread.credentials = std::sync::Arc::new(MemoryStore::broken());
 
         drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
 
@@ -2920,7 +2920,7 @@ mod token_storage {
     fn token_notice_survives_page_change_and_clears_on_successful_save() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
-        app.credentials = Box::new(MemoryStore::broken());
+        app.off_thread.credentials = std::sync::Arc::new(MemoryStore::broken());
         connect(&mut app);
 
         drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
@@ -2931,7 +2931,7 @@ mod token_storage {
             "notice: {notice:?}"
         );
 
-        app.credentials = Box::new(MemoryStore::default());
+        app.off_thread.credentials = std::sync::Arc::new(MemoryStore::default());
         connect(&mut app);
 
         assert_eq!(app.token_notice, None);
@@ -3078,11 +3078,11 @@ mod token_storage {
     fn the_notice_about_an_old_plaintext_token_stays_until_it_is_closed() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = EasyHarvest::test_instance(dir.path());
-        app.credentials = Box::new(MemoryStore::default());
+        app.off_thread.credentials = std::sync::Arc::new(MemoryStore::default());
         app.settings.account_id = "12345".into();
         std::fs::write(legacy_file_path(dir.path()), "old-secret").unwrap();
         let log = crate::logging::capture::capture_log(|| {
-            let loaded = easy_harvest_store::token::load(&*app.credentials, dir.path());
+            let loaded = easy_harvest_store::token::load(&*app.off_thread.credentials, dir.path());
             app.apply_token_load(loaded);
         });
         assert_eq!(log, "");
@@ -3541,9 +3541,9 @@ fn disconnect_reports_a_corrupt_budgets_file() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
-        "t",
-    ));
+    app.off_thread.credentials = std::sync::Arc::new(
+        easy_harvest_store::token::fake::MemoryStore::with_token("t"),
+    );
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.notices.text().unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");
@@ -3557,9 +3557,9 @@ fn disconnect_keeps_a_settings_save_error_beside_the_corrupt_report() {
     // A directory in place of settings.json makes the save fail.
     std::fs::create_dir(dir.path().join("settings.json")).unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
-        "t",
-    ));
+    app.off_thread.credentials = std::sync::Arc::new(
+        easy_harvest_store::token::fake::MemoryStore::with_token("t"),
+    );
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.notices.text().unwrap();
     assert!(banner.contains("Failed to save settings"), "{banner}");
@@ -3571,9 +3571,9 @@ fn disconnect_with_a_failing_settings_save_shows_the_save_error() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("settings.json")).unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
-        "t",
-    ));
+    app.off_thread.credentials = std::sync::Arc::new(
+        easy_harvest_store::token::fake::MemoryStore::with_token("t"),
+    );
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.notices.text().unwrap();
     assert!(banner.contains("Failed to save settings"), "{banner}");
@@ -3600,9 +3600,9 @@ fn disconnect_reports_a_corrupt_project_tracking_layout() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_tracking_layout.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::with_token(
-        "t",
-    ));
+    app.off_thread.credentials = std::sync::Arc::new(
+        easy_harvest_store::token::fake::MemoryStore::with_token("t"),
+    );
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.notices.text().unwrap();
     assert!(
@@ -3616,7 +3616,8 @@ fn disconnect_keeps_the_removal_error_out_of_the_corrupt_banner() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("project_budgets.json"), b"not json").unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.credentials = Box::new(easy_harvest_store::token::fake::MemoryStore::broken());
+    app.off_thread.credentials =
+        std::sync::Arc::new(easy_harvest_store::token::fake::MemoryStore::broken());
     drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
     let banner = app.notices.text().unwrap();
     assert!(banner.starts_with(CORRUPT_PREFIX), "{banner}");

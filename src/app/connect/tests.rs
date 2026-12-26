@@ -94,7 +94,7 @@ impl Case {
         let mut app = EasyHarvest::test_instance(dir.path());
         app.page = Page::Settings;
         app.hosts = Hosts::Stub(url);
-        app.credentials = Box::new(store.clone());
+        app.off_thread.credentials = std::sync::Arc::new(store.clone());
         let mut case = Self {
             app,
             log,
@@ -637,7 +637,7 @@ async fn another_account_is_asked_for_with_the_stored_token() {
         let mut case = in_the_settings(lookup);
         case.type_token("");
         case.store = MemoryStore::with_token(TOKEN);
-        case.app.credentials = Box::new(case.store.clone());
+        case.app.off_thread.credentials = std::sync::Arc::new(case.store.clone());
         case
     };
     let mut case = stored(accounts(&[SCIENCE, MESA]));

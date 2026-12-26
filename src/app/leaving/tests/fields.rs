@@ -205,9 +205,9 @@ async fn the_stored_token_in_its_field_does_not_hold_an_update() {
         let mut app = on_settings(dir.path());
         let store = MemoryStore::default();
         easy_harvest_store::token::save_stored(&store, &text()).unwrap();
-        app.credentials = Box::new(store);
+        app.off_thread.credentials = std::sync::Arc::new(store);
         if matches!(msg, ConnectMsg::TokenChanged(_)) {
-            let loaded = easy_harvest_store::token::load_stored(&*app.credentials);
+            let loaded = easy_harvest_store::token::load_stored(&*app.off_thread.credentials);
             app.apply_token_load(loaded);
         }
         send(&mut app, Message::Connect(msg));
@@ -254,7 +254,7 @@ fn a_credential_store_that_cannot_be_read_does_not_make_the_stored_token_typed_t
     let store = MemoryStore::default();
     easy_harvest_store::token::save_stored(&store, &text()).unwrap();
     app.apply_token_load(easy_harvest_store::token::load_stored(&store));
-    app.credentials = Box::new(MemoryStore::broken());
+    app.off_thread.credentials = std::sync::Arc::new(MemoryStore::broken());
     // Reads the store again for its field, which is empty.
     send(&mut app, Message::Connect(ConnectMsg::OtherAccount));
     send(&mut app, Message::Connect(ConnectMsg::TokenChanged(text())));

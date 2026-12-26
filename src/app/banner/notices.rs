@@ -19,6 +19,8 @@ pub(crate) enum Topic {
     SettingsUnreadable,
     SettingsSave,
     DataFolder,
+    /// Work off the thread of the window that has crashed.
+    Work,
     Autostart,
     /// The saved project list of the account before.
     ProjectCache,
