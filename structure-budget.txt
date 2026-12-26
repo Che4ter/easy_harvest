@@ -15,7 +15,7 @@ bool-structs 6 1
 bool-functions 9 0
 many-arguments 8 0
 long-functions 2 0
-long-files 117 0  # took the place of file-size-budget.txt
+long-files 111 0  # took the place of file-size-budget.txt
 dates-as-text 13 0
 system-branches 12 10
 unused-public 8 0

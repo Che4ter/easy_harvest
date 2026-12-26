@@ -64,7 +64,7 @@ fn the_fonts_of_the_app_have_every_symbol() {
     for package in std::fs::read_dir(root.join("crates")).unwrap() {
         symbols(&package.unwrap().path().join("src"), &mut found);
     }
-    for (symbol, file) in [('▶', "day_view.rs"), ('–', "unsubmitted.rs")] {
+    for (symbol, file) in [('▶', "entry_list.rs"), ('–', "unsubmitted.rs")] {
         assert!(found.contains(&(symbol, file.to_owned())), "{found:?}");
     }
 
