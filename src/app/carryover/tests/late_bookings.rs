@@ -589,14 +589,63 @@ async fn a_change_before_a_typed_carryover_says_nothing_about_the_years_after_it
     app.settings.carryover.insert(2025, typed);
     app.save_settings_or_warn();
     know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
-    book(&mut app, d(2023, 3, 1), "4").await;
-    assert_eq!(app.notices.text(), None);
-    assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
-    assert_hours(&app, Person::Own, 2024, 4.0);
+    // At first the carryover into 2024 is missing, then it is known.
+    for hours in [4.0, 8.0] {
+        book(&mut app, d(2023, 3, 1), "4").await;
+        assert_eq!(app.notices.text(), None);
+        assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
+        assert_hours(&app, Person::Own, 2024, hours);
+    }
 
     // Without the typed one in between it is said.
     app.settings.carryover.remove(&2025);
     app.save_settings_or_warn();
     book(&mut app, d(2025, 12, 30), "4").await;
     assert!(app.notices.text().is_some());
+}
+
+/// Below a typed carryover lies the one from before it. Should the typed one go in some other way
+/// than by its delete button, the old figure must not come back without the booking.
+#[tokio::test]
+async fn a_change_reaches_the_figure_below_a_typed_carryover() {
+    let (url, _) = harvest(&Late::default());
+    let (_dir, mut app) = started_in_2026(&url).await;
+    app.settings.first_work_day = Some(d(2023, 1, 1));
+    let typed = YearCarryover {
+        overtime_hours: 5.0,
+        is_user_defined: true,
+        ..YearCarryover::default()
+    };
+    app.settings.carryover.insert(2025, typed);
+    app.save_settings_or_warn();
+    know(&mut app, Person::Own, &[(2025, adopted(4.0, 50.0))]);
+    book(&mut app, d(2023, 3, 1), "4").await;
+    app.settings.carryover.remove(&2025);
+    app.save_settings_or_warn();
+    calculate(&mut app, Person::Own).await;
+    assert_hours(&app, Person::Own, 2025, 4.0);
+}
+
+/// A typed carryover ends what an older year has to do with the years after it, whatever changed.
+#[tokio::test]
+async fn a_year_behind_a_typed_carryover_is_not_calculated_again_with_an_older_one() {
+    let (url, _) = harvest(&Late::default());
+    let (_dir, mut app) = started_in_2026(&url).await;
+    app.settings.first_work_day = Some(d(2023, 1, 1));
+    let typed = YearCarryover {
+        overtime_hours: 5.0,
+        is_user_defined: true,
+        ..YearCarryover::default()
+    };
+    app.settings.carryover.insert(2025, typed);
+    app.save_settings_or_warn();
+    let known = [(2024, result(1.0, 2.0)), (2026, adopted(4.0, 50.0))];
+    know(&mut app, Person::Own, &known);
+    change(&mut app, Person::Own, |own| {
+        own.extra_vacation.add(2023, 1.0, String::new());
+    });
+    assert_eq!(outdated_from(&app, Person::Own), Some(2023));
+    calculate(&mut app, Person::Own).await;
+    assert_eq!(outdated_from(&app, Person::Own), None);
+    assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
 }

@@ -3,7 +3,7 @@
 
 use std::ops::RangeInclusive;
 
-use super::pensum::{entry_mut, stale_from};
+use super::pensum::{entry_mut, stale_after};
 use super::profile::{ProfileSaveError, field_text, field_value};
 use super::settings_save::{SettingsSaveError, SettingsWrites};
 use super::{EasyHarvest, Message, Person, Task};
@@ -261,10 +261,12 @@ impl EasyHarvest {
         }
         let (entry, vacation) = typed.entries(&self.work_hours(Person::Own));
         let is_change = self.typed_before(year) != Some(typed.carried());
-        let before = self.by_user().change_history_with_files(|history, _| {
+        let before = self.by_user().change_history_with_files(|history, files| {
             if let Some(own) = entry_mut(history, Person::Own) {
                 own.typed_vacation.insert(year, vacation);
-                stale_from(own, is_change.then_some(year));
+            }
+            if is_change {
+                stale_after(history, Person::Own, year, files);
             }
         })?;
         let saved = self.change_settings(|settings| {

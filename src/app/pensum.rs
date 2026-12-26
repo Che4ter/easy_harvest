@@ -6,9 +6,11 @@ pub(super) use adopt::{FoundHistory, old_percentage};
 use adopt::{HistoryProblem, adopt_missing, constant};
 #[cfg(test)]
 pub(super) use due::Inputs;
+#[cfg(test)]
+pub(super) use due::stale_from;
 pub(super) use due::{
-    AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_from,
-    stale_years_in, stale_years_of, start_over, typed_years, typed_years_of,
+    AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_after,
+    stale_years_of, start_over, typed_years, typed_years_of,
 };
 use due::{complete_notes, follow_changed_pensum, restore_typed};
 pub(crate) use extra_vacation::ExtraVacationForm;

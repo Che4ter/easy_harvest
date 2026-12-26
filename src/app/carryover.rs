@@ -11,7 +11,7 @@ use tokio::sync::Semaphore;
 
 use super::pensum::{
     AdjustmentsFile, Arrived, HistoryBefore, HistorySaveError, entry_mut, is_same, old_carryover,
-    remove_before_start, stale_from, stale_years_of, start_over, typed_years,
+    remove_before_start, stale_after, stale_years_of, start_over, typed_years,
 };
 use super::person::YearInputs;
 use super::tasks::load_year;
@@ -315,7 +315,7 @@ impl EasyHarvest {
         }
         let saved = self
             .by_user()
-            .change_history_with_files(|history, _| stale_years_of(history, who, Some(year)));
+            .change_history_with_files(|history, files| stale_after(history, who, year, files));
         self.warn_history_not_saved(saved)
     }
 
@@ -375,14 +375,14 @@ impl EasyHarvest {
     /// Removes the carryover into `year`, typed or computed, and calculates it and the years
     /// after it again. When one of the two files cannot be saved, it stays in both.
     pub(super) fn on_carryover_delete(&mut self, who: Person, year: i32) -> Task<Message> {
-        let saved = self.by_user().change_history_with_files(|history, _| {
+        let saved = self.by_user().change_history_with_files(|history, files| {
             if let Some(person) = entry_mut(history, who) {
                 person.carryover.remove(&year);
                 if let Some(typed) = person.typed_vacation.get_mut(&year) {
                     typed.overtime_hours = None;
                 }
-                stale_from(person, Some(year));
             }
+            stale_after(history, who, year, files);
         });
         self.close_delete_question(who, ListEntry::Carryover(year));
         let Some(before) = self.warn_history_not_saved(saved) else {

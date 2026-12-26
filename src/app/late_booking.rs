@@ -1,7 +1,7 @@
 //! An own booking of a past year that is created, changed or deleted after the carryovers were
 //! calculated.
 
-use super::pensum::{old_carryover, stale_years_in, typed_years_of};
+use super::pensum::{old_carryover, stale_after, typed_years_of};
 use super::{EasyHarvest, Message, Person, Task, Topic};
 use easy_harvest_core::time::Date;
 use std::collections::BTreeSet;
@@ -36,12 +36,11 @@ impl EasyHarvest {
         // Nothing of it goes beyond the next figure the user has typed.
         let next_typed = typed.range(year + 1..).next().copied();
         let reach = year + 1..next_typed.unwrap_or(this_year + 1);
-        let outdated_from = self.outdated_from(who);
-        let is_outdated = |year| outdated_from.is_some_and(|first| first <= year);
+        let wrong = self.wrong_years(who);
         let taken_over = person
             .carryover
-            .range(reach.clone())
-            .find(|(into, result)| result.adopted && !is_outdated(**into - 1));
+            .range(reach)
+            .find(|(into, result)| result.adopted && !wrong.contains(&(**into - 1)));
         if let Some((into, _)) = taken_over {
             let first_known = person.carryover.keys().chain(&typed).min();
             let is_calculated = current.first_work_day.is_some() || first_known != Some(into);
@@ -57,7 +56,10 @@ impl EasyHarvest {
             self.notices.add(topic, line);
             return Task::none();
         }
-        if self.change_history_or_warn(|history| stale_years_in(history, who, reach)) {
+        let saved = self.change_history_with_files(|history, files| {
+            stale_after(history, who, year, files);
+        });
+        if self.warn_history_not_saved(saved).is_some() {
             self.start_carryover_job(who)
         } else {
             Task::none()

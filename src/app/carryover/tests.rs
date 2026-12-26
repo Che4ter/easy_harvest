@@ -2,8 +2,8 @@ use super::super::harvest_stub::{
     Log, NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run,
     show_overtime_of, shown_year, stub, type_adjustment,
 };
-use super::super::pensum::Inputs;
 use super::super::pensum::tests::set_in_force;
+use super::super::pensum::{Inputs, stale_from};
 use super::super::{
     AccountRequest, AdjustmentMsg, Clock, NavMsg, SettingsMsg, StatsMsg, TeamMsg, WorkDayMsg,
 };

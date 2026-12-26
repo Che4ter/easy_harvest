@@ -3,7 +3,6 @@
 //! came in. What a note cannot tell is said by [`ComputedCarryover::stale`].
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Range;
 
 use super::super::person::vacation_tasks;
 use super::{EasyHarvest, Person, entry_mut, is_same};
@@ -238,10 +237,27 @@ impl<'a> Inputs<'a> {
         })
     }
 
-    /// The first past year whose result is wrong. Those after it build on it, so they are wrong too.
+    /// The first past year whose result is wrong.
     pub(in crate::app) fn outdated_from(&self, this_year: i32) -> Option<i32> {
         self.past_years(this_year)
             .find(|&year| self.is_outdated(year))
+    }
+
+    /// The past years whose result is wrong or builds on a wrong one. A typed carryover ends that:
+    /// the years after it build on what was typed.
+    pub(in crate::app) fn wrong_years(&self, this_year: i32) -> BTreeSet<i32> {
+        let mut wrong = BTreeSet::new();
+        let mut before = None;
+        for year in self.past_years(this_year) {
+            let builds_on_wrong = before.is_some_and(|before| {
+                wrong.contains(&before) && self.typed.range(before + 1..=year).next().is_none()
+            });
+            if builds_on_wrong || self.is_outdated(year) {
+                wrong.insert(year);
+            }
+            before = Some(year);
+        }
+        wrong
     }
 
     /// The first year whose carryover cannot be calculated because no start day is known: it was
@@ -265,15 +281,15 @@ impl<'a> Inputs<'a> {
     /// year is calculated when its result
     ///
     /// - is missing, if the person had started by then,
-    /// - is outdated, or a year before it is, or
+    /// - is outdated or builds on one that is, or
     /// - belongs to last year, so that late bookings count; not when it was taken over from an older
     ///   version.
     pub(in crate::app) fn years_to_compute(&self, this_year: i32) -> Vec<i32> {
-        let outdated_from = self.outdated_from(this_year);
+        let wrong = self.wrong_years(this_year);
         self.past_years(this_year)
             .filter(|&year| {
                 let result = self.person.carryover.get(&(year + 1));
-                outdated_from.is_some_and(|first| first <= year)
+                wrong.contains(&year)
                     || result.is_none_or(|result| year + 1 == this_year && !result.adopted)
             })
             .collect()
@@ -368,6 +384,12 @@ impl EasyHarvest {
         inputs.outdated_from(self.now.date().year())
     }
 
+    /// The past years of `who` whose result is known to be wrong or builds on a wrong one.
+    pub(in crate::app) fn wrong_years(&self, who: Person) -> BTreeSet<i32> {
+        let inputs = self.carryover_inputs(who);
+        inputs.map_or_default(|inputs| inputs.wrong_years(self.now.date().year()))
+    }
+
     /// Whether a result of `who` is wrong when everything in memory counts, also what could not be
     /// read lately.
     pub(super) fn is_outdated_in_memory(&self, who: Person) -> bool {
@@ -395,12 +417,27 @@ pub(in crate::app) fn stale_years_of(history: &mut PensumHistory, who: Person, y
     }
 }
 
-/// Has the results of `who` into `years` calculated again.
-pub(in crate::app) fn stale_years_in(history: &mut PensumHistory, who: Person, years: Range<i32>) {
-    if let Some(person) = entry_mut(history, who) {
-        for (_, result) in person.carryover.range_mut(years) {
-            result.stale = true;
-        }
+/// [`stale_from`] for a change of `year` alone: it leads to nothing beyond the next carryover of
+/// `who` that is typed. The figure below that one counts again if the typed one goes.
+pub(in crate::app) fn stale_after(
+    history: &mut PensumHistory,
+    who: Person,
+    year: i32,
+    files: OtherFiles<'_>,
+) {
+    let (Some(person), Some((current, old))) = (
+        entry_mut(history, who),
+        old_carryover(who, files.settings, files.team),
+    ) else {
+        return;
+    };
+    let typed = typed_years_of(person, current.first_work_day, old);
+    let end = typed.range(year + 1..).next().copied();
+    for (_, result) in person
+        .carryover
+        .range_mut(year + 1..=end.unwrap_or(i32::MAX))
+    {
+        result.stale = true;
     }
 }
 

@@ -1,7 +1,7 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
 use super::pensum::{
-    HistoryBefore, HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_from,
+    HistoryBefore, HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_after,
 };
 use super::person::hours_at;
 use super::settings::{ProfileError, parse_weekly_hours};
@@ -180,7 +180,9 @@ impl ProfileChange {
             (&self.typed, entry_mut(history, Person::Own))
         {
             own.typed_vacation.insert(*year, *vacation);
-            stale_from(own, is_change.then_some(*year));
+            if *is_change {
+                stale_after(history, Person::Own, *year, files);
+            }
         }
         remove_before_start(history, Person::Own, files);
     }
