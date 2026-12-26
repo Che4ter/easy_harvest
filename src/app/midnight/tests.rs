@@ -121,7 +121,7 @@ fn startup_split_fills_every_missed_midnight() {
     };
     let mut store = disk(dir.path(), friday);
     let monday = d(2025, 1, 13);
-    let (banner, days) = split_at_startup(
+    let (banner, state) = split_at_startup(
         &settings,
         &mut store,
         instant_utc(monday, 8, 0),
@@ -134,7 +134,7 @@ fn startup_split_fills_every_missed_midnight() {
             "The work day of 10.01.2025 was still open, so it was ended at midnight. If you ended it on another computer, wait for the sync; otherwise correct it in edit mode."
         )
     );
-    assert_eq!(days.len(), 4);
+    assert_eq!(state.split_days.len(), 4);
     for store in [&store, &disk(dir.path(), friday)] {
         assert_eq!(hh_mm(store.get(friday).unwrap()), span("22:00", "24:00"));
         for weekend in [d(2025, 1, 11), d(2025, 1, 12)] {
@@ -668,7 +668,7 @@ fn startup_stores_are_split_before_the_first_frame() {
     assert_eq!(jan15.start_time, Some(t(0, 0)));
     let banner = stores.notices.text().unwrap();
     assert!(banner.contains("14.01.2025"), "{banner}");
-    assert_eq!(stores.split_days.len(), 2);
+    assert_eq!(stores.midnight.split_days.len(), 2);
 }
 
 /// The app after a start-up at 08:00 on `today` with a work day running
@@ -690,7 +690,7 @@ fn started_after_gap(dir: &Path, open: Date, today: Date) -> EasyHarvest {
     let mut app = EasyHarvest::test_instance(dir);
     app.clock = at_utc(today, 8, 0);
     app.current_date = today;
-    app.midnight = MidnightState::after_startup(today, stores.split_days);
+    app.midnight = stores.midnight;
     app.work_day_store = stores.work_day_store;
     (app.now_stamp, app.zone, app.now) = app.clock.read();
     app.sync_tray_phase();
@@ -1014,4 +1014,5 @@ fn an_end_that_arrives_removes_the_continuation_in_the_next_month() {
 }
 
 mod day_question;
+mod month_files;
 mod new_year;

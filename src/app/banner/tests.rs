@@ -79,9 +79,10 @@ const CAUSES: [Cause; 11] = [
         ))
     }),
     ("The timer was not stopped: ", |_, r| {
-        let answer = r.map(|()| entry(5, "2025-01-15", 0.0, 1, false));
+        // Another booking than above: what works with its timer ends both lines about it.
+        let answer = r.map(|()| entry(6, "2025-01-15", 0.0, 1, false));
         entry_msg(EntryMsg::TimerStopped(
-            5,
+            6,
             answer.map_err(SaveError::Refused),
         ))
     }),
@@ -182,7 +183,7 @@ async fn a_start_without_a_network_still_tells_about_the_open_work_day() {
     app.clock = Clock::Fixed(monday);
     app.now = Zone::utc().local(monday);
     app.current_date = app.now.date();
-    app.midnight = crate::app::MidnightState::after_startup(app.current_date, stores.split_days);
+    app.midnight = stores.midnight;
     app.notices = stores.notices;
     app.harvest_user_id = None;
     run(&mut app, Message::LoadProfile).await;

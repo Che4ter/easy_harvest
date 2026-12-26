@@ -13,7 +13,9 @@ changes (`app::work_day_save`), the read and save of a changed store
 A month file that this session has read or written and that is missing later was probably taken away
 by a sync tool. The shown month is written whole again. Another month is not written, because only the
 changed day is known; the banner says so. Opening a day of that month tells that the file is missing,
-and the next change starts it anew.
+and the next change starts it anew. Every read of a month notes its file for this (`read_work_month`,
+and `Touched` of the split); another data folder with data of its own starts without any. When no day is
+open at midnight but a noted file is missing, the split waits and tries again with every clock read.
 
 ## Startup
 
@@ -403,7 +405,8 @@ hours are loaded, a manual budget none without the entries of its year, and a lo
 named on the page with its reason (`src/app/project_tracking.rs`).
 
 A booking that Harvest does not know any more (404) counts as deleted.
-A deletion and the start or stop of a timer have no form. After an unknown outcome the banner says
+The start or stop of a timer that Harvest confirms ends every line about that timer. A deletion and
+the start or stop of a timer have no form. After an unknown outcome the banner says
 what may have happened, never that it did not, and the shown day is loaded again (`QuickChange` in
 `src/app/entry_save.rs`).
 

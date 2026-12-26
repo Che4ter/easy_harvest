@@ -11,10 +11,10 @@ use super::{
     BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
     SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
 };
+use crate::app::MidnightState;
 use crate::logging::Logging;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp, Zone};
 use easy_harvest_platform::autostart;
 use easy_harvest_store::io::LoadProblem;
@@ -35,8 +35,8 @@ pub(super) struct StartupStores {
     pub(super) overtime_adjustments: Tracked<OvertimeAdjustmentStore>,
     pub(super) team_settings: Tracked<TeamSettings>,
     pub(super) pensum: PensumState,
-    /// The days the midnight split wrote.
-    pub(super) split_days: Vec<WorkDay>,
+    /// What the midnight split read and wrote.
+    pub(super) midnight: MidnightState,
     pub(super) notices: Notices,
 }
 
@@ -62,7 +62,7 @@ impl StartupStores {
             overtime_adjustments: Tracked::default(),
             team_settings: Tracked::default(),
             pensum: PensumState::before_setup(),
-            split_days: Vec::new(),
+            midnight: MidnightState::new(today),
             notices: Notices::default(),
         }
     }
@@ -171,7 +171,7 @@ pub(super) fn load_startup_stores(
     let (team_settings, problem) = Tracked::<TeamSettings>::load(&settings.data_dir);
     problems.extend(problem);
     let pensum = PensumState::load(&settings, found);
-    let (split, split_days) = midnight::split_at_startup(
+    let (split, midnight) = midnight::split_at_startup(
         &settings,
         &mut work_day_store,
         now,
@@ -201,7 +201,7 @@ pub(super) fn load_startup_stores(
         overtime_adjustments,
         team_settings,
         pensum,
-        split_days,
+        midnight,
         notices: all,
     }
 }

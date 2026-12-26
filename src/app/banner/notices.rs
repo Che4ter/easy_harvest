@@ -26,6 +26,8 @@ pub(crate) enum Topic {
     Midnight,
     /// This change of this day, which could not be saved.
     WorkDaySave(Date, DayChange),
+    /// The file of this year and month, which the user opened, is missing.
+    MonthMissing(i32, u32),
     /// The times typed for a work day.
     WorkDayInput,
     /// Nothing was saved over what another computer saved for this work day.

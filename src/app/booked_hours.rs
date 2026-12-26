@@ -141,7 +141,14 @@ impl EasyHarvest {
     ) -> Option<T> {
         self.mark_booked_pages_stale();
         match &result {
-            Ok(_) => self.notices.remove(topic),
+            Ok(_) => {
+                self.notices.remove(topic);
+                // What the timer does now is known, whatever was said about it before.
+                if let Topic::TimerStart(id) | Topic::TimerStop(id) = topic {
+                    self.notices.remove(Topic::TimerStart(id));
+                    self.notices.remove(Topic::TimerStop(id));
+                }
+            }
             Err(e) => self.notices.tell(topic, change.failed(e)),
         }
         self.leaving.is_update_left_to_user |= result.is_err();

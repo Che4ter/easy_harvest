@@ -291,6 +291,30 @@ async fn a_change_without_an_answer_may_have_worked_and_the_day_is_read_again() 
     }
 }
 
+/// Whatever nobody knew about a timer is over once Harvest confirms what it does now.
+#[test]
+fn a_confirmed_timer_ends_what_was_said_about_it() {
+    let unknown = || Err(SaveError::Unconfirmed("no answer".into()));
+    let done = |is_running| Ok(entry(5, TODAY, 1.0, 1, is_running));
+    for (first, then) in [
+        (
+            EntryMsg::TimerStarted(5, unknown()),
+            EntryMsg::TimerStopped(5, done(false)),
+        ),
+        (
+            EntryMsg::TimerStopped(5, unknown()),
+            EntryMsg::TimerStarted(5, done(true)),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = EasyHarvest::test_instance(dir.path());
+        drop(app.update(entry_msg(first)));
+        assert!(app.notices.text().is_some());
+        drop(app.update(entry_msg(then)));
+        assert_eq!(app.notices.text(), None);
+    }
+}
+
 /// The answer of Harvest that starts a timer: on another entry of the day, and on a new one.
 fn other_timer(app: &EasyHarvest, is_new: bool) -> EntryMsg {
     let running = |id| entry(id, TODAY, 0.0, 1, true);

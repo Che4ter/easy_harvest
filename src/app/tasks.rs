@@ -1,16 +1,16 @@
 use super::account::{AccountRequest, Wait};
 use super::person::{Person, YearInputs};
 use super::project_tracking::EntriesKnown;
-use super::work_day_save::{is_missing, missing_when_opened};
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
-    ProjectCache, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance, YearError,
+    ProjectCache, Task, TeamMsg, VacationMsg, YearBalance, YearError,
 };
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_core::state::project_budgets::BudgetScope;
+use easy_harvest_core::state::work_day::WorkPhase;
 use easy_harvest_core::stats::{HolidayStats, balance_end, balance_until};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
@@ -265,28 +265,23 @@ impl EasyHarvest {
         let y = self.current_date.year();
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
-            let (store, problem) = WorkDayStore::load(&self.settings.data_dir, y, m);
-            let left = std::mem::replace(&mut self.work_day_store, store);
-            if left.was_read() {
-                self.midnight.note_month_file(&left);
-            }
-            if problem.is_none() && is_missing(&self.work_day_store, &self.midnight) {
-                let text = missing_when_opened(&self.work_day_store);
-                self.notices.add(super::Topic::Files, text);
-            }
-            self.notices.add_problems(problem);
+            self.open_shown_month(self.current_date);
         }
     }
 
     /// Update the tray's phase so the context menu shows the correct actions.
-    pub(super) fn sync_tray_phase(&self) {
-        let Some(tray) = &self.tray else {
-            return;
-        };
-        if self.is_setup_open() {
-            tray.show(None);
+    pub(super) fn sync_tray_phase(&mut self) {
+        if self.tray.is_none() {
             return;
         }
+        let phase = (!self.is_setup_open()).then(|| self.phase_today());
+        if let Some(tray) = &self.tray {
+            tray.show(phase);
+        }
+    }
+
+    /// The phase of today's work day.
+    fn phase_today(&mut self) -> WorkPhase {
         let today = self.now.date();
         // work_day_store is scoped to whatever month the Day view's
         // current_date is showing, which may not be today's month (e.g.
@@ -298,11 +293,9 @@ impl EasyHarvest {
         {
             self.work_day_store.get_or_default(today)
         } else {
-            WorkDayStore::load(&self.settings.data_dir, today.year(), today.month())
-                .0
-                .get_or_default(today)
+            self.read_work_month(today).0.get_or_default(today)
         };
-        tray.show(Some(day.phase()));
+        day.phase()
     }
 
     pub(super) fn recompute_billable_summary(&mut self) {

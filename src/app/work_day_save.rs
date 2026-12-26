@@ -2,11 +2,12 @@
 //! and only then does the view change. So a day another machine saved (OneDrive) stays, and the
 //! view never shows a change that is not saved.
 
-use super::{EasyHarvest, MidnightState, Topic};
+use super::{EasyHarvest, Topic};
 use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::persistence::WorkDayStore;
+use std::collections::BTreeSet;
 
 #[cfg(test)]
 mod tests;
@@ -37,21 +38,38 @@ pub(super) fn not_loaded(store: &WorkDayStore) -> String {
     })
 }
 
-/// Whether `month`, just loaded, has no file although this session has seen it: a sync tool can take
-/// one away for a moment.
-pub(super) fn is_missing(month: &WorkDayStore, session: &MidnightState) -> bool {
-    month.is_loaded() && !month.was_read() && session.had_month_file(month)
+/// The month files that this session has read or written. One of them that is missing later was taken
+/// away: a sync tool does that for a moment.
+#[derive(Debug, Clone, Default)]
+pub(super) struct MonthFiles(BTreeSet<(i32, u32)>);
+
+impl MonthFiles {
+    /// Notes the file of `month`, just loaded, if there is one.
+    pub(super) fn note_read(&mut self, month: &WorkDayStore) {
+        if month.was_read() {
+            self.note_saved(month);
+        }
+    }
+
+    pub(super) fn note_saved(&mut self, month: &WorkDayStore) {
+        self.0.insert((month.year, month.month));
+    }
+
+    /// Whether `month`, just loaded, has no file although this session has seen it.
+    pub(super) fn is_missing(&self, month: &WorkDayStore) -> bool {
+        month.is_loaded() && !month.was_read() && self.0.contains(&(month.year, month.month))
+    }
 }
 
-/// The banner line when a month [`is_missing`] and the user opens it.
-pub(super) fn missing_when_opened(month: &WorkDayStore) -> String {
+/// The banner line when the user opens a month whose file [`MonthFiles::is_missing`].
+fn missing_when_opened(month: &WorkDayStore) -> String {
     let (year, month) = (month.year, month.month);
     format!(
         "The file with the work days of {year}-{month:02} is missing, it may still be syncing. What you save now starts it anew."
     )
 }
 
-/// The banner line for a change of a month that [`is_missing`] and is not shown.
+/// The banner line for a change of a month that is not shown and whose file is missing.
 fn missing_on_save(month: &WorkDayStore) -> String {
     let (year, month) = (month.year, month.month);
     format!(
@@ -65,6 +83,35 @@ pub(super) fn holds(store: &WorkDayStore, date: Date) -> bool {
 }
 
 impl EasyHarvest {
+    /// The month of `date` as its file holds it now. Every read of a month goes through here, but for
+    /// those of the split at midnight, so that a file that is missing later is known.
+    pub(super) fn read_work_month(&mut self, date: Date) -> (WorkDayStore, Option<LoadProblem>) {
+        let (month, problem) =
+            WorkDayStore::load(&self.settings.data_dir, date.year(), date.month());
+        self.note_month(&month);
+        (month, problem)
+    }
+
+    /// Notes the file of `month`, just loaded: what was said about a missing one is over.
+    pub(super) fn note_month(&mut self, month: &WorkDayStore) {
+        if month.was_read() {
+            self.midnight.month_files.note_read(month);
+            self.notices
+                .remove(Topic::MonthMissing(month.year, month.month));
+        }
+    }
+
+    /// Shows the month of `date`, read from its file.
+    pub(super) fn open_shown_month(&mut self, date: Date) {
+        let (month, problem) = self.read_work_month(date);
+        if problem.is_none() && self.midnight.month_files.is_missing(&month) {
+            let topic = Topic::MonthMissing(month.year, month.month);
+            self.notices.tell(topic, missing_when_opened(&month));
+        }
+        self.work_day_store = month;
+        self.notices.add_problems(problem);
+    }
+
     /// The month of `date` as its file holds it now, to change and save. A month file that is
     /// missing or corrupt (and backed up) gives the shown month when that is the one, so the file
     /// is written whole again. `None` when the file cannot be read, or is missing although this
@@ -74,8 +121,7 @@ impl EasyHarvest {
         date: Date,
         change: DayChange,
     ) -> Option<WorkDayStore> {
-        let (fresh, problem) =
-            WorkDayStore::load(&self.settings.data_dir, date.year(), date.month());
+        let (fresh, problem) = self.read_work_month(date);
         // The banner line below reports a file that could not be read.
         let corrupt = problem.and_then(LoadProblem::into_corrupt);
         let is_corrupt = corrupt.is_some();
@@ -89,7 +135,7 @@ impl EasyHarvest {
         if !fresh.was_read() && holds(shown, date) && shown.is_loaded() {
             return Some(shown.clone());
         }
-        if !is_corrupt && is_missing(&fresh, &self.midnight) {
+        if !is_corrupt && self.midnight.month_files.is_missing(&fresh) {
             self.notices.tell(topic, missing_on_save(&fresh));
             return None;
         }
@@ -115,7 +161,9 @@ impl EasyHarvest {
             }
             return false;
         }
-        self.midnight.note_month_file(&month);
+        self.midnight.month_files.note_saved(&month);
+        self.notices
+            .remove(Topic::MonthMissing(month.year, month.month));
         if let Some((day, change)) = changed {
             self.notices.remove(Topic::WorkDaySave(day, change));
             // An open form of this day is not saved by a change from elsewhere.

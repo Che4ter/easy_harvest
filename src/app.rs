@@ -535,7 +535,7 @@ impl EasyHarvest {
             carryover_jobs: carryover::CarryoverJobs::default(),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
-            midnight: MidnightState::after_startup(today, stores.split_days),
+            midnight: stores.midnight,
             vacation: VacationPageState::new(today.year()),
             date_picker: DatePickerState::new(today),
             billable: BillablePageState::new(today.year()),
@@ -647,6 +647,8 @@ impl EasyHarvest {
             ..Default::default()
         };
         let work_day_store = WorkDayStore::load(data_dir, today.year(), today.month()).0;
+        let mut midnight = MidnightState::new(today);
+        midnight.month_files.note_read(&work_day_store);
         let overtime_adjustments = Tracked::<OvertimeAdjustmentStore>::load(data_dir).0;
         let team_settings =
             Tracked::<easy_harvest_core::state::team::TeamSettings>::load(data_dir).0;
@@ -692,7 +694,7 @@ impl EasyHarvest {
             hosts: Hosts::Stub(harvest_stub::NOBODY.to_owned()),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
-            midnight: MidnightState::new(today),
+            midnight,
             vacation: VacationPageState::new(today.year()),
             billable: BillablePageState::new(today.year()),
             bookings: Box::default(),

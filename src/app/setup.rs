@@ -18,7 +18,7 @@ use super::account::Wait;
 use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
-    AssignmentsLoad, BootstrapConfig, EasyHarvest, Message, MidnightState, Page, Task, WorkDayMsg,
+    AssignmentsLoad, BootstrapConfig, EasyHarvest, Message, Page, Task, WorkDayMsg,
     load_startup_stores,
 };
 use look::{GoOn, Look};
@@ -478,7 +478,7 @@ impl EasyHarvest {
         self.overtime_adjustments = stores.overtime_adjustments;
         self.team_settings = stores.team_settings;
         self.pensum = stores.pensum;
-        self.midnight = MidnightState::after_startup(today, stores.split_days);
+        self.midnight = stores.midnight;
         // The app may have been started in the year before.
         self.show_overtime_year(today.year());
         self.show_vacation_year(today.year());

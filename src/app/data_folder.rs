@@ -304,6 +304,10 @@ impl EasyHarvest {
         };
         self.impersonating = None;
         self.connect.start_over();
+        // A copy holds the same files.
+        if !is_copy {
+            self.midnight.forget_files();
+        }
         // Everything is read before anything is saved: a save writes what the app holds, and until
         // here that is the data of the old folder.
         self.reload_stores_from(&new);

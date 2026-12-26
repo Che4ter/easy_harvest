@@ -158,6 +158,29 @@ fn a_missing_month_is_told_when_it_is_opened_and_can_then_be_started_anew() {
     );
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
     assert!(disk(dir.path()).get(d(15)).is_some());
+    assert_eq!(app.notices.text(), None, "it is there again");
+}
+
+#[test]
+fn a_missing_month_is_told_only_until_its_file_is_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("work_days").join("2025-01.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    edit_day(&mut app, "08:00", "11:00");
+    let december = Date::new(2024, 12, 20).unwrap();
+    let show = |app: &mut EasyHarvest, date| {
+        send(app, Message::Nav(NavMsg::DatePickerSelect(date)));
+    };
+    show(&mut app, december);
+    let away = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    show(&mut app, d(15));
+    assert!(app.notices.text().is_some());
+
+    std::fs::write(&file, away).unwrap();
+    show(&mut app, december);
+    show(&mut app, d(15));
+    assert_eq!(app.notices.text(), None);
 }
 
 /// Another folder has files of its own.
@@ -168,8 +191,13 @@ fn a_month_of_the_folder_before_is_not_missing_in_the_new_one() {
     let mut app = EasyHarvest::test_instance(old.path());
     let december = Date::new(2024, 12, 20).unwrap();
     send(&mut app, Message::Nav(NavMsg::DatePickerSelect(december)));
-    app.settings.data_dir = new.path().to_path_buf();
-    app.reload_stores_from(new.path());
+    // The new folder has data of its own, but no January.
+    let mut of_december = WorkDayStore::empty(2024, 12);
+    of_december.set(ended(december, 8, 17));
+    of_december.save(new.path()).unwrap();
+    app.settings_form.data_dir_input = new.path().display().to_string();
+    let pointer = old.path().join("bootstrap.json");
+    assert!(app.change_data_folder(&pointer).is_some());
     send(&mut app, Message::WorkDay(WorkDayMsg::Start));
     assert!(disk(new.path()).get(d(15)).is_some());
 }
