@@ -155,7 +155,7 @@ pub(crate) fn to_json<T: serde::Serialize + ?Sized>(
 /// # Errors
 ///
 /// - Returns the error of the system, `AlreadyExists` when there is something at `path`.
-pub(crate) fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
+fn write_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -223,20 +223,41 @@ fn is_denied(e: &std::io::Error) -> bool {
 ///
 /// - Returns [`StoreError::Write`] naming `path` for a failure creating the temporary file, writing or syncing it, or renaming it onto `path`; the temporary file is removed then.
 pub(crate) fn atomic_write(path: &Path, data: &str) -> Result<(), StoreError> {
-    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-    let write_err = |source: std::io::Error| StoreError::Write {
+    write_whole(path, data.as_bytes(), &|| Ok(())).map_err(|source| StoreError::Write {
         path: path.to_path_buf(),
         source,
-    };
+    })
+}
+
+/// As [`atomic_write`] for a file that does not exist yet.
+///
+/// # Errors
+///
+/// - Returns the error of the system, `AlreadyExists` when there is something at `path`, also a link
+///   that leads nowhere.
+pub(crate) fn write_whole_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_whole(path, data, &|| match path.symlink_metadata() {
+        Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    })
+}
+
+/// Writes `data` to a temporary file and renames it to `path` if `may_replace` allows it right before.
+fn write_whole(
+    path: &Path,
+    data: &[u8],
+    may_replace: &dyn Fn() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
     // The process id and a counter keep two writers of the same `path` apart, in this process
     // and in another one; `create_new` refuses a name that is taken all the same.
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
-    write_new(&tmp, data.as_bytes()).map_err(write_err)?;
-    retry_denied(RENAME_ATTEMPTS, || std::fs::rename(&tmp, path)).map_err(|e| {
-        remove_leftover(&tmp);
-        write_err(e)
-    })
+    write_new(&tmp, data)?;
+    may_replace()
+        .and_then(|()| retry_denied(RENAME_ATTEMPTS, || std::fs::rename(&tmp, path)))
+        .inspect_err(|_| remove_leftover(&tmp))
 }
 
 /// Load and parse JSON from `path`, treating any read error the same as "no data yet".

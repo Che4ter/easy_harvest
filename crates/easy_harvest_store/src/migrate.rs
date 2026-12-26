@@ -221,7 +221,7 @@ impl Copied {
             Err(e) => return errors.push(failed(e)),
         };
         // Refuses a file that is there, also one that came after the folder was looked at (FS-01).
-        if let Err(e) = io::write_new(to, &data) {
+        if let Err(e) = io::write_whole_new(to, &data) {
             return errors.push(failed(e));
         }
         self.files.push(to.to_path_buf());
