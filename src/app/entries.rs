@@ -285,11 +285,14 @@ impl EasyHarvest {
             self.account_requests.day_asked_at = None;
         }
         self.day_loaded = result.is_ok().then_some(self.current_date);
-        self.close_day_question();
         self.note_repeated(Topic::Day, "Could not load the day", &result);
         let Ok(entries) = result else {
+            self.close_day_question();
             return Task::none();
         };
+        if !self.is_asked_entry_in(&entries) {
+            self.close_day_question();
+        }
         self.entries = entries;
         self.booking.hours_read_at = self.now_stamp;
         if self.current_date == self.now.date() {
@@ -297,6 +300,21 @@ impl EasyHarvest {
         }
         self.running_since = None;
         Task::none()
+    }
+
+    /// Whether the booking that the open question is about is one of `entries` and still the same,
+    /// apart from the hours a timer adds.
+    fn is_asked_entry_in(&self, entries: &[TimeEntry]) -> bool {
+        let Some((_, ListEntry::DayEntry(id))) = self.pensum.question else {
+            return false;
+        };
+        let find = |entries: &[TimeEntry]| {
+            let entry = entries.iter().find(|entry| entry.id == id)?;
+            let date = entry.spent_date.clone();
+            Some((date, entry.project.id, entry.task.id, entry.notes.clone()))
+        };
+        let now = find(entries);
+        now.is_some() && now == find(&self.entries)
     }
 
     /// Rebuilds the project options and task list.

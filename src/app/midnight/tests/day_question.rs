@@ -77,10 +77,27 @@ async fn a_question_stays_when_the_timer_starts_and_stops() {
     assert!(is_asked(&app).await, "looked up and on the clock");
 }
 
+/// The day is read again after every change, so the button must not go away below the mouse.
 #[tokio::test]
-async fn a_question_closes_when_the_bookings_arrive_again() {
+async fn a_question_stays_when_the_bookings_arrive_again() {
+    for hours in [1.0, 1.25] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = day_page(dir.path(), true);
+        click(&mut app, "Delete").await;
+        let answer = Ok(vec![entry(7, "2025-01-14", hours, 1, true)]);
+        drop(app.update(entry_msg(EntryMsg::Loaded(answer))));
+        assert!(is_asked(&app).await, "{hours}");
+    }
+}
+
+#[tokio::test]
+async fn a_question_closes_when_its_booking_is_gone_changed_or_not_read() {
+    let mut changed = entry(7, "2025-01-14", 1.0, 1, false);
+    changed.notes = Some("The cake is a lie".into());
     for answer in [
-        Ok(vec![entry(7, "2025-01-14", 1.0, 1, false)]),
+        Ok(vec![entry(8, "2025-01-14", 1.0, 1, false)]),
+        Ok(vec![entry(7, "2025-01-14", 1.0, 2, false)]),
+        Ok(vec![changed]),
         Err("offline".to_string()),
     ] {
         let dir = tempfile::tempdir().unwrap();
