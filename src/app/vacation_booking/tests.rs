@@ -704,3 +704,38 @@ fn a_failure_in_the_banner_goes_with_the_next_try_of_that_form() {
         assert_eq!(app.notices.text().as_deref(), left, "quits: {quits}");
     }
 }
+
+/// Days that stayed in Harvest are still there after the next try, however that ends.
+#[test]
+fn days_that_are_still_booked_stay_told_after_the_next_try() {
+    let days = || vec![d("2025-01-16")];
+    let cause = || "Harvest did not answer.".to_owned();
+    for left in [
+        VacationBookingError::Leftovers {
+            days: days(),
+            reason: cause(),
+        },
+        VacationBookingError::Unchecked {
+            days: days(),
+            reason: cause(),
+        },
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.settings.holiday_task_ids = vec![1];
+        for message in [
+            VacationMsg::ShowForm,
+            VacationMsg::FromChanged("16.01.2025".into()),
+            VacationMsg::FormSubmit,
+        ] {
+            drop(app.update(Message::Vacation(message)));
+        }
+        let failed = VacationMsg::EntriesCreated(Err(left));
+        drop(app.update(Message::Vacation(failed)));
+        let told = app.notices.text();
+        assert!(told.is_some());
+        drop(app.update(Message::Vacation(VacationMsg::FormSubmit)));
+        assert!(app.vacation.booking);
+        assert_eq!(app.notices.text(), told);
+    }
+}

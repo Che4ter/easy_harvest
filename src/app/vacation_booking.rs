@@ -424,7 +424,12 @@ impl EasyHarvest {
         let is_in_form = own_form.is_some();
         if let Some(form) = own_form {
             form.submitting = false;
-            form.failure = Some(topic);
+            // Days that stayed in Harvest are still there after the next try.
+            let is_over = matches!(
+                error,
+                VacationBookingError::NotBooked(_) | VacationBookingError::AlreadyBooked(_)
+            );
+            form.failure = is_over.then_some(topic);
             form.error = Some(error.to_string());
             form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
         }
