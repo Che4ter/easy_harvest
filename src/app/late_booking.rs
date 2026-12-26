@@ -20,6 +20,9 @@ impl EasyHarvest {
     pub(super) fn follow_own_booking(&mut self, date: Date) -> Task<Message> {
         let who = Person::Own;
         let (year, this_year) = (date.year(), self.now.date().year());
+        if year < this_year {
+            self.read_past_years_again(who);
+        }
         let (Some(person), Some((current, old))) = (
             self.person_pensum(who),
             old_carryover(who, &self.settings, &self.team_settings),

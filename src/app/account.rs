@@ -1,6 +1,7 @@
 //! The client of the Harvest account in use, and leaving that account, by a log out or for another one, so that nothing of it reaches the next one.
 
 use super::entry_save::{QuickChange, failed_entry};
+use super::past_years::PastYears;
 use super::{
     BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
     TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, off_thread, setup,
@@ -61,6 +62,8 @@ fn is_waited_for(answer: &Message) -> bool {
 #[derive(Debug, Default)]
 pub(super) struct AccountRequests {
     pub(super) reads: ReadRequests,
+    /// The bookings that such requests have brought, of the past years above all.
+    pub(super) past_years: PastYears,
     /// The projects were asked for by hand and have not arrived: until then the cache does not count.
     pub(super) is_refresh_awaited: bool,
     /// The number of the account; every other one gets a higher one.
@@ -303,6 +306,7 @@ impl EasyHarvest {
     /// way must not match the first request of the next one.
     pub(super) fn forget_loaded(&mut self) -> Vec<LoadProblem> {
         self.account_requests.reads.stop_all();
+        self.forget_past_years();
         self.account_requests.is_refresh_awaited = false;
         self.account_requests.day_asked_at = None;
         self.account_requests.account += 1;

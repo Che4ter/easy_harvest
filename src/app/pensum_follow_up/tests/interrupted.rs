@@ -7,7 +7,12 @@ use std::collections::BTreeSet;
 
 /// Runs `task` and what follows from it until Harvest got `count` changes. The answer to the last
 /// one is still on its way and gets lost.
-async fn until_sent(app: &mut EasyHarvest, task: Task<Message>, log: &Log, count: usize) {
+pub(super) async fn until_sent(
+    app: &mut EasyHarvest,
+    task: Task<Message>,
+    log: &Log,
+    count: usize,
+) {
     let mut waiting = messages(task).await;
     while log.count("PATCH") < count {
         let message = waiting.pop().expect("the correction goes on");

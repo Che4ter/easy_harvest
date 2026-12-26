@@ -467,6 +467,7 @@ impl EasyHarvest {
             )
         };
         self.account_requests.reads.stop_where(is_of_folder);
+        self.try_past_years_again();
         self.carryover_jobs.stop_all();
         if self.client.is_none() {
             return Task::none();

@@ -1,7 +1,7 @@
 use super::account::{Retry, Wait};
 use super::{
     AccountRequest, AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError,
-    Message, Page, Task, TeamMsg, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
+    Message, Page, Task, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
 use crate::app::Topic;
 
@@ -146,6 +146,8 @@ impl EasyHarvest {
             Message::CarryoverComputed(who, number, result) => {
                 self.on_carryover_computed(who, number, result)
             }
+
+            Message::PastYears(msg) => self.update_past_years(msg),
 
             // ── Unsubmitted-weeks warning ──
             Message::Unsubmitted(msg) => self.update_unsubmitted(msg),
@@ -490,7 +492,7 @@ impl EasyHarvest {
                 Task::batch([manual, managed])
             }
             Page::Bookings => self.open_bookings(),
-            Page::Team => self.update_team(TeamMsg::Refresh),
+            Page::Team => self.on_team_refresh(),
         }
     }
 

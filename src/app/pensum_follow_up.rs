@@ -238,6 +238,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.drop_outdated_follow_up(who);
+        self.set_follow_up_state(who, State::Outdated);
         let earlier = self.pensum.follow_ups.remove(&who);
         let mut hours = earlier.map_or_default(|earlier| {
             let mut hours = earlier.before;
@@ -277,14 +278,14 @@ impl EasyHarvest {
             return;
         }
         let weekly = self.work_hours(who).weekly;
-        let follow_ups = &mut self.pensum.follow_ups;
-        let Some(follow_up) = follow_ups.get_mut(&who) else {
+        let Some(follow_up) = self.pensum.follow_ups.get(&who) else {
             return;
         };
-        if follow_up.is_finished() || !is_same(follow_up.after.weekly, weekly) {
-            follow_ups.remove(&who);
+        let is_over = follow_up.is_finished() || !is_same(follow_up.after.weekly, weekly);
+        self.set_follow_up_state(who, State::Outdated);
+        if is_over {
+            self.pensum.follow_ups.remove(&who);
         } else {
-            follow_up.state = State::Outdated;
             self.stop_requests(who);
         }
     }
@@ -353,10 +354,20 @@ impl EasyHarvest {
         task
     }
 
-    fn set_follow_up_state(&mut self, who: Person, state: State) {
-        if let Some(follow_up) = self.pensum.follow_ups.get_mut(&who) {
-            follow_up.state = state;
-        }
+    /// Puts `state` in the place of the one the list of `who` has. Returns the correction that ends
+    /// with it: every one ends here, whatever ends it, and what it has sent may be in a past year.
+    fn set_follow_up_state(&mut self, who: Person, state: State) -> Option<Correction> {
+        let follow_up = self.pensum.follow_ups.get_mut(&who)?;
+        let State::Correcting(correction) = std::mem::replace(&mut follow_up.state, state) else {
+            return None;
+        };
+        self.read_past_years_again(who);
+        Some(correction)
+    }
+
+    /// Before the history is read again: the lists go with the old one.
+    pub(super) fn end_correction(&mut self) {
+        self.set_follow_up_state(Person::Own, State::Outdated);
     }
 
     /// Reads the bookings of `who` since the first changed day, also at the end of a correction.
@@ -399,9 +410,9 @@ impl EasyHarvest {
             };
             follow_up.scope = scope;
             follow_up.stopped = None;
-            let ended = match std::mem::replace(&mut follow_up.state, State::Reading) {
-                State::Correcting(_) => self.follow_correction(),
-                _ => Task::none(),
+            let ended = match self.set_follow_up_state(who, State::Reading) {
+                Some(_) => self.follow_correction(),
+                None => Task::none(),
             };
             Task::batch([ended, self.read_bookings(who)])
         });
@@ -446,13 +457,11 @@ impl EasyHarvest {
         } else {
             found.map_or_else(State::Unread, State::Listed)
         };
-        let Some(follow_up) = self.pensum.follow_ups.get_mut(&who) else {
+        let Some(correction) = self.set_follow_up_state(who, state) else {
             return Task::none();
         };
-        let State::Correcting(correction) = std::mem::replace(&mut follow_up.state, state) else {
-            return Task::none();
-        };
-        if let State::Listed(left) = &follow_up.state
+        if let Some(follow_up) = self.pensum.follow_ups.get_mut(&who)
+            && let State::Listed(left) = &follow_up.state
             && !correction.is_left_in(left)
         {
             follow_up.stopped = None;

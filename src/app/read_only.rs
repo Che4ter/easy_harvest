@@ -41,6 +41,7 @@ impl Message {
             | Self::Team(_)
             | Self::ExtraVacation(_)
             | Self::CarryoverComputed(..)
+            | Self::PastYears(_)
             | Self::Unsubmitted(_)
             | Self::WindowRescaled(_)
             | Self::WindowSizeRestore(..)

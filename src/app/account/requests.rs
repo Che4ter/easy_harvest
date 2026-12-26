@@ -1,7 +1,7 @@
 //! The requests that only read from Harvest. One of each kind runs at a time; its answer is taken,
 //! and the request ended, at one place: [`EasyHarvest::on_answer`].
 
-use crate::app::{EasyHarvest, Message, Page, Task};
+use crate::app::{EasyHarvest, Message, Page, Person, Task};
 use easy_harvest_harvest::client::HarvestClient;
 use iced::task::Handle;
 use std::collections::HashMap;
@@ -39,6 +39,8 @@ pub(crate) enum AccountRequest {
     Member(i64),
     /// The first entry of the team member with this ID, who was just added.
     FirstWorkDay(i64),
+    /// All past years of a person.
+    PastYears(Person),
 }
 
 /// What the page says while a request runs.
@@ -116,6 +118,11 @@ impl ReadRequests {
 
     pub(in crate::app) fn is_running(&self, kind: AccountRequest) -> bool {
         self.running.contains_key(&kind)
+    }
+
+    /// Whether a request of a kind that `is_meant` runs.
+    pub(in crate::app) fn is_any_running(&self, is_meant: impl Fn(AccountRequest) -> bool) -> bool {
+        self.running.keys().any(|&kind| is_meant(kind))
     }
 
     #[cfg(test)]
@@ -198,7 +205,9 @@ impl EasyHarvest {
             | AccountRequest::RunningTimer
             | AccountRequest::Overtime
             | AccountRequest::Vacation => self.effective_user_id(),
-            AccountRequest::Member(id) | AccountRequest::FirstWorkDay(id) => Some(id),
+            AccountRequest::Member(id)
+            | AccountRequest::FirstWorkDay(id)
+            | AccountRequest::PastYears(Person::Member(id)) => Some(id),
             AccountRequest::User
             | AccountRequest::Company
             | AccountRequest::Directory
@@ -207,7 +216,8 @@ impl EasyHarvest {
             | AccountRequest::Billable
             | AccountRequest::Projects
             | AccountRequest::Budgets
-            | AccountRequest::Split(_) => self.harvest_user_id,
+            | AccountRequest::Split(_)
+            | AccountRequest::PastYears(Person::Own) => self.harvest_user_id,
         }
     }
 

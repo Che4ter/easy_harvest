@@ -49,7 +49,10 @@ pub(crate) enum StatsMsg {
 impl EasyHarvest {
     pub(super) fn update_stats(&mut self, msg: StatsMsg) -> Task<Message> {
         match msg {
-            StatsMsg::Refresh => self.on_stats_refresh(),
+            StatsMsg::Refresh => {
+                self.read_past_years_again(self.shown_person());
+                self.on_stats_refresh()
+            }
 
             StatsMsg::YearPrev => self.step_overtime_year(-1),
 
@@ -96,7 +99,7 @@ impl EasyHarvest {
         let as_of = balance_end(year, self.now.date());
         self.load_year_of(
             AccountRequest::Overtime,
-            self.year_inputs(self.shown_person(), year),
+            (self.shown_person(), year),
             move |entries, inputs| {
                 let holidays = swiss_public_holidays(year);
                 year_overview(inputs.balance_input(&BookedHours::of(entries), &holidays, as_of))

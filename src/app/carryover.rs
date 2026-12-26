@@ -303,6 +303,7 @@ impl EasyHarvest {
         if who == Person::Own {
             self.forget_not_counted();
         }
+        self.read_past_years_again(who);
         self.start_carryover_job(who)
     }
 

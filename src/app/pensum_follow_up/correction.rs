@@ -274,7 +274,8 @@ impl EasyHarvest {
             }
         }
         if !is_current {
-            // The job drops the correction and counts what it changed.
+            // The job counts what it changed.
+            self.drop_outdated_follow_up(Person::Own);
             return self.follow_correction();
         }
         self.read_next_booking()

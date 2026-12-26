@@ -167,7 +167,8 @@ impl PreviewInputs {
         if let Some(last) = results.get(&this_year.year) {
             this_year.carried = last.into();
         }
-        let year = load_bookings(&client, user_id, this_year.year).await?;
+        let shown = this_year.year..=this_year.year;
+        let year = load_bookings(&client, user_id, shown).await?;
         let (balance, vacation) = calculate_year(&year, &this_year, self.until);
         let until_now = self.until_now;
         let until_now = until_now.map(|inputs| calculate_year(&year, &inputs, self.until));

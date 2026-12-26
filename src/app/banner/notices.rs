@@ -73,6 +73,10 @@ pub(crate) enum Topic {
     UpdateRuns,
     OwnCarryover,
     TeamCarryover,
+    /// The bookings of the user in earlier years.
+    OwnPastYears,
+    /// Those of the members.
+    TeamPastYears,
     /// A change that the carryover into `into`, taken over from an older version, does not count.
     NotCounted {
         into: i32,
@@ -105,6 +109,11 @@ pub(crate) struct Notices {
     /// The last number given to a failed change that has none of its own.
     last_number: u64,
     times_told: u64,
+}
+
+fn failure_text(what: &str, cause: &str) -> String {
+    let cause = cause.lines().collect::<Vec<_>>().join(" ");
+    format!("{what}: {cause}")
 }
 
 /// The closed lines at some moment.
@@ -144,6 +153,16 @@ impl Notices {
         self.lines.insert(place, line);
     }
 
+    /// The line about `topic` is "`what`: cause" from now on, a closed one too. Without one nothing
+    /// happens.
+    pub(crate) fn retell(&mut self, topic: Topic, what: &str, cause: &str) {
+        let text = failure_text(what, cause);
+        let lines = self.lines.iter_mut().chain(&mut self.closed);
+        for line in lines.filter(|line| line.topic == topic) {
+            text.clone_into(&mut line.text);
+        }
+    }
+
     /// How something about `topic` ended: a failure is the line "`what`: cause" in the place of an
     /// earlier one, and a success removes that line. The other lines stay.
     pub(crate) fn outcome<T, E: Display>(
@@ -155,8 +174,7 @@ impl Notices {
         match result {
             Ok(_) => self.remove(topic),
             Err(e) => {
-                let cause = e.to_string().lines().collect::<Vec<_>>().join(" ");
-                self.tell(topic, format!("{what}: {cause}"));
+                self.tell(topic, failure_text(what, &e.to_string()));
             }
         }
     }

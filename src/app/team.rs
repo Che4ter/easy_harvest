@@ -148,7 +148,10 @@ impl EasyHarvest {
 
     pub(super) fn update_team(&mut self, msg: TeamMsg) -> Task<Message> {
         match msg {
-            TeamMsg::Refresh => self.on_team_refresh(),
+            TeamMsg::Refresh => {
+                self.read_past_years_of_team_again();
+                self.on_team_refresh()
+            }
 
             TeamMsg::MemberStatsLoaded(user_id, result) => {
                 self.on_team_member_stats_loaded(user_id, result)
@@ -227,7 +230,7 @@ impl EasyHarvest {
     }
 
     /// Reloads the statistics of every team member.
-    fn on_team_refresh(&mut self) -> Task<Message> {
+    pub(super) fn on_team_refresh(&mut self) -> Task<Message> {
         if self.client.is_none() {
             return Task::none();
         }
@@ -300,7 +303,7 @@ impl EasyHarvest {
         self.team.add_form = TeamMemberForm::default();
         self.drop_entries_of_old_team();
         Task::batch(vec![
-            Task::done(Message::Team(TeamMsg::Refresh)),
+            self.on_team_refresh(),
             self.detect_member_first_work_day(harvest_user_id),
         ])
     }

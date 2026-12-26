@@ -3,7 +3,7 @@ use super::super::harvest_stub::{
     Log, NO_ANSWER, NOBODY, Request, connected, entry_json, entry_list, finish, messages,
     messages_and_exit, run, stub,
 };
-use super::super::{Clock, NavMsg, PensumRow, SettingsMsg, TeamMsg, WorkDayMsg};
+use super::super::{AccountRequest, Clock, NavMsg, PensumRow, SettingsMsg, TeamMsg, WorkDayMsg};
 use super::listed::{UnsureGroup, booking_lines};
 use super::*;
 use easy_harvest_core::pensum::{CorrectHours, Pensum, PensumChange, Percentage};
@@ -18,6 +18,7 @@ mod by_hand;
 mod changed_settings;
 mod gallery;
 mod interrupted;
+mod past_years;
 mod random;
 
 const OWN: Person = Person::Own;

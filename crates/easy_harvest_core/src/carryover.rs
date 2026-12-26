@@ -102,13 +102,17 @@ impl YearStarts {
     }
 }
 
+/// The years whose bookings are needed for somebody with this first work day: the first one to last
+/// year, none for somebody who starts this year or later.
+pub fn needed_years(first_work_day: Date, this_year: i32) -> RangeInclusive<i32> {
+    first_work_day.year()..=this_year - 1
+}
+
 impl Facts<'_> {
-    /// The years whose bookings are needed: the first one to last year, none of them for somebody
-    /// who starts this year or later. `None` without a first work day, because then nothing is
-    /// calculated.
-    pub fn needed_years(&self, this_year: i32) -> Option<RangeInclusive<i32>> {
-        let first = self.employment.first_work_day?.year();
-        Some(first..=this_year - 1)
+    /// [`needed_years`]; `None` without a first work day, because then nothing is calculated.
+    pub(crate) fn needed_years(&self, this_year: i32) -> Option<RangeInclusive<i32>> {
+        let first = self.employment.first_work_day?;
+        Some(needed_years(first, this_year))
     }
 
     /// What `year` is calculated from when it begins with `start`.

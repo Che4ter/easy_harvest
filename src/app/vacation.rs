@@ -143,7 +143,10 @@ impl EasyHarvest {
 
             VacationMsg::YearNext => self.step_vacation_year(1),
 
-            VacationMsg::Refresh => self.on_vacation_refresh(),
+            VacationMsg::Refresh => {
+                self.read_past_years_again(self.shown_person());
+                self.on_vacation_refresh()
+            }
 
             VacationMsg::EntriesLoaded(result) => self.on_vacation_entries_loaded(result),
 

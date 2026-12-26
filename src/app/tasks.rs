@@ -1,4 +1,5 @@
 use super::account::{AccountRequest, Wait};
+use super::past_years::PastYearsMsg;
 use super::person::{Person, YearInputs};
 use super::project_tracking::EntriesKnown;
 use super::{
@@ -16,6 +17,7 @@ use easy_harvest_core::stats::{HolidayStats, balance_end, balance_until};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestError;
 use easy_harvest_update::installer::UpdateError;
+use std::ops::RangeInclusive;
 
 // ── Tasks ─────────────────────────────────────────────────────────────────────
 
@@ -148,16 +150,16 @@ impl EasyHarvest {
         )
     }
 
-    /// Loads the bookings of the year of `inputs` and hands them to `calculate`, with what the year
-    /// is calculated from.
+    /// Loads the bookings of `year` of `who` and hands them to `calculate`, with what the year is
+    /// calculated from. They stay in memory too, for the years after it.
     pub(super) fn load_year_of<T: Send + 'static>(
         &mut self,
         kind: AccountRequest,
-        inputs: Option<YearInputs>,
+        (who, year): (Person, i32),
         calculate: impl FnOnce(&[TimeEntry], &YearInputs) -> T + Send + 'static,
         to_message: impl FnOnce(Result<T, YearError>) -> Message + Send + 'static,
     ) -> Task<Message> {
-        let Some(inputs) = inputs else {
+        let Some(inputs) = self.year_inputs(who, year) else {
             let Some(notice) = self.history_notice() else {
                 // A member who is gone is not shown any more.
                 self.account_requests.reads.stop(kind);
@@ -166,16 +168,26 @@ impl EasyHarvest {
             let missing = std::future::ready(Err(YearError::NoHistory(notice)));
             return self.for_account(kind, Wait::Shown, missing, to_message);
         };
+        let this_year = self.now.date().year();
+        let past_years = &mut self.account_requests.past_years;
+        let asked = past_years.ask(who, year..=year, this_year);
         self.for_user(
             kind,
             Wait::Shown,
             move |client, user_id| async move {
-                load_bookings(&client, user_id, inputs.year)
+                let entries = load_bookings(&client, user_id, year..=year)
                     .await
-                    .map(|entries| calculate(&entries, &inputs))
-                    .map_err(|e| YearError::Load(super::report(&e)))
+                    .map_err(|e| YearError::Load(super::report(&e)))?;
+                let booked = BookedHours::by_year(&entries, year..=year);
+                Ok((calculate(&entries, &inputs), booked))
             },
-            to_message,
+            |result| match result {
+                Ok((figures, booked)) => {
+                    let page = Box::new(to_message(Ok(figures)));
+                    Message::PastYears(PastYearsMsg::OfPage(asked, booked, page))
+                }
+                Err(e) => to_message(Err(e)),
+            },
         )
     }
 
@@ -184,7 +196,7 @@ impl EasyHarvest {
         let today = self.now.date();
         self.load_year_of(
             AccountRequest::Member(id),
-            self.year_inputs(Person::Member(id), today.year()),
+            (Person::Member(id), today.year()),
             move |entries, inputs| calculate_year(entries, inputs, today),
             move |result| {
                 let result = result.map_err(|e| e.to_string());
@@ -225,7 +237,7 @@ impl EasyHarvest {
             AccountRequest::Vacation,
             wait,
             move |client, user_id| async move {
-                load_bookings(&client, user_id, year)
+                load_bookings(&client, user_id, year..=year)
                     .await
                     .map_err(|e| super::report(&e))
             },
@@ -607,7 +619,7 @@ pub(super) async fn load_year(
     inputs: &YearInputs,
     today: Date,
 ) -> Result<(YearBalance, HolidayStats), HarvestError> {
-    let entries = load_bookings(client, user_id, inputs.year).await?;
+    let entries = load_bookings(client, user_id, inputs.year..=inputs.year).await?;
     Ok(calculate_year(&entries, inputs, today))
 }
 
@@ -616,7 +628,7 @@ fn year_range(year: i32) -> (String, String) {
     (format!("{year}-01-01"), format!("{year}-12-31"))
 }
 
-/// Everything `user_id` has booked in `year`.
+/// Everything `user_id` has booked in `years`.
 ///
 /// # Errors
 ///
@@ -624,9 +636,10 @@ fn year_range(year: i32) -> (String, String) {
 pub(super) async fn load_bookings(
     client: &HarvestClient,
     user_id: i64,
-    year: i32,
+    years: RangeInclusive<i32>,
 ) -> Result<Vec<TimeEntry>, HarvestError> {
-    let (from, to) = year_range(year);
+    let (from, _) = year_range(*years.start());
+    let (_, to) = year_range(*years.end());
     client.list_all_time_entries(user_id, &from, &to).await
 }
 

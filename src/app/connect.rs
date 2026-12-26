@@ -591,6 +591,7 @@ impl EasyHarvest {
         if is_same_person {
             // What failed with the old token is read again.
             self.mark_booked_pages_stale();
+            self.try_past_years_again();
         } else if is_last_user {
             self.forget_account_but_corrections();
         } else {

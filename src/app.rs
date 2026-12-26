@@ -50,6 +50,7 @@ mod load;
 mod managed_budgets;
 mod midnight;
 mod off_thread;
+mod past_years;
 mod pensum;
 mod pensum_follow_up;
 mod person;
@@ -215,6 +216,9 @@ pub(crate) enum Message {
         Result<std::collections::BTreeMap<i32, ComputedCarryover>, String>,
     ),
 
+    /// Bookings of past years.
+    PastYears(past_years::PastYearsMsg),
+
     // Unsubmitted-weeks warning
     Unsubmitted(UnsubmittedMsg),
 
@@ -314,7 +318,8 @@ pub(crate) struct EasyHarvest {
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
     pub harvest_user_id: Option<i64>,
-    /// Requests to stop when the user logs out or changes the account.
+    /// The requests of the account in use, and the bookings of past years: what goes when the user
+    /// logs out or changes the account.
     account_requests: Box<account::AccountRequests>,
     /// Whether the authenticated account has Harvest Administrator access.
     /// Resolved from `/v2/users/me` on each connect; not persisted, since it
@@ -479,7 +484,11 @@ impl EasyHarvest {
         if had_zone {
             startup::log_unknown_zone(&self.zone);
         }
-        self.on_clock_read()
+        let previous = self.on_clock_read();
+        if previous.is_some() {
+            self.begin_day_of_past_years();
+        }
+        previous
     }
 
     pub(crate) fn new(no_guard: Option<&str>) -> (Self, Task<Message>) {

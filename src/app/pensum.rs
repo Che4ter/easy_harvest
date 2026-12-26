@@ -36,6 +36,7 @@ mod extra_vacation;
 mod form;
 mod old_fields;
 mod other_computers;
+mod stored_facts;
 mod take_back;
 #[cfg(test)]
 pub(super) mod tests;
@@ -373,16 +374,21 @@ impl EasyHarvest {
         }
     }
 
+    fn load_pensum_state(&mut self) {
+        self.end_correction();
+        self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
+    }
+
     /// Reads the history from the data folder of the settings.
     pub(super) fn reload_history(&mut self) {
-        self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
+        self.load_pensum_state();
         self.start_with_loaded_history();
     }
 
     /// Reads the history from the data folder without comparing its carryovers with the settings:
     /// those were read earlier and may be older.
     pub(super) fn load_history_uncompared(&mut self) {
-        self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
+        self.load_pensum_state();
         self.use_loaded_history(|_, _| {});
     }
 
@@ -395,7 +401,7 @@ impl EasyHarvest {
         if self.has_usable_history() {
             self.settings.pensum_history_since = None;
         }
-        self.pensum = PensumState::load(&self.settings, self.pensum.settings_known);
+        self.load_pensum_state();
         self.pensum.own_before = own;
         self.follow_found_history();
         self.start_with_loaded_history();
