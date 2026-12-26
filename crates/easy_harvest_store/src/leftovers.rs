@@ -64,7 +64,9 @@ pub fn remove_company_users(data_dir: &Path) {
     }
 }
 
-/// Whether `name` is one the atomic write or the check of a folder makes: `<store>.<numbers>.tmp`.
+/// Whether `name` is one the atomic write, the copy of a folder or the check of one makes:
+/// `<store>.<numbers>.tmp`. In `work_days/` also of a backup or of the copy a sync program made of a
+/// month: `2025-01.json.4711-3.tmp`, `2025-01-PC2.4711-3.tmp`.
 pub(crate) fn is_temp_name(name: &str) -> bool {
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     let known = |s: &str| {
@@ -73,10 +75,23 @@ pub(crate) fn is_temp_name(name: &str) -> bool {
             || FILES
                 .iter()
                 .any(|file| file.strip_suffix(".json") == Some(s))
+            || is_of_month(s)
     };
     name.strip_suffix(".tmp")
-        .and_then(|rest| rest.split_once('.'))
+        .and_then(|rest| rest.rsplit_once('.'))
         .is_some_and(|(store, count)| known(store) && numbers(count))
+}
+
+/// Whether `name` starts with a month: `2025-01`.
+fn is_of_month(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let is_month = (0..7).all(|at| {
+        bytes.next().is_some_and(|byte| match at {
+            4 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
+    });
+    is_month && bytes.next().is_none_or(|byte| !byte.is_ascii_digit())
 }
 
 #[cfg(test)]
@@ -92,11 +107,15 @@ mod tests {
             dir.path().join("settings.0.tmp"),
             dir.path().join("pensum_history.0.tmp"),
             months.join("2025-01.4711-3.tmp"),
+            months.join("2025-01-PC2.4711-3.tmp"),
+            months.join("2025-01.json.4711-3.tmp"),
             dir.path().join("write-test.4711.tmp"),
         ];
         let kept = [
             dir.path().join("settings.json"),
             dir.path().join("report.1.tmp"),
+            dir.path().join("2025-cake.1.tmp"),
+            dir.path().join("2025-01.cake.tmp"),
         ];
         for file in temp.iter().chain(&kept) {
             std::fs::write(file, "x").unwrap();

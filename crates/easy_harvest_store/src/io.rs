@@ -394,6 +394,27 @@ pub(crate) fn keep_copy(path: &Path, contents: &str, kind: &str) -> Result<PathB
     })
 }
 
+/// Renames `aside`, an earlier file of `path`, to the first free name of a copy, and returns it.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::Write`] when it cannot be renamed or no name is free; it stays then.
+pub(crate) fn keep_as_copy(aside: &Path, path: &Path, kind: &str) -> Result<PathBuf, StoreError> {
+    let is_taken = |e: &std::io::Error| e.kind() == std::io::ErrorKind::AlreadyExists;
+    let mut result = Err(std::io::ErrorKind::AlreadyExists.into());
+    for n in 1..=MAX_BACKUPS {
+        let copy = backup_path(path, kind, n);
+        result = rename_new(aside, &copy).map(|()| copy);
+        if !result.as_ref().is_err_and(is_taken) {
+            break;
+        }
+    }
+    result.map_err(|source| StoreError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 /// Keeps a copy of the file at `path`, whose `contents` failed to parse with `cause`. The log
 /// gets the kind and position of the error only: its text can quote the file.
 pub(crate) fn back_up_corrupt(

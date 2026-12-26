@@ -81,7 +81,10 @@ pub fn take_back(data_dir: &Path, history: &PensumHistory) -> Result<bool, Store
 fn remove_or_put_back(aside: &Path, path: &Path, ours: &str) -> Result<bool, StoreError> {
     let found = io::read(aside);
     if matches!(&found, Ok(Some(found)) if found == ours) {
-        remove(aside, path)?;
+        std::fs::remove_file(aside).map_err(|source| StoreError::Write {
+            path: path.to_path_buf(),
+            source,
+        })?;
         return Ok(true);
     }
     // Also a file that cannot be read: aside, nobody would look for it.
@@ -101,19 +104,9 @@ fn put_back(aside: &Path, path: &Path) -> Result<(), StoreError> {
             });
         }
     }
-    let Some(contents) = io::read(aside)? else {
-        return Ok(());
-    };
-    let copy = io::keep_copy(path, &contents, "other-computer")?;
+    let copy = io::keep_as_copy(aside, path, "other-computer")?;
     tracing::warn!(copy = %copy.display(), "a newer pensum history arrived, the one before is kept");
-    remove(aside, path)
-}
-
-fn remove(aside: &Path, path: &Path) -> Result<(), StoreError> {
-    std::fs::remove_file(aside).map_err(|source| StoreError::Write {
-        path: path.to_path_buf(),
-        source,
-    })
+    Ok(())
 }
 
 #[cfg(test)]
@@ -208,13 +201,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("pensum_history.json");
         let aside = dir.path().join("pensum_history.json.taken-back");
-        std::fs::write(&aside, "Wheatley").unwrap();
         std::fs::write(&file, "GLaDOS").unwrap();
-        put_back(&aside, &file).unwrap();
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "GLaDOS");
-        assert!(!aside.exists());
-        let kept = dir.path().join("pensum_history.json.other-computer");
-        assert_eq!(std::fs::read_to_string(kept).unwrap(), "Wheatley");
+        // The second one is no text.
+        for (contents, name) in [
+            (&b"Wheatley"[..], "pensum_history.json.other-computer"),
+            (&[0xff, 0xfe], "pensum_history.json.other-computer-2"),
+        ] {
+            std::fs::write(&aside, contents).unwrap();
+            put_back(&aside, &file).unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "GLaDOS");
+            assert!(!aside.exists());
+            assert_eq!(std::fs::read(dir.path().join(name)).unwrap(), contents);
+        }
     }
 
     /// No text at all, as from a file that is only half there.
