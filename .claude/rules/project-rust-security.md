@@ -25,6 +25,7 @@ paths:
 - **EHSEC-10** Set `https_only(true)` on every `reqwest::ClientBuilder`. *(test: `production_client_rejects_plain_http` in `crates/easy_harvest_harvest/src/client.rs`; `update_download_rejects_plain_http` and `release_check_rejects_plain_http` in `src/app/tests.rs`)*
 - **EHSEC-11** Never switch off TLS certificate or hostname verification. *(check: clippy::disallowed_methods (`reqwest::ClientBuilder::*danger_accept_invalid_*`))*
 - **EHSEC-12** Cap a server-provided retry delay before sleeping on it. *(test: `retry_wait_is_capped` in `crates/easy_harvest_harvest/src/client.rs`)*
+- **EHSEC-24** A reqwest error enters an error type through `easy_harvest_http::without_query`: the log keeps the host and the path, never the query. This replaces RS-65, which removes the whole address: a path in Harvest holds at most the number of an entry, a week or a person, no token and no name, and without it a line in the log of a user does not say which request has failed. The banner names no address at all. *(test: `src/app/report/tests.rs`)*
 
 ## Self-update
 
