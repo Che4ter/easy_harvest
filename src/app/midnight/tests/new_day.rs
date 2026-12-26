@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::app::AccountRequest;
+use crate::app::drawn::texts_of;
 use crate::app::harvest_stub::{
     NO_ANSWER, asked, client, entry_json, entry_list, finish, shown_card, shown_year, stub,
 };
@@ -170,5 +171,29 @@ async fn a_page_that_could_not_be_read_on_the_new_day_is_read_with_the_window() 
         let is_running = app.is_running(AccountRequest::Overtime)
             || app.is_running(AccountRequest::Member(WHEATLEY));
         assert!(!is_running, "{page:?}");
+    }
+}
+
+/// The figures are known, so the error stands above them and not in their place.
+#[tokio::test]
+async fn a_card_that_could_not_be_read_on_the_new_day_keeps_its_figures() {
+    let dir = tempfile::tempdir().unwrap();
+    let harvest = harvest(10);
+    let mut app = open_on(dir.path(), &harvest, Page::Team, 10).await;
+    let error = "The connection to Harvest broke off.";
+    for is_down in [false, true] {
+        harvest.is_down.store(is_down, Ordering::Relaxed);
+        app.clock = at_utc(d(2025, 12, if is_down { 11 } else { 10 }), 8, 0);
+        let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
+        finish(&mut app, task).await;
+        let drawn = texts_of(&app, 1000.0).await;
+        let top_of = |shown: &str| {
+            let found = drawn.iter().find(|(text, _)| text == shown);
+            found.map(|(_, place)| place.y)
+        };
+        let hours = top_of("+16.40h").unwrap_or_else(|| panic!("{is_down}: {drawn:?}"));
+        assert!(top_of("2.12d").is_some(), "{is_down}: {drawn:?}");
+        let is_above = top_of(error).map(|top| top < hours);
+        assert_eq!(is_above, is_down.then_some(true), "{drawn:?}");
     }
 }

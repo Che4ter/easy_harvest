@@ -376,7 +376,8 @@ fn number(value: &serde_json::Value) -> f64 {
     value.as_f64().unwrap()
 }
 
-/// The figures of `who` as the files have them, read without the app.
+/// The figures of `who` as the files have them, read without the app: the typed ones of the settings
+/// with their days in the history, and those that only the history has.
 fn in_the_files(dir: &Path, who: Person) -> BTreeMap<i32, Noted> {
     let read = |name: &str| -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap()
@@ -418,6 +419,11 @@ fn in_the_files(dir: &Path, who: Person) -> BTreeMap<i32, Noted> {
             Noted::TypedInHours(vacation, hours)
         };
         found.insert(year, typed);
+    }
+    for (year, days) in years(&person["typed_vacation"]) {
+        let hours = days["overtime_hours"].as_f64().unwrap_or(f64::NAN);
+        let left = Noted::Typed(number(&days["vacation_days"]), hours);
+        found.entry(year).or_insert(left);
     }
     found
 }

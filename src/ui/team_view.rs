@@ -73,14 +73,16 @@ fn member_card<'a>(state: &'a EasyHarvest, member: &'a TeamMember) -> Element<'a
     kit::card(column![name_row, figures].spacing(ITEM_GAP)).into()
 }
 
-/// The figures of a card, or the `error` of the last request, or why there are none.
+/// The figures of a card, below the `error` of the last request, or why there are none.
 fn member_figures<'a>(
     figures: Load<MemberFigures>,
     error: Option<&'a str>,
     history_notice: Option<&'static str>,
 ) -> Element<'a, Message> {
     let error = error.filter(|_| !matches!(figures, Load::Loading));
-    if let Some(error) = error {
+    if !matches!(figures, Load::Loaded(_))
+        && let Some(error) = error
+    {
         return error_line(error).into();
     }
     if let Some(notice) = history_notice {
@@ -91,27 +93,33 @@ fn member_figures<'a>(
         Load::NotLoaded => caption("Not loaded yet — press Refresh.").into(),
         Load::LoadingYears => caption(LOADING_YEARS).into(),
         Load::YearsMissing => years_missing(Message::Team(TeamMsg::Refresh), Ground::Card),
-        Load::Loaded(MemberFigures { balance, vacation }) => row![
-            figure(
-                "Overtime",
-                format!("{}h", signed(balance.total_balance, Decimals::Two)),
-                balance_color(balance.total_balance, Decimals::Two),
-            ),
-            // Planned days too: "remaining" is without them.
-            figure(
-                "Vacation booked",
-                format!("{}d", unsigned(vacation.days_taken, Decimals::Two)),
-                TEXT_PRIMARY,
-            ),
-            figure(
-                "Vacation remaining",
-                format!("{}d", unsigned(vacation.days_remaining, Decimals::Two)),
-                TEXT_PRIMARY,
-            ),
-        ]
-        .spacing(ITEM_GAP)
-        .into(),
+        Load::Loaded(figures) => column![error.map(error_line), figure_row(&figures)]
+            .spacing(ITEM_GAP)
+            .into(),
     }
+}
+
+fn figure_row<'a>(MemberFigures { balance, vacation }: &MemberFigures) -> Element<'a, Message> {
+    row![
+        figure(
+            "Overtime",
+            format!("{}h", signed(balance.total_balance, Decimals::Two)),
+            balance_color(balance.total_balance, Decimals::Two),
+        ),
+        // Planned days too: "remaining" is without them.
+        figure(
+            "Vacation booked",
+            format!("{}d", unsigned(vacation.days_taken, Decimals::Two)),
+            TEXT_PRIMARY,
+        ),
+        figure(
+            "Vacation remaining",
+            format!("{}d", unsigned(vacation.days_remaining, Decimals::Two)),
+            TEXT_PRIMARY,
+        ),
+    ]
+    .spacing(ITEM_GAP)
+    .into()
 }
 
 /// One of the three equally wide columns of a card, a number above its label.
