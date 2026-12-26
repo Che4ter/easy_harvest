@@ -1,5 +1,5 @@
 > **Status (2026-12-26):** current — draft | design of `employment.json` and of carryovers that every computer calculates itself (changes ADR-0007)
-Spec review: ready for the owner (2026-12-26, two independent rounds against the code)
+Spec review: ready for the owner (2026-12-26, three independent rounds against the code)
 
 # Carryover from facts: design
 
@@ -14,17 +14,27 @@ result is stored in a shared file. So the app has to know for each stored result
 computers have to agree on whose result counts, and a result has to survive the loss of what it was calculated from. Every
 new way to change something needs an answer to all three questions.
 
-If only facts are shared, none of these questions exists. The same facts and the same bookings give the same figure on every
-computer, and a figure cannot be out of date because nobody keeps it.
+Four causes lie behind this. The design removes each of them and does not add rules for their effects:
+
+| Cause | Removed by | Shown by |
+|---|---|---|
+| A result is stored and shared | no new result is stored; `YearStart` cannot be written to a file | a doc test that must not compile (`YearStart` as JSON) |
+| The same fact is in two places: the fields of older versions, typed days beside their hours | each fact has one home; the old fields are read once, at the import | `tests/structure`, measure `old-fields`: 0 |
+| Pages and jobs collect their inputs in two ways | one function calculates, for pages, cards, settings and setup | the old functions are gone |
+| Two files have to be saved together | no figure depends on two saves | a test for each second save that fails |
+
+One stored result stays on purpose: the carryovers that v1.13.0 calculated. Nobody knows with which pensum it did that, so they are kept as fixed figures
+until somebody has all years calculated again, and the banner has to say what does not count in them. They become fewer and no new ones come.
 
 ## Goals
 
-- `employment.json` holds what a person entered or a company decided. It holds nothing that was calculated, with one
-  exception while older versions are in use: what was written for them.
+- `employment.json` holds what a person entered or a company decided. It holds nothing that was calculated here.
 - One function in `easy_harvest_core` calculates what each year starts with. Pages, team cards, settings and setup use it.
 - A changed fact shows its effect at once, without a request to Harvest.
+- The data folder has a schema version. An app that is too old for a folder says so and changes nothing in it.
 - All past years are read from Harvest at each start and once a day, so a change made in Harvest itself counts in any year.
-- Without a change by the user every balance stays what v1.13.0 shows.
+- Without a change by the user every balance stays what v1.13.0 shows, with one exception: a year for which v1.13.0 stored a zero after a failed
+  request is calculated.
 
 ## Non-goals
 
@@ -48,15 +58,12 @@ computer, and a figure cannot be out of date because nobody keeps it.
 
 It takes the place of `pensum_history.json`, which no released version wrote.
 
-    { "version": 1,
-      "own": {
+    { "own": {
         "first_work_day": "2024-03-01",
         "pensum": { "initial": 1.0, "changes": { "2026-07-01": {"percentage": 0.8} } },
         "vacation_days_per_year": { "initial": 25, "changes": { "2026": 27 } },
         "extra_vacation": { "next_id": 1, "years": { "2025": [ {"id": 0, "days": 5.0, "note": "Test Chamber 17"} ] } },
-        "figures": { "2025": {"origin": "typed", "vacation_days": 3.0, "overtime_hours": 12.5} },
-        "written": { "percentage": [1.0, 0.8], "first_work_day": ["2024-03-01"], "vacation_days_per_year": [25, 27],
-                     "typed": { "2025": [ {"holiday_hours": 24.6, "overtime_hours": 12.5} ] } } },
+        "figures": { "2025": {"origin": "typed", "vacation_days": 3.0, "overtime_hours": 12.5} } },
       "members": { "4242": { … } } }
 
 - The user and each member have the same type, `Employment`.
@@ -66,11 +73,9 @@ It takes the place of `pensum_history.json`, which no released version wrote.
   of 1 January, as today, until the user types it in this version.
 - `vacation_days_per_year` has a number since the start and changes by year. Another number entered in the settings
   counts from the current year on, so a past year keeps its own (owner, 23 December). In the first year it replaces `initial`.
-- `written` holds every value this version wrote into the fields of older versions, or was told to ignore there, see
-  [Older versions](#older-versions). Lists of two computers are joined. It goes with those versions.
 - `own` is left out while there is none: a `null` would let the first entry of one computer replace that of the other as a whole.
 
-What stays where it is, because older versions write it too and cannot lose it: the full-time week and the vacation tasks
+What stays where it is: the full-time week and the vacation tasks
 (`settings.json`, `team_settings.json`), the user's corrections (`overtime_adjustments.json`), those of members
 (`team_settings.json`).
 
@@ -80,30 +85,52 @@ What stays where it is, because older versions write it too and cannot lose it: 
 |---|---|
 | Two computers change it | three-way merge by field, as for all data files (`Tracked`); the merge has no rule for results |
 | Field a newer version added | stays in the file |
-| `version` above 1, checked while the file is parsed, so also by the read before each save | not used and not written: `a newer version of Easy Harvest wrote it. Update the app` |
 | Damaged or unreadable | no balance and no save, with "Try again" and "Start a new history" as today |
-| Missing although the settings say it exists | the same (`pensum_history_since` in `settings.json` gets the name `employment_since`) |
-| Missing, never written | first start of this version: everybody is imported |
+| Missing although the settings say it exists | the same (`employment_since`), or `schema.json` is there |
+| Missing, and neither of the two is there | first start of this version: everybody is imported |
+| Entry of somebody who is not in the team | stays and counts nowhere; only "Remove" in this app deletes it, because v1.13.0 can save a team without a new member |
 
 `settings.json`, `team_settings.json` or `overtime_adjustments.json` that is there but cannot be read gives no balance either, with
 the reason. A missing `overtime_adjustments.json` means no corrections: most people have none.
 
-Each value has one home, and nothing in one file depends on what was saved in another. A form with values of two files saves
+`employment_since` is in `settings.json` (it takes the place of the unreleased `pensum_history_since`) and in `team_settings.json`. It is only a mark: no
+figure depends on it.
+
+Each value has one home, and no figure depends on two saves. A form with values of two files saves
 `employment.json` first. When the second file cannot be saved, the form says so and stays open; what is shown follows what
 is saved, and pressing Save again saves the rest. A value counts in memory only once it is saved. So nothing has to be rolled back.
 
 A setup in a folder without an entry for the user saves the settings first: with them alone the next start imports the same
-person. `employment_since` is written only after `employment.json` was.
+person. The order is always `schema.json`, `employment.json`, `employment_since`.
+
+### Schema version of the folder
+
+`schema.json` in the data folder, for all files in it: `{ "version": 1 }`. The app knows the highest number it can read, from this version on 1.
+
+| Number in the folder | What the app does |
+|---|---|
+| the same | goes on |
+| lower | writes its number, then takes the files over to its own format, in steps that can be repeated after a crash |
+| higher | writes nothing in the folder and shows one page in place of all others: `Update Easy Harvest first` · `A newer version on another computer has changed the files in this folder. Update the app on this computer, then go on.` with the button of the update, the link to all releases and `Choose another folder` |
+| no file, and no `employment.json` | a folder of v1.13.0 or a new one: import, then 1 |
+| no file, but `employment.json` | counts as 1 and is not written: a higher number may be on its way |
+| there, but not readable or damaged | nothing is written, "Try again"; for a damaged one also "Use this folder anyway", which writes the number of this app after a question |
+
+- It is checked at the start, when a folder is chosen, at each look at the folder, and right before each write into it. So an app that was open while the
+  other computer was updated stops too. Bookings are in Harvest and are not concerned.
+- The number goes up only when an older app would misread or damage something. A new field does not raise it: older apps keep fields they do not know.
+- That page also looks for test versions, whatever the setting says: a test version may have raised the number.
+- v1.12.0 and v1.13.0 do not know the file, see [Older versions](#older-versions).
 
 ### Import from an older version
 
-Once per person without an entry, from `settings.json` or `team_settings.json`:
+By itself at the first start of the new version, nobody has to do anything. Once per person without an entry, from `settings.json` or `team_settings.json`:
 
 - pensum, start day and vacation days per year as they are;
 - carryovers entered by the user become `typed` and keep their hours, calculated ones become `imported` in days, with the pensum of
   this moment as in v1.13.0;
-- the zero of the first work year, and other zeros when a start day is known, are left out: v1.13.0 also wrote a zero after a
-  failed request.
+- the zero of the first work year, and other zeros when a start day is known, are left out and calculated: v1.13.0 also wrote a zero after a failed
+  request. A right zero comes out as zero again.
 
 The import never replaces an entry: the file is read again right before.
 
@@ -140,25 +167,19 @@ The app keeps no result, also not in memory: `year_starts` runs when a page is d
 
 ### When an imported figure goes
 
-An imported figure is what v1.13.0 showed, so nothing removes it by itself. With a start day it goes when the user
+An imported figure is what v1.13.0 showed. It is a fixed figure like a typed one: it counts until somebody removes it, and no change removes it by the
+way. It goes with
 
-- presses "Recalculate All": all but that of the first year. The button also gives all past years today's vacation days per year, as today;
-- changes a fact of a past year in `employment.json`: pensum, extra days, a typed figure, or deletes a figure. Then every imported figure
-  after the first year that differs goes, up to the next typed one;
-- enters a start day or another one: all of them. One carried into a 1 January that is entered for the first time becomes typed, as today, but
-  not when the figures are those of another person (`FiguresOf::Another`).
+- its delete button;
+- "Recalculate All", with a start day: all imported figures but that of the first year. The button also gives all past years today's vacation days
+  per year, as today. Without a start day the button changes nothing;
+- a start day after 1 January: the figure imported into that year, because nothing is carried into it. One carried into a 1 January that is
+  entered for the first time becomes typed, as today, but not when the figures are those of another person (`FiguresOf::Another`).
 
-One function finds the first year that differs by comparing the facts of each year before and after a change. So a change that
-has no effect, such as a pensum before the start day, removes nothing. A typed figure whose fields are saved untouched stays as it is, also one
-in hours.
-
-Everything else leaves it: a booking, a correction, another full-time week, other vacation tasks. When this is changed in the app for a year
-before an imported figure, the banner says that it does not count and names "Recalculate All", as for bookings today; for the full-time week and the
-lead's vacation tasks it names the members too. v1.13.0 also leaves the user's figures; those of members it calculates again after another
-full-time week.
-
-Without a start day nothing removes an imported figure except its delete button. The banner then asks for the right figure, as today, because
-"Recalculate All" would change nothing.
+Whenever something is changed in the app for a year before an imported figure (pensum, extra days, a figure, a correction, a booking, the start day, the
+full-time week, the vacation tasks), the banner says that it does not count in that figure and names "Recalculate All". This is the line that late bookings
+have today. For the full-time week and the lead's vacation tasks it names the members too. Without a start day it asks for the right figure. So somebody
+who enters several old changes of the pensum presses the button once at the end.
 
 ### Loading the past years
 
@@ -191,30 +212,23 @@ for figures of older versions go.
 
 ## Older versions
 
-v1.12.0 and v1.13.0 share the folder for a while. They never touch `employment.json`. One module, `old_versions`, is
-the only one that names the old fields; `tests/structure` checks it. The other modules read `Employment`.
+There is no operation side by side. Whoever uses several computers updates all of them.
 
-**From here to there.** The old fields get the percentage and the vacation days of today, the start day, the typed figures and the start of each
-known year, both in hours. The first four are written whenever the file holds an outdated value: all computers write the same there. The starts of
-calculated years are written only when the own result changed since the last copy of this session and the file says something else. So two
-computers with different bookings write at most once per load each, and never answer each other. A field with an open question (below) is not
-written.
+- **From v1.13.0 to this version** everything is taken over by itself at the first start.
+- **On the computer that is not updated yet** v1.12.0 and v1.13.0 say at their start that there is a new version, once it is a stable one. They are
+  released, so no other text is possible there. This version leaves the old fields as they were at the import, so they go on working, but the two
+  computers no longer show the same balance.
+- **What an older version can still undo.** It writes files from its memory. The full-time week, the vacation tasks, the corrections and the team list are in files
+  both use, so it can put values of before back there, as today. What is in `employment.json` it cannot reach.
+- **On the updated computer** the app notices that an older version still saves here: it drops `employment_since` from the file it saves.
+  Then the banner says `An older version of Easy Harvest is still used with this folder. Update it on your other computers. What is changed there in pensum,
+  start day, vacation days or carryover does not count here, and it can undo changes of the full-time week, the vacation tasks, corrections and the
+  team.` Closing it notes the field again, so the next save of an older version is told again.
+- **From this version on** the older of two computers says so itself, by the [schema version](#schema-version-of-the-folder).
 
-**From there to here.** A field was changed by an older version when it is neither what the facts say now nor in `written`. Older versions write
-what they have in memory, so an outdated value is the normal case and is no change. An empty or missing field says nothing. The app goes on with
-its facts and asks, as for the pensum today:
-
-| Changed there | Text | "Use" |
-|---|---|---|
-| pensum | as today | as today, with a date |
-| start day | `"Counts from" was changed to 01.03.2024 in an older version.` | is the start day |
-| vacation days per year | `The vacation days per year were changed to 27 in an older version.` | count from this year on |
-| typed carryover | `The carryover into 2026 was changed to 3 days and 12.5 h in an older version.` | is a typed figure, with its hours |
-
-"Ignore" adds the value to `written` and writes the copy again. The question follows from the two files, so it goes by itself when the other file arrives. The merge keeps
-its rule that an automatic copy never replaces a carryover typed meanwhile (`keeps_users_carryover`).
-
-The copy goes with the first stable version after 1.14; the import stays longer.
+The old fields are named in one module, `import`. A new member and a new folder get them once with the values of that moment, because v1.13.0 takes a
+file without them for a damaged one. Bookings, start and end times, corrections, the full-time week and the vacation tasks go on in the files both
+versions use.
 
 ## Screens, actors and data flow
 
@@ -226,19 +240,20 @@ There is one actor, the person at the computer. A team lead sees members on the 
 | See the vacation left | `vacation_view` (existing) | Vacation page | user, `shown_person` | `year_starts` (new) | nothing | bookings loaded | `vacation`, as above |
 | See the team | `team_view` (existing) | Team page | team lead, `team_lead_mode` | `year_starts` (new) | nothing | bookings loaded | `team`, as above |
 | Enter a fact | `settings_view` (existing) | Settings, card of a member | user | `Employment` (new) | `Tracked`, one entry per person and date or year | the file at each look | `form`, without stale marks |
-| Answer a change of an older version | `settings_view` (existing) | Settings | user | `written` (new) | `Tracked` | both files | `old_fields`, three more fields |
+| Be told that this app is too old | `schema_view` (new) | in place of all pages | user | `schema` (new) | nothing | each look at the folder | `update_channel_view`, the button of the update |
 | Check before saving | `setup_view` (existing) | last page of the setup | user | `year_starts` (new) with the draft | nothing | bookings loaded | `preview`, other numbers need no new request |
 
 ## What users notice
 
 - A change in Harvest for any past year counts from the next day on, except before a typed or imported figure.
+- A year for which v1.13.0 stored a zero gets its calculated figure at the first start.
 - After each start the balance waits for the past years, a second or two for the user (estimated, two or three requests). The first time with a
   whole team takes longer. Another computer sees a late booking at its next start, on the next day or after "Refresh".
 - "Carryover is not up to date" and "Carryover is being updated" are gone. A lost start day changes nothing.
 - The start day of a member can be changed but no longer emptied, as for the user today.
-- What is changed in v1.13.0 after the update (start day, vacation days, typed carryover) counts here once the user presses "Use". A typed carryover
-  deleted there comes back, and a value set back there to one of before is taken for an outdated one.
-- A correction, another full-time week or other vacation tasks no longer replace an imported figure. The banner names "Recalculate All".
+- All computers have to be updated, one after the other: the sync of the folder has to be finished before the next one starts the new version. A pensum, start day, vacation days or carryover changed in an older version after the update has to be entered here
+  again; the banner says so.
+- A changed pensum before a figure taken over from v1.13.0 counts after "Recalculate All". The banner says so.
 - Only figures have a delete button. A calculated year had one too; it calculated the year with today's vacation days, which "Recalculate All" does.
 
 ## Structure and what goes
@@ -246,37 +261,40 @@ There is one actor, the person at the computer. A team lead sees members on the 
 | Crate | New | Goes |
 |---|---|---|
 | `easy_harvest_core` | `booked`, `carryover`, `state::employment` with all changes to it as methods | `state::pensum_history` (`ComputedCarryover`, `CalculatedWith`, `TypedVacation`) |
-| `easy_harvest_store` | `employment` with the version check | `pensum_history`, `take_back`, the rules for results in `merge` (`keeps_users_carryover` stays with the copy) |
-| app | `past_years` (loading), `old_versions` | `pensum/due`, `pensum/take_back`, `pensum/adopt`, `pensum/old_fields`, the jobs in `carryover`, `late_booking` except for its line, `try_out` |
+| `easy_harvest_store` | `employment`, `schema` | `pensum_history`, `take_back`, the rules for results in `merge` (`keeps_users_carryover` too) |
+| app | `past_years` (loading) | `pensum/due`, `pensum/take_back`, `pensum/adopt`, `pensum/old_fields`, the jobs in `carryover`, `late_booking` except for its line, `try_out` |
 
 `easy_harvest_core` stays free of I/O and clock. No new dependency, no `unsafe`, no new target, lints unchanged. Errors: the store keeps
-`StoreError` and gets one variant for a newer version. Requests use the runtime, the timeouts and the limits of the client; each belongs
+`StoreError` and gets one variant for a folder of a newer version. Requests use the runtime, the timeouts and the limits of the client; each belongs
 to its person and stops when it is replaced. Time and Harvest are given to the tests as today (`now`, stub server).
 
 ## Testing
 
 - `year_starts` as a table: start in mid-year, typed and imported figures at each place of the chain, a year not loaded, a pensum
   change in mid-year, extra days, corrections, days owed, no start day, hours typed in v1.13.0 before the pensum is corrected.
-- When an imported figure goes: each change of the list above, with and without a start day, and each that leaves it.
+- An imported figure: what removes it, with and without a start day, and one line in the banner for each other change.
 - Against v1.13.0: without a change of pensum and with the same figures every balance is the same.
 - Two computers in random order (`any_order`): whatever is done, both show what `year_starts` gives for the facts in the files, and
   after the last look neither writes any more.
-- Files: one fixture for version 1, version 2 refused at the start and before a save, a field added by a newer version stays, v1.13.0 saves
-  what it had in memory: no question and no other figure. The two files arrive in either order: no question stays.
+- Schema version: each row of its table; with a 2 in the folder every way to write a file there writes nothing, also when the 2 arrives while the
+  app is open.
+- Files: one fixture for `employment.json`, a field added by a newer version stays, v1.13.0 saves
+  what it had in memory: the line in the banner and no other figure. v1.13.0 still reads every file.
 - Each second save that fails: what is shown is what the files say.
 - Existing tests keep their expected figures. Tests that check notes, marks or rollbacks go together with what they check; each
   removed one is listed in its commit with the rule that makes it unnecessary.
 
 ## Known limits (release notes)
 
-- As in ADR-0007, somebody who goes back to v1.13.0 sees its balance with one pensum.
-- Two computers that import at the same moment while the folder is not synced can bring imported figures back that one of them
-  has just removed. "Recalculate All" removes them.
+- A sync program can bring the files of a newer version before `schema.json`. Until that arrives, the older app does not know.
+- Somebody who goes back to v1.13.0 finds the pensum, start day and carryovers of the day of the update.
+- A computer that is updated while the folder is not synced imports a second time. The sync program then keeps one of two files, and the other, with what was
+  entered there, is its conflict copy.
+- A correction saved by an older version alone gives no line in the banner.
 - Without `overtime_adjustments.json` the app counts no corrections. If the file arrives later, the figures follow.
 
 ## Open decisions
 
-1. Imported figures: as in [When an imported figure goes](#when-an-imported-figure-goes). Recommended.
-2. The copy for older versions goes with the first stable version after 1.14. Recommended.
+None. For the owner to confirm: imported figures stay until somebody removes them, and all computers are updated in place of an operation side by side.
 
 Decided by the owner on 26 December: past years are read at each start and once a day; the first start may take longer and shows its progress.

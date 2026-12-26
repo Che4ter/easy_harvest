@@ -6,19 +6,19 @@
 
 **Goal:** The shared files hold only what people entered, and every computer calculates what a year starts with itself.
 
-**Architecture:** `easy_harvest_core` gets the facts of a person (`Employment`), the bookings of a year without details (`BookedHours`) and one function, `year_starts`. The app keeps the bookings of past years in memory and calculates while drawing. `employment.json` takes the place of `pensum_history.json`; one module copies to and compares with the fields v1.13.0 reads.
+**Architecture:** `easy_harvest_core` gets the facts of a person (`Employment`), the bookings of a year without details (`BookedHours`) and one function, `year_starts`. The app keeps the bookings of past years in memory and calculates while drawing. `employment.json` takes the place of `pensum_history.json`; the fields of v1.13.0 are read once, at the import.
 
 **Tech Stack:** Rust 2024, iced 0.14, serde, tokio, reqwest. No new dependency.
 
 **Spec:** `docs/superpowers/specs/2026-12-26-carryover-from-facts-design.md`
 
-**Order:** The calculation is built first beside the old one (1 to 4), then the pages and the last page of the setup switch to it and the stored results go (5), then the facts move to their new file (6). After each task all tests are green. Nothing goes to `main` before task 7 is done.
+**Order:** The calculation is built first beside the old one (1 to 4), then the pages and the last page of the setup switch to it and the stored results go (5), then the folder gets its schema version (6), then the facts move to their new file (7). After each task all tests are green. Nothing goes to `main` before task 8 is done.
 
 ## Global Constraints
 
 - No new function for users. Texts exactly as in the spec.
-- `settings.json`, `team_settings.json` and `overtime_adjustments.json` get no new field except `employment_since` in place of the unreleased `pensum_history_since`. The fixtures of released versions stay byte-identical, and v1.13.0 can read every file.
-- Nothing in one file depends on what was saved in another. No rollback, no mark, no note about how a result came to be.
+- `settings.json`, `team_settings.json` and `overtime_adjustments.json` get no new field except `employment_since` in the first two, in `settings.json` in place of the unreleased `pensum_history_since`. The fixtures of released versions stay byte-identical, and v1.13.0 can read every file.
+- No figure depends on two saves. No rollback, no mark, no note about how a result came to be.
 - "Not loaded" is `None` or a missing key, never 0 and never an empty year.
 - `easy_harvest_core`: no I/O, no clock, no app state. Limits are named constants.
 - No `unwrap`/`expect`/`panic!`/indexing outside tests, no `#[allow]`. New files under 800 lines, functions under 150. The numbers in `structure-budget.txt` and `file-size-budget.txt` only go down.
@@ -31,7 +31,7 @@
 - The computer wakes up on a new day without a network → the bookings of yesterday go on counting, the banner says why. (Task 4)
 - Midnight of 31 December with the app open → last year is loaded and carried, without a restart. (Task 4)
 - A member is removed while their years are on the way → the answer is dropped, no entry and no message. (Task 4)
-- A sync program locks `employment.json` during a save → the form says "not saved" and the figures stay those of the file. (Task 6)
+- A sync program locks `employment.json` during a save → the form says "not saved" and the figures stay those of the file. (Task 7)
 - A start day in 1990, or more than 100 pages → a plain error for this person, the others are shown. (Task 4)
 
 ## Files
@@ -40,16 +40,17 @@
 |---|---|---|
 | `crates/easy_harvest_core/src/booked.rs` (new) | 1 | `BookedHours` |
 | `crates/easy_harvest_core/src/stats.rs`, `stats/overview.rs` | 1 | balance and vacation from `BookedHours` |
-| `crates/easy_harvest_core/src/state/employment.rs` (new), `state/employment/import.rs` (new) | 2 | facts of a person and their changes, import from the old fields |
+| `crates/easy_harvest_core/src/state/employment.rs` (new), `state/employment/import.rs` (new) | 2 | facts of a person, import; the only module that names the old fields |
 | `crates/easy_harvest_core/src/carryover.rs` (new) | 3 | `year_starts` |
 | `src/app/past_years.rs` (new) | 4 | loading and keeping past bookings |
 | `src/app/{person,stats,vacation,team,empty_years,late_booking}.rs`, `src/ui/{stats_view,vacation_view,team_view,carryover_view,member_card_view}.rs` | 5 | figures calculated when drawn |
 | `src/app/carryover.rs`, `src/app/carryover/new_day.rs`, `src/app/pensum/due.rs` | 5 | gone |
-| `crates/easy_harvest_store/src/employment.rs` (new, for `pensum_history.rs`), `merge.rs`, `files.rs`, `migrate.rs`, `leftovers.rs`, `rights.rs` | 6 | the file |
-| `src/app/old_versions.rs` (new, for `pensum/{old_fields,adopt,take_back}.rs`), `src/app/pensum/*`, `carryover_form.rs`, `profile.rs`, `adjustments.rs` | 6 | copy and questions; forms write facts |
+| `crates/easy_harvest_store/src/employment.rs` (new, for `pensum_history.rs`), `merge.rs`, `files.rs`, `migrate.rs`, `leftovers.rs`, `rights.rs` | 7 | the file |
+| `src/app/older_version.rs` (new, the banner line), `src/app/pensum/*` without `old_fields`, `adopt`, `take_back`, `carryover_form.rs`, `profile.rs`, `adjustments.rs` | 7 | forms write facts |
 | `src/app/setup/{preview,look}.rs` | 5 | the last page calculates with the draft |
-| `src/app/setup/{question,finish,folder}.rs` | 6 | saving the draft |
-| `docs/decisions/0008-shared-files-hold-facts.md` (new), `docs/usage.md`, `docs/architecture/*.md` | 7 | documents |
+| `src/app/setup/{question,finish,folder}.rs` | 7 | saving the draft |
+| `crates/easy_harvest_store/src/schema.rs` (new), `src/app/schema.rs` (new), `src/ui/schema_view.rs` (new) | 6 | schema version of the folder and the page of an app that is too old |
+| `docs/decisions/0008-shared-files-hold-facts.md` (new), `docs/usage.md`, `docs/architecture/*.md` | 8 | documents |
 
 ---
 
@@ -98,55 +99,46 @@ Model: strongest tier, the format is frozen by the release. Review: strongest ti
 ```rust
 // easy_harvest_core::state::employment
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Employments { version: Version1, pub own: Option<Employment>, pub members: BTreeMap<i64, Employment> }
+pub struct Employments { pub own: Option<Employment>, pub members: BTreeMap<i64, Employment> }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Employment {
     pub first_work_day: Option<Date>, pub pensum: Pensum, pub vacation_days_per_year: DaysPerYear,
-    pub extra_vacation: ExtraVacationDays, pub figures: BTreeMap<i32, Figure>, pub written: Written,
+    pub extra_vacation: ExtraVacationDays, pub figures: BTreeMap<i32, Figure>,
 }
 pub struct DaysPerYear { initial: u32, changes: BTreeMap<i32, u32> }      // constant(days), of_year(year), enter(year, days, first_year)
 pub struct Figure { pub origin: FigureOrigin, pub vacation: CarriedVacation, pub overtime_hours: f64 } // serde through a private struct with two optional keys
 pub enum FigureOrigin { Typed, Imported }                                  // "typed", "imported"
 pub enum CarriedVacation { Days(f64), Hours(f64) }                         // keys "vacation_days", "holiday_hours"
-pub struct Written { pub percentage: Vec<Percentage>, pub first_work_day: Vec<Date>, pub vacation_days_per_year: Vec<u32>, pub typed: BTreeMap<i32, Vec<OldTyped>> } // add(..): each value once
 impl Employment {
-    /// Applies `edit` and removes the imported figures it makes wrong. The only way a fact is changed.
-    pub fn edited(&self, this_year: i32, weekly_hours: f64, edit: impl FnOnce(&mut Self)) -> Self;
-    pub fn recalculate_all(&self, this_year: i32) -> Self;
+    pub fn enter_first_work_day(&mut self, day: Date, carried: Option<YearStart>);   // carried: what a first 1 January keeps as typed
+    pub fn imported_after(&self, year: i32) -> Option<i32>;                          // the first imported figure a change in `year` does not reach; None behind a typed one
+    pub fn recalculate_all(&mut self, this_year: i32);
     pub fn imported(old: &OldPerson<'_>) -> Self;                          // import.rs; OldPerson borrows the fields of Settings or TeamMember and the full-time week
 }
 ```
 
-`Version1` serialises as `1` and refuses any other number while parsing. The store turns that into its text for a file of a newer version.
-
-- [ ] **Step 1: Format tests.** `the_file_of_version_1_reads_and_writes_the_same` with the JSON of the spec, `version_2_is_refused` (`serde_json::from_str` is `Err`), `a_figure_has_days_or_hours` (both keys or none: `Err`), `no_own_entry_leaves_no_key` (no `"own"` in the text).
-- [ ] **Step 2: Tests, when an imported figure goes.** Person with start day 2022-01-01, imported figures into 2023, 2024, 2025, 2026, this year 2026. A table with one row per change; the last column is what is left:
+- [ ] **Step 1: Format tests.** `the_file_of_the_spec_reads_and_writes_the_same`, `a_figure_has_days_or_hours` (both keys or none: `Err`), `no_own_entry_leaves_no_key` (no `"own"` in the text).
+- [ ] **Step 2: Tests, imported figures.** Person with start day 2022-01-01, imported figures into 2023, 2024, 2025, 2026, this year 2026.
 
 ```rust
-let table = [
-    ("nothing",                         same,                              vec![2023, 2024, 2025, 2026]),
-    ("pensum from 2024-07-01",          pensum_from(2024, 7, 1),           vec![2023, 2024]),
-    ("pensum from 2020-01-01, replaced before the start", before_start,    vec![2023, 2024, 2025, 2026]),
-    ("extra days in 2023",              extra_days(2023),                  vec![2023]),
-    ("typed into 2024",                 typed_into(2024),                  vec![2023, 2024]),       // 2024 is the typed one
-    ("typed into 2026, pensum 2023",    typed_2026_pensum_2023,            vec![2023, 2026]),       // up to the next typed one
-    ("figure of 2023 deleted",          deleted(2023),                     vec![]),
-    ("another start day 2023-06-01",    start(2023, 6, 1),                 vec![]),
-    ("27 days from this year on",       days_from(2026, 27),               vec![2023, 2024, 2025, 2026]),
-];
+#[test] fn recalculate_all_removes_imported_figures_and_no_typed_one()     // typed into 2025: left [2025]; vacation_days_per_year == constant(of_year(2026))
+#[test] fn recalculate_all_leaves_the_figure_of_the_first_year()           // imported into 2022 too: left [2022]
+#[test] fn recalculate_all_changes_nothing_without_a_start_day()           // equal before and after
+#[test] fn a_start_day_in_mid_year_removes_the_figure_imported_into_it()   // 2024-06-01: left [2023, 2025, 2026]; a typed one into 2024 stays
+#[test] fn a_first_1_january_keeps_what_was_carried_as_typed()             // no start day, imported 35 h into 2026, day 2026-01-01 with carried: Typed, 35 h; with None: no figure into 2026
+#[test] fn a_change_reaches_up_to_the_next_figure()                        // imported_after(2023) == Some(2024); typed into 2024: None; imported_after(2026) == None
 ```
 
-  `without_a_start_day_only_the_delete_button_removes_a_figure`: the same table without a start day leaves all four except the deleted one; only the row that enters a start day gives `[]`. `recalculate_all` changes nothing. `hours_that_mean_the_same_days_remove_nothing`: `Hours(82.0)` into 2024 replaced by `Days(10.0)` at 41 h and 100 %, all others stay. `recalculate_all_leaves_typed_figures_and_that_of_the_first_year`, and gives `vacation_days_per_year == constant(of_year(2026))`. `a_first_start_day_on_1_january_keeps_what_was_carried_as_typed`: no start day, imported 35 h into 2026, start day 2026-01-01 entered: figure into 2026 is `Typed`, 35 h.
 - [ ] **Step 3: Tests, import.** `computed_entries_become_days_and_typed_ones_keep_their_hours`: 41 h week, 80 %, computed 65.6 h into 2025 → `Imported`, `Days(10.0)`; typed 82 h into 2026 → `Typed`, `Hours(82.0)`; days within 1e-9. `zeros_are_left_out_when_a_start_day_is_known`, `zeros_stay_out_of_the_first_year`, `a_percentage_out_of_range_is_100`.
 - [ ] **Step 4: Test, days per year.** `another_number_counts_from_this_year_on`: 25, `enter(2026, 27, first_year: 2022)` → 2025: 25, 2026: 27. In the first year (`enter(2026, 25, first_year: 2026)` on 30) → `constant(25)`.
-- [ ] **Step 5:** `cargo test -p easy_harvest_core employment` fails, implement, green. `edited` compares per year from the first one on `pensum.of_year`, `extra_vacation.total`, `vacation_days_per_year.of_year` and the figure into the year, its vacation in days.
+- [ ] **Step 5:** `cargo test -p easy_harvest_core employment` fails, implement, green.
 - [ ] **Step 6:** Commit `feat(core): the facts of a person in one type`.
 
 ### Task 3: What each year starts with
 
 Model: strongest tier, every balance depends on it. Review: strongest tier.
 
-**Interfaces, consumes:** tasks 1 and 2. **Produces:** `Facts`, `YearStart`, `YearStarts`, `Origin`, `year_starts` with the signatures of the spec, and
+**Interfaces, consumes:** tasks 1 and 2. **Produces:** `Facts`, `YearStart`, `YearStarts`, `Origin`, `year_starts` with the signatures of the spec (`YearStart` without `Serialize`, with a doc test `compile_fail` that says why), and
 
 ```rust
 impl Facts<'_> {
@@ -179,7 +171,7 @@ pub fn empty_years(facts: &Facts<'_>, booked: &BTreeMap<i32, BookedHours>, this_
 
 Model: strongest tier, requests and answers in any order. Review: strongest tier.
 
-**Interfaces, consumes:** `Facts::needed_years`, `BookedHours::by_year`. For this task the facts come from `fn employment_of(&self, who: Person) -> Option<Employment>`, a temporary view of `pensum_history.json` and the old fields that task 6 replaces, with its way back `store_employment`.
+**Interfaces, consumes:** `Facts::needed_years`, `BookedHours::by_year`. For this task the facts come from `fn employment_of(&self, who: Person) -> Option<Employment>`, a temporary view of `pensum_history.json` and the old fields that task 7 replaces, with its way back `store_employment`.
 **Produces:**
 
 ```rust
@@ -227,7 +219,7 @@ Flow: Check before saving (trace: `the_last_page_shows_what_the_pages_show_after
 **Interfaces, produces:**
 
 ```rust
-fn draft_facts(&self) -> Result<Employment, ProfileError>;                            // setup: the present entry or an imported one, changed by `edited`
+fn draft_facts(&self) -> Result<Employment, ProfileError>;                            // setup: the present entry or an imported one, with what is typed
 pub(crate) fn year_starts_of(&self, who: Person) -> Option<YearStarts>; // None while the facts cannot be used
 pub(crate) fn overtime(&self) -> Load<YearOverview>;                                  // was Load<&YearOverview>
 pub(crate) fn vacation_summary(&self) -> Load<VacationSummary>;                       // was a stored field
@@ -236,52 +228,75 @@ pub(crate) fn member_figures(&self, id: i64) -> Load<MemberFigures>;
 
 - [ ] **Step 0:** `load_missing_years` is called at the end of `update`. The stubs answer a range of years, and logs of requests are compared with one request for the past years.
 - [ ] **Step 1: Tests.** The first three traces above; each cell of the table "Place" in the spec as a drawn text (`drawn::shown`), among them `Loading earlier years… 3 of 10` and `not loaded`. `a_changed_pensum_shows_at_once_without_a_request`: the figure differs after the save and the log of the stub has no new line.
-- [ ] **Step 2: Test, the banner.** `a_change_before_an_imported_figure_is_named`: a booking, a correction, another full-time week and another vacation task, each with an imported figure after it → one line that names "Recalculate All"; without an imported figure none. Without a start day the line asks for the right figure. For the full-time week and the lead's tasks it names the members.
+- [ ] **Step 2: Test, the banner.** `a_change_before_an_imported_figure_is_named`: a booking, a correction, a pensum, extra days, another full-time week and another vacation task, each with an imported figure after it → one line that names "Recalculate All", and the figure stays; without an imported figure, or behind a typed one, none. Without a start day the line asks for the right figure. For the full-time week and the lead's tasks it names the members.
 - [ ] **Step 2a: Tests, setup.** Balance of the last page equals that of the overtime page after "Start", for a new person, the yellow bar and a second computer. `other_numbers_need_no_new_request`: another pensum gives another balance and no request; an earlier start day gives one.
-- [ ] **Step 3:** `year_inputs` takes start, entitlement and corrections from `Facts::year`. `stats`, `vacation` and `team` keep what Harvest answered and calculate when asked; `recompute_vacation_summary`, `reload_shown_balance` and `reload_changed_balances` go. `employment_of` gives only typed and `adopted` entries as figures. `PersonPensum` gets the field `vacation_days_per_year` for this task. All changes go through `edited` and `store_employment`, so imported figures already go by the new rule. `copy_carryover` takes the years from `year_starts_of`. `setup/preview.rs` and `setup/look.rs` use `draft_facts`; `try_out` goes.
+- [ ] **Step 3:** `year_inputs` takes start, entitlement and corrections from `Facts::year`. `stats`, `vacation` and `team` keep what Harvest answered and calculate when asked; `recompute_vacation_summary`, `reload_shown_balance` and `reload_changed_balances` go. `employment_of` gives only typed and `adopted` entries as figures. `PersonPensum` gets the field `vacation_days_per_year` for this task. Changes go through `employment_of` and `store_employment`, so imported figures already follow the new rule. `copy_carryover` goes; the copy of the percentage and `pensum_history_since` stay until task 7, so that no false question about the pensum comes up. `setup/preview.rs` and `setup/look.rs` use `draft_facts`; `try_out` goes.
 - [ ] **Step 4:** Remove `carryover.rs`, `carryover/new_day.rs`, `pensum/due.rs`, `ComputedCarryover::{stale, calculated_with}`, `CalculatedWith`, `corrected_years`, `JustRead`, `AdjustmentsFile`, the results in `merge.rs` (`is_result` to `is_only_made_stale`). `late_booking.rs` keeps the line only.
 - [ ] **Step 5:** `carryover/tests/any_order.rs` stays and is the main proof: the expected figures come from `year_starts` with the facts in the files, for both computers and all people, after each has looked once more. Run it 100 times with other seeds.
 - [ ] **Step 6:** The commit lists the removed tests by rule. Commit `refactor(app): pages and setup calculate what a year starts with, no result is stored`.
 
-### Task 6: `employment.json`, and older versions in one module
+### Task 6: Schema version of the folder
+
+Model: strongest tier, it has to hold for every later version. Review: strongest tier.
+
+Flow: Be told that this app is too old (trace: `an_app_that_is_too_old_shows_one_page_and_writes_nothing`; query-count: none: no work grows per row)
+
+**Interfaces, produces:**
+
+```rust
+// easy_harvest_store::schema
+pub const SCHEMA: u32 = 1;
+pub enum FolderSchema { Current, Older(u32), Newer(u32), Missing }
+pub fn read(data_dir: &Path) -> Result<FolderSchema, StoreError>;
+pub fn write(data_dir: &Path) -> Result<(), StoreError>;                    // SCHEMA; never lowers a number
+pub(crate) fn check(data_dir: &Path) -> Result<(), StoreError>;             // before each write; StoreError::NewerFolder { found: u32 }
+// src/app/schema.rs
+pub(crate) fn is_too_old(&self) -> bool;                                    // view: only `schema_view`
+```
+
+- [ ] **Step 1: Store tests.** One per row of the table in the spec that needs no `employment.json`; those follow in task 7. `schema.json` is in the list `FILES`, so it goes along when the folder changes. `every_way_to_write_refuses_a_newer_folder`: a list of all writers of the crate (each `Tracked` store, work days, the project cache, copies and backups, a folder that is copied) with a 2 in `schema.json` → each `NewerFolder`, and no file in the folder has changed. `a_number_is_never_lowered`. `a_field_of_a_newer_version_in_schema_json_stays`.
+- [ ] **Step 2: App tests.** The trace: 2 in the folder at the start → the texts of the spec, the update button and `Choose another folder`; no tab, no write, no request except the update check. `a_newer_number_that_arrives_stops_the_open_app` at the next look and at the next save; what is typed in an open form is not saved and not lost while the page is shown. `after_the_update_the_same_folder_opens_as_before`. `a_folder_of_a_newer_version_cannot_be_chosen`. `the_page_finds_a_test_version_on_the_stable_channel` and always has the link to the releases. `a_damaged_number_can_be_replaced_after_a_question`.
+- [ ] **Step 3:** Red, implement, green. The end of a work day that cannot be written because of this keeps the app from quitting without a word, as every save that fails.
+- [ ] **Step 4:** New measure `unchecked-writes` in `tests/structure/measures.rs`: calls of `atomic_write` and `fs::{write, rename}` in `easy_harvest_store` outside the functions that call `schema::check`; the few for files outside the data folder are named with their reason.
+- [ ] **Step 5:** Commit `feat: a data folder has a schema version, and an app that is too old says so`.
+
+### Task 7: `employment.json`
 
 Model: strongest tier, file format and merge. Review: strongest tier.
 
 Flow: Enter a fact (trace: `a_change_is_in_the_file_and_on_the_page`; query-count: none: no work grows per row)
-Flow: Answer a change of an older version (trace: `use_takes_the_start_day_of_the_older_version`; query-count: none: no work grows per row)
 
-**Interfaces, consumes:** `Employment::{edited, imported}`, `Written::add`. **Produces:**
+**Interfaces, consumes:** `Employment::imported`. **Produces:**
 
 ```rust
 // easy_harvest_store::employment
 pub fn load(data_dir: &Path) -> (Tracked<Employments>, EmploymentFile);    // Found, Missing, Unusable(LoadProblem), as HistoryFile today
-// src/app/old_versions.rs: the only module that names the old fields
-pub(crate) enum ChangedThere { Pensum(Percentage), FirstWorkDay(Date), DaysPerYear(u32), Typed(i32, OldTyped) }
-pub(super) fn changed_there(employment: &Employment, file: &OldFields, hours: &WorkHours, today: Date) -> Vec<ChangedThere>;
-pub(super) fn copy(employment: &Employment, starts: &YearStarts, hours: &WorkHours, today: Date) -> OldPersonFields;
+// src/app/older_version.rs
+pub(super) fn follow_older_version(&mut self);                             // at the start and at each look: the line when `employment_since` was dropped
 // src/app/pensum.rs: saves, and only then changes what is in memory
 pub(super) fn change_facts(&mut self, who: Person, edit: impl FnOnce(&mut Employment)) -> Result<(), FactsSaveError>;
 ```
 
-- [ ] **Step 1: Store tests.** `two_computers_change_different_facts_and_both_stay`, `the_last_save_of_a_figure_wins_as_a_whole` (3 days/12 h here, 5 days/−4 h there → never 3 days/−4 h), `a_newer_version_is_neither_used_nor_overwritten` (version 2 arrives between load and save: `Err`, file unchanged), `a_field_of_a_newer_version_stays`. The file and its copy `.before-setup` are in the lists of `files`, `migrate`, `leftovers` and `rights`; `seen_of_person` in `merge.rs` follows the new shape (`two_computers_import_the_same_person_and_one_entry_is_left`).
+- [ ] **Step 1: Store tests.** `two_computers_change_different_facts_and_both_stay`, `the_last_save_of_a_figure_wins_as_a_whole` (3 days/12 h here, 5 days/−4 h there → never 3 days/−4 h), `a_field_of_a_newer_version_stays`. The file and its copy `.before-setup` are in the lists of `files`, `migrate`, `leftovers` and `rights`; `seen_of_person` in `merge.rs` follows the new shape (`two_computers_import_the_same_person_and_one_entry_is_left`).
 - [ ] **Step 1a: Tests, files that are missing or unusable.** `a_missing_file_that_is_expected_gives_no_balance`, `employment_since_is_written_only_after_the_file`, `the_import_reads_the_file_again_and_replaces_no_entry`, `unreadable_settings_or_team_give_no_balance_and_no_import`.
-- [ ] **Step 2: Tests, changed there.** Pure, one row per case: as the facts now → none; in `written` → none (25 while 25, 27, 26 were written); empty → none; another value → that question; another typed figure → `Typed`; the same value after "Ignore" → none. `both_files_of_the_other_computer_in_either_order_leave_no_question`.
-- [ ] **Step 3: Tests, copy.** `an_open_question_is_not_written_over`, `two_computers_with_other_bookings_write_once_each` (count the writes over ten looks each: 1 and 1), `v1_13_0_saves_what_it_had_in_memory_and_nothing_changes` (start day, typed entry and percentage of before: no question, same figures, the four fields are written again).
+- [ ] **Step 2: Tests, older versions.** `v1_13_0_that_still_saves_is_told_once_per_save`, for `settings.json` and for `team_settings.json`: its save drops `employment_since` → the line; closed → the field is back and no line; its next save → the line again. `v1_13_0_saves_what_it_had_in_memory_and_no_fact_changes` (start day, pensum and figures of before in its files; full-time week and corrections were not changed here). `a_member_v1_13_0_does_not_know_keeps_their_entry`: its team without them → the entry stays, and counts again once they are back. `the_old_fields_stay_as_they_were_at_the_import`: after a changed pensum, start day and figure `settings.json` holds the old values byte for byte. `v1_13_0_reads_a_new_folder_and_a_new_member`: the fixtures parse with the types of v1.13.0 (`total_holiday_days_per_year` is there).
+- [ ] **Step 3: Test, import.** `everybody_is_taken_over_at_the_first_start_without_a_question`: a folder of v1.13.0 with two members → each balance as in v1.13.0, no dialog. A stored zero is left out and calculated.
+- [ ] **Step 3a: Tests, schema and import.** The rows of the schema table with `employment.json`: `without_a_number_the_file_counts_as_1_and_none_is_written`, `a_number_without_the_file_means_that_it_is_missing` (no import, no balance), `the_import_writes_number_file_and_mark_in_this_order` (each crash in between, then a new start: the same person, one import).
 - [ ] **Step 4: Tests, saves.** `a_change_is_in_the_file_and_on_the_page`; `a_locked_file_leaves_the_figures_of_the_file` (save fails: form open, `Save failed: …`, figures as before); `the_second_file_that_fails_is_saved_by_pressing_save_again` (profile with start day and full-time week); `a_correction_that_is_not_saved_is_not_counted_and_not_doubled`; `an_unreadable_corrections_file_gives_no_balance`; `a_typed_figure_saved_untouched_keeps_its_hours`; `the_first_of_january_brings_a_colleague_no_figures_of_somebody_else` stays.
-- [ ] **Step 4a: Tests, setup.** `a_setup_that_ends_between_the_two_files_starts_again_with_the_same_person`, `set_up_anew_over_an_entry_asks_nothing_about_older_versions`, `after_an_error_start_works_with_both_fields_filled`.
-- [ ] **Step 5:** Red, implement, green: the forms call `change_facts`; `Settings` and `TeamMember` name the old fields `old_…` with `#[serde(rename)]`; `pensum_history.rs`, `adopt.rs`, `old_fields.rs`, `take_back.rs`, `TypedVacation`, `employment_of`, `store_employment`, `take_back_history`, `ProfileSaveError::Half` and `FoundAdjustments` go; `setup/finish.rs` and `setup/folder.rs` use the new file. A member's start day can no longer be emptied (`Enter the day like 01.07.2026.`).
-- [ ] **Step 6:** New measure `old-fields` in `tests/structure/measures.rs`: `old_…` fields of these two types outside `old_versions.rs`; budget 0, with an example in `examples.rs`.
-- [ ] **Step 7:** `any_order` gets the steps "v1.13.0 starts and saves", "v1.13.0 types a carryover", "Use" and "Ignore". 100 seeds.
-- [ ] **Step 8:** Commit `feat: employment.json holds the facts, one module speaks with older versions`.
+- [ ] **Step 4a: Tests, setup.** `a_setup_that_ends_between_the_two_files_starts_again_with_the_same_person`, `set_up_anew_over_an_entry_replaces_it`, `after_an_error_start_works_with_both_fields_filled`.
+- [ ] **Step 5:** Red, implement, green: the forms call `change_facts`; `follow_other_members` deletes no entry any more; `Settings` and `TeamMember` name the old fields `old_…` with `#[serde(rename)]`; `pensum_history.rs`, `adopt.rs`, `old_fields.rs`, `take_back.rs`, `TypedVacation`, `employment_of`, `store_employment`, `take_back_history`, `ProfileSaveError::Half` and `FoundAdjustments` go; `setup/finish.rs` and `setup/folder.rs` use the new file. A member's start day can no longer be emptied (`Enter the day like 01.07.2026.`).
+- [ ] **Step 6:** New measure `old-fields` in `tests/structure/measures.rs`: `old_…` fields of these two types outside `import.rs`; budget 0, with an example in `examples.rs`.
+- [ ] **Step 7:** `any_order` gets the step "v1.13.0 starts and saves" in place of its other steps of v1.13.0. 100 seeds.
+- [ ] **Step 8:** Commit `feat: employment.json holds the facts, the fields of older versions are read once`.
 
-### Task 7: Documents, whole check, two computers
+### Task 8: Documents, whole check, two computers
 
 Model: mid tier for the documents, the session itself for the checks. Review of the whole branch: strongest tier.
 
 - [ ] **Step 1:** ADR-0008 "Shared files hold facts, every computer calculates" (`proposed`, the owner accepts it); ADR-0007 gets `accepted; partly superseded by ADR-0008`; the index; the design of 22 December gets a status line that points here.
 - [ ] **Step 2:** `docs/usage.md` (Carryover, Recalculate All, Older versions), `docs/architecture/runtime.md` ("Carryover jobs" becomes "Past years"), `building-blocks.md`, the release notes draft with "What users notice" and "Known limits".
 - [ ] **Step 3:** The whole check of CI, the pictures of all pages compared with those before (only the texts of the spec differ), `any_order` with 700 seeds.
-- [ ] **Step 4:** Two copies of the app and a v1.13.0 on one folder against the stub server: start day, pensum, typed carryover changed in turn. What each file says and each page shows goes into the hand-over.
+- [ ] **Step 4:** Two copies of the app and a v1.13.0 on one folder against the stub server: update of the first computer, a save by v1.13.0, update of the second, then start day, pensum and typed carryover changed in turn. What each file says and each page shows goes into the hand-over.
 - [ ] **Step 5:** Review of the whole branch, fixes, commit `docs: carryovers are calculated from facts`. Then the owner is asked about the merge.
 
 What only the owner can test with a real account: how long the balance waits after a start, for the user and for the team.
