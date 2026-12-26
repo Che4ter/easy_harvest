@@ -339,7 +339,7 @@ fn a_file_that_cannot_be_read_waits() {
     assert!(here.team_settings.members.is_empty());
 }
 
-/// Removed here while the facts cannot be used: the entry goes once it can be.
+/// Removed here while the facts cannot be used: the entry goes once they can be.
 #[test]
 fn a_member_removed_without_usable_facts_leaves_them_later() {
     let (dir, _, _) = two_computers();

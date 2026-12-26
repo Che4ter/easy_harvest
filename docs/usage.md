@@ -52,7 +52,7 @@ The data folder holds your settings, pensum, vacation days, carryover, favorites
 
 You can change the folder in **Settings → Data Folder**. The app copies all files to the new folder. If that folder already holds Easy Harvest data, this data is used and nothing is overwritten. The files in the previous folder stay where they are.
 
-An empty folder is not used while the folder in use cannot be reached, or while one of its files is missing that the app has read, because the copy would not be complete. Connect the drive or wait for the sync, then try again.
+An empty folder is not used while the folder in use cannot be reached, or while `employment.json`, `team_settings.json` or `overtime_adjustments.json` is missing there after the app has read it, because the copy would not be complete. Connect the drive or wait for the sync, then try again.
 
 Choose the new folder on your other computers too. Otherwise they go on with the old one, and nothing tells you.
 

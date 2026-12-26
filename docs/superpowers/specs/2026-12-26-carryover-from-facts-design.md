@@ -314,6 +314,10 @@ to its person and stops when it is replaced. Time and Harvest are given to the t
 - A start without `overtime_adjustments.json` counts no corrections. If the file arrives later, the figures follow.
 - Corrections deleted on another computer come back when the file goes missing before this one has seen that, and a correction is saved here after a
   minute without the file.
+- If the app ends between the write of `schema.json` and that of `employment.json` at the first start, the next start says that the file is missing. Nothing is
+  lost: "Start a new history" takes everything over.
+- If it ends before both `employment_since` are written, or a sync program brings `employment.json` before `settings.json` or `team_settings.json`, the app
+  says once that an older version is still used. The figures are right, and closing the line settles it.
 
 ## Open decisions
 
