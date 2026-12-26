@@ -193,7 +193,7 @@ Rules:
 * A change over two files saves the pensum history first. When the other file cannot be saved, `take_back`
   takes the change back in the history: the file is again what the save had found there, with what another
   computer had written. A copy made before the save would undo that too.
-* The bullet above is replaced by [ADR-0008](0008-shared-files-hold-facts.md) (proposed): the file is
+* The bullet above is replaced by [ADR-0008](0008-shared-files-hold-facts.md): the file is
   `employment.json`, what is saved stays, and nothing is taken back.
 * A Disconnect failure is shown in the persistent token notice, not the
   transient banner (owner decision 2).

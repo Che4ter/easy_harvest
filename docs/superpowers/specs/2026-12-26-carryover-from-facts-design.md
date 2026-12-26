@@ -1,4 +1,4 @@
-> **Status (2026-12-26):** current — draft | design of `employment.json` and of carryovers that every computer calculates itself (changes ADR-0007)
+> **Status (2026-12-27):** current — design of `employment.json` and of carryovers that every computer calculates itself (changes ADR-0007)
 Spec review: ready for the owner (2026-12-26, three independent rounds against the code)
 
 # Carryover from facts: design

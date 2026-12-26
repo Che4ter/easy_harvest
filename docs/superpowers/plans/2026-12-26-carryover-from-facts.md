@@ -1,4 +1,4 @@
-> **Status (2026-12-26):** current — draft, waits for the owner's approval of the spec and of this plan
+> **Status (2026-12-27):** history — implementation plan for carryovers from facts (done, not released yet)
 
 # Carryover from Facts Implementation Plan
 

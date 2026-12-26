@@ -30,7 +30,6 @@ Released with v1.13.0 (2026-12-17).
 
 | Item | Status | What |
 |---|---|---|
-| Owner acceptance of two decisions | open | [ADR-0002](decisions/0002-lint-profile.md) (lint profile) and [ADR-0003](decisions/0003-agent-lint-feedback.md) (clippy findings reach the agent through a hook) are in use, but still `proposed` |
 | Signed updates | deferred | a signature the app checks before it installs an update; includes the question of code signing and build attestation. See [SECURITY.md](../SECURITY.md) |
 | iced 0.15 | planned | own update after the rollout |
 | Team details without typing | planned | a member copies their pensum, vacation days, start, carryover and corrections (date and hours, no reasons) as a text in the settings; the team lead pastes it on the Team page, sees old and new, and saves. No server |
