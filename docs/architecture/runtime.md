@@ -10,6 +10,11 @@ synchronously in `update`: the midnight split and its later check
 changes (`app::work_day_save`), the read and save of a changed store
 (`store::Tracked`), and `sync_tray_phase`.
 
+A month file that this session has read or written and that is missing later was probably taken away
+by a sync tool. The shown month is written whole again. Another month is not written, because only the
+changed day is known; the banner says so. Opening a day of that month tells that the file is missing,
+and the next change starts it anew.
+
 ## Startup
 
 1. `main` claims to be the only running copy (`instance::claim`): a second one

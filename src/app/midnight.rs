@@ -28,6 +28,9 @@ pub(crate) struct MidnightState {
     /// The days the last split wrote, the ended one first. The split may have
     /// worked on a month file that was not synced yet, see `recheck_split`.
     split_days: Vec<WorkDay>,
+    /// The (year, month) of each month file this session has read or written: one of them that is
+    /// missing later was taken away.
+    month_files: BTreeSet<(i32, u32)>,
 }
 
 impl MidnightState {
@@ -38,7 +41,24 @@ impl MidnightState {
             last_seen: today,
             pending: false,
             split_days: Vec::new(),
+            month_files: BTreeSet::new(),
         }
+    }
+
+    /// Notes that the file of `month` is there.
+    pub(super) fn note_month_file(&mut self, month: &WorkDayStore) {
+        self.month_files.insert((month.year, month.month));
+    }
+
+    /// Forgets the month files: the folder is another one.
+    pub(super) fn forget_month_files(&mut self) {
+        self.month_files.clear();
+    }
+
+    /// Whether this session has seen the file of `month`.
+    pub(super) fn had_month_file(&self, month: &WorkDayStore) -> bool {
+        self.month_files.contains(&(month.year, month.month))
+            || self.split_days.iter().any(|day| holds(month, day.date))
     }
 
     /// The state after a startup at `today` whose split wrote `split_days`.

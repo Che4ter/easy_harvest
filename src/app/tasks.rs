@@ -1,6 +1,7 @@
 use super::account::{AccountRequest, Wait};
 use super::person::{Person, YearInputs};
 use super::project_tracking::EntriesKnown;
+use super::work_day_save::{is_missing, missing_when_opened};
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
     ProjectCache, Task, TeamMsg, VacationMsg, WorkDayStore, YearBalance, YearError,
@@ -265,7 +266,14 @@ impl EasyHarvest {
         let m = self.current_date.month();
         if self.work_day_store.year != y || self.work_day_store.month != m {
             let (store, problem) = WorkDayStore::load(&self.settings.data_dir, y, m);
-            self.work_day_store = store;
+            let left = std::mem::replace(&mut self.work_day_store, store);
+            if left.was_read() {
+                self.midnight.note_month_file(&left);
+            }
+            if problem.is_none() && is_missing(&self.work_day_store, &self.midnight) {
+                let text = missing_when_opened(&self.work_day_store);
+                self.notices.add(super::Topic::Files, text);
+            }
             self.notices.add_problems(problem);
         }
     }

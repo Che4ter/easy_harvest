@@ -1,7 +1,8 @@
 use super::*;
-use crate::app::{Clock, Message, WorkDayMsg};
+use crate::app::{Clock, Message, NavMsg, WorkDayMsg};
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
 use easy_harvest_core::time::{Time, Timestamp, UtcOffset};
+use std::path::Path;
 
 /// 2025-01-15 12:00 UTC, the test instance's clock.
 const JAN15_1200: i64 = 1_736_942_400;
@@ -93,7 +94,7 @@ fn clearing_a_day_keeps_another_machines_day() {
 
 /// Pins unchanged behaviour, not a revert check (the whole-month save before
 /// this module did the same): a missing month file gets the in-memory month
-/// whole, through the missing-file branch of `open_month`.
+/// whole, through the missing-file branch of `open_work_month`.
 #[test]
 fn a_missing_month_file_gets_the_in_memory_month() {
     let dir = tempfile::tempdir().unwrap();
@@ -105,6 +106,72 @@ fn a_missing_month_file_gets_the_in_memory_month() {
     let saved = disk(dir.path());
     assert!(saved.get(d(10)).is_some());
     assert!(saved.get(d(15)).is_some());
+}
+
+/// A sync tool can take a file away for a moment. "Start" in the tray menu while another month is
+/// shown would write this month anew, with nothing but today.
+#[test]
+fn a_month_that_was_there_and_is_missing_is_not_written_anew_unseen() {
+    let dir = tempfile::tempdir().unwrap();
+    other_machine_writes(dir.path(), ended(d(10), 8, 17));
+    let file = dir.path().join("work_days").join("2025-01.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let december = Date::new(2024, 12, 20).unwrap();
+    send(&mut app, Message::Nav(NavMsg::DatePickerSelect(december)));
+    let away = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(!file.exists(), "nothing is written");
+    let told = app.notices.text().unwrap();
+    assert_eq!(
+        told,
+        "Failed to save work day: the file of 2025-01 is missing, it may still be syncing. Try again later, or open a day of that month and save there."
+    );
+
+    // Back again, the file gets the start beside what it holds.
+    std::fs::write(&file, away).unwrap();
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert_eq!(app.notices.text(), None);
+    let saved = disk(dir.path());
+    assert!(saved.get(d(10)).is_some() && saved.get(d(15)).is_some());
+}
+
+/// Who removed the file on purpose, or gives up waiting, goes on after a look at the month.
+#[test]
+fn a_missing_month_is_told_when_it_is_opened_and_can_then_be_started_anew() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("work_days").join("2025-01.json");
+    let mut app = EasyHarvest::test_instance(dir.path());
+    // The first save of the session makes the file.
+    edit_day(&mut app, "08:00", "11:00");
+    let december = Date::new(2024, 12, 20).unwrap();
+    send(&mut app, Message::Nav(NavMsg::DatePickerSelect(december)));
+    assert_eq!(app.notices.text(), None, "December never had a file");
+    std::fs::remove_file(&file).unwrap();
+
+    send(&mut app, Message::Nav(NavMsg::DatePickerSelect(d(15))));
+    let told = app.notices.text().unwrap();
+    assert_eq!(
+        told,
+        "The file with the work days of 2025-01 is missing, it may still be syncing. What you save now starts it anew."
+    );
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(disk(dir.path()).get(d(15)).is_some());
+}
+
+/// Another folder has files of its own.
+#[test]
+fn a_month_of_the_folder_before_is_not_missing_in_the_new_one() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    other_machine_writes(old.path(), ended(d(10), 8, 17));
+    let mut app = EasyHarvest::test_instance(old.path());
+    let december = Date::new(2024, 12, 20).unwrap();
+    send(&mut app, Message::Nav(NavMsg::DatePickerSelect(december)));
+    app.settings.data_dir = new.path().to_path_buf();
+    app.reload_stores_from(new.path());
+    send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+    assert!(disk(new.path()).get(d(15)).is_some());
 }
 
 /// The month file turns into a directory after the app loaded it: a read

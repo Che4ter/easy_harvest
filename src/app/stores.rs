@@ -81,6 +81,7 @@ impl EasyHarvest {
     /// and the settings; the caller loads it afterwards, before anything is saved.
     pub(super) fn reload_stores_from(&mut self, dir: &Path) {
         let mut problems = Vec::new();
+        self.midnight.forget_month_files();
         let (store, problem) =
             WorkDayStore::load(dir, self.current_date.year(), self.current_date.month());
         self.work_day_store = store;
