@@ -113,10 +113,11 @@ fn write_entry(path: &std::path::Path, content: &str) -> Result<(), AutostartErr
     write_synced(&new, content)
         .and_then(|()| std::fs::rename(&new, path))
         .map_err(|e| {
-            // Nobody would remove it later.
-            if let Err(left) = std::fs::remove_file(&new) {
-                tracing::debug!(error = %left, "a new autostart entry was left behind");
-            }
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "nobody would remove it later; when this fails too, the first error says more"
+            )]
+            let _ = std::fs::remove_file(&new);
             AutostartError::Write(e)
         })
 }
