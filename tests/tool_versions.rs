@@ -4,8 +4,9 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-/// Tools that `scripts/quality-gate.sh` runs in another version than CI. Dependabot raises only
-/// `.github/requirements-ci.txt`.
+/// Tools that `scripts/quality-gate.sh` names in another version than CI. Dependabot raises only
+/// `.github/requirements-ci.txt`. The gate runs the cargo-deny that is installed, so for that one it
+/// is the version in the hint how to install it.
 fn gate_differs(requirements: &str, deny: &str, gate: &str) -> Vec<String> {
     let pinned = requirements
         .lines()

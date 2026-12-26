@@ -93,7 +93,7 @@ impl EasyHarvest {
     }
 
     /// Notes the file of `month`, just loaded: what was said about a missing one is over.
-    pub(super) fn note_month(&mut self, month: &WorkDayStore) {
+    fn note_month(&mut self, month: &WorkDayStore) {
         if month.was_read() {
             self.midnight.month_files.note_read(month);
             self.notices
@@ -104,12 +104,19 @@ impl EasyHarvest {
     /// Shows the month of `date`, read from its file.
     pub(super) fn open_shown_month(&mut self, date: Date) {
         let (month, problem) = self.read_work_month(date);
-        if problem.is_none() && self.midnight.month_files.is_missing(&month) {
+        self.show_opened_month(month, problem.is_some());
+        self.notices.add_problems(problem);
+    }
+
+    /// Shows `month`, just loaded, and says so when its file is missing; one that `has_problem` is
+    /// told by that.
+    pub(super) fn show_opened_month(&mut self, month: WorkDayStore, has_problem: bool) {
+        self.note_month(&month);
+        if !has_problem && self.midnight.month_files.is_missing(&month) {
             let topic = Topic::MonthMissing(month.year, month.month);
             self.notices.tell(topic, missing_when_opened(&month));
         }
         self.work_day_store = month;
-        self.notices.add_problems(problem);
     }
 
     /// The month of `date` as its file holds it now, to change and save. A month file that is

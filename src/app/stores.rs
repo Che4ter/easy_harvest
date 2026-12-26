@@ -91,8 +91,7 @@ impl EasyHarvest {
         let mut problems = Vec::new();
         let (store, problem) =
             WorkDayStore::load(dir, self.current_date.year(), self.current_date.month());
-        self.note_month(&store);
-        self.work_day_store = store;
+        self.show_opened_month(store, problem.is_some());
         problems.extend(problem);
         let (favorites, problem) = Tracked::<Favorites>::load(dir);
         self.favorites = favorites;

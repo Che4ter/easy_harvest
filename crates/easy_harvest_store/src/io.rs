@@ -255,9 +255,9 @@ fn write_whole(
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
     write_new(&tmp, data)?;
-    may_replace()
-        .and_then(|()| retry_denied(RENAME_ATTEMPTS, || std::fs::rename(&tmp, path)))
-        .inspect_err(|_| remove_leftover(&tmp))
+    // Asked again before each attempt: a file can come while the rename is denied (FS-01).
+    let rename = || may_replace().and_then(|()| std::fs::rename(&tmp, path));
+    retry_denied(RENAME_ATTEMPTS, rename).inspect_err(|_| remove_leftover(&tmp))
 }
 
 /// Load and parse JSON from `path`, treating any read error the same as "no data yet".

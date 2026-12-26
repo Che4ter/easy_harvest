@@ -23,12 +23,20 @@ mod tests;
 pub(crate) struct MidnightState {
     /// The local date of the last clock read.
     last_seen: Date,
-    /// The date moved forward but the split has not run yet.
-    pending: bool,
+    pending: Pending,
     /// The days the last split wrote, the ended one first. The split may have
     /// worked on a month file that was not synced yet, see `recheck_split`.
     split_days: Vec<WorkDay>,
     pub(super) month_files: MonthFiles,
+}
+
+/// Whether the date moved forward but the split has not run yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Nothing,
+    Split,
+    /// The split waits for a file, and the banner has said what there is to say about it.
+    ToldSplit,
 }
 
 impl MidnightState {
@@ -37,7 +45,7 @@ impl MidnightState {
     pub(crate) fn new(today: Date) -> Self {
         Self {
             last_seen: today,
-            pending: false,
+            pending: Pending::Nothing,
             split_days: Vec::new(),
             month_files: MonthFiles::default(),
         }
@@ -57,6 +65,11 @@ struct Touched {
     files: MonthFiles,
     /// The files that are damaged.
     corrupt: Vec<CorruptFile>,
+    /// The (year, month) of each month whose file is there.
+    read: Vec<(i32, u32)>,
+    /// The (year, month) of each month whose file cannot be read, or is missing although this
+    /// session has seen it. It can be back soon.
+    away: Vec<(i32, u32)>,
     /// The (year, month) of each saved month.
     months: Vec<(i32, u32)>,
     /// The days, the ended one first; empty when not all of them were saved.
@@ -67,8 +80,8 @@ struct Touched {
 pub(super) enum SplitRun {
     /// An edit is open on a date the split would write; nothing was written.
     Blocked,
-    /// No day was open, but a month file is away that can hold one; nothing was written. The split is
-    /// to be tried again. What it has to say.
+    /// A month file is away that can hold an open day or would get one; nothing was written. The split
+    /// is to be tried again. What it has to say.
     Waiting(Notices),
     /// The split ran (or found nothing to do); what it has to say.
     Ran(Notices, Vec<WorkDay>),
@@ -97,9 +110,13 @@ pub(super) fn split_at_startup(
     *corrupt = touched.corrupt;
     let mut state = MidnightState::new(zone.local(now).date());
     state.month_files = touched.files;
-    // Nothing is open yet, and no file was seen before, so nothing holds the split up.
-    let SplitRun::Ran(mut notices, days) = run else {
-        return (Notices::default(), state);
+    let (mut notices, days) = match run {
+        SplitRun::Blocked => return (Notices::default(), state),
+        SplitRun::Waiting(notices) => {
+            state.pending = Pending::ToldSplit;
+            return (notices, state);
+        }
+        SplitRun::Ran(notices, days) => (notices, days),
     };
     if let Some(ended) = days.first() {
         notices.add(
@@ -122,14 +139,14 @@ pub(super) fn split_at_startup(
 /// user to correct it; older month files are not read. When `edit_date` lies
 /// between the open record's date and today, nothing is written and the
 /// result is [`SplitRun::Blocked`]. When a month file that could hold the
-/// open record or would receive a day is unreadable, nothing is written and
-/// the save error is the banner. Whenever it runs, the fresh store of
+/// open record or would receive a day is unreadable, or missing although this
+/// session has seen it, nothing is written and the result is
+/// [`SplitRun::Waiting`], for an unreadable one with the save error. Whenever it runs, the fresh store of
 /// `in_memory`'s month replaces `in_memory` if this run saved that month or
 /// its file was found and parsed, so a later save cannot write a stale copy
 /// back; a missing, corrupt or unreadable file this run did not write never
 /// replaces it. A corrupt month file it reads is added to `touched` unless
-/// that names it already. When nothing is open but a file is missing that this
-/// session has seen, the result is [`SplitRun::Waiting`].
+/// that names it already.
 ///
 /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
 /// precedent `sync_tray_phase`.
@@ -168,18 +185,18 @@ fn split_stores(
     touched: &mut Touched,
 ) -> SplitRun {
     let mut notices = Notices::default();
-    let Some(open) = latest_open_before(stores.iter().flat_map(WorkDayStore::all_days), today)
-    else {
-        // An unreadable month may hide an open record.
+    let open = latest_open_before(stores.iter().flat_map(WorkDayStore::all_days), today).cloned();
+    // A month that is away may hide an open day, a later one than `open` too, and would get a day.
+    let since = open.as_ref().map(|day| (day.date.year(), day.date.month()));
+    if touched.away.iter().any(|month| Some(*month) > since) {
         if let Some(unread) = stores.iter().find(|s| !s.is_loaded()) {
             notices.add(Topic::Midnight, not_loaded(unread));
         }
-        if stores.iter().any(|s| touched.files.is_missing(s)) {
-            return SplitRun::Waiting(notices);
-        }
+        return SplitRun::Waiting(notices);
+    }
+    let Some(open) = open else {
         return SplitRun::Ran(notices, Vec::new());
     };
-    let open = open.clone();
     if edit_date.is_some_and(|date| (open.date..=today).contains(&date)) {
         return SplitRun::Blocked;
     }
@@ -231,10 +248,17 @@ fn load_fresh(data_dir: &std::path::Path, today: Date, touched: &mut Touched) ->
         .flatten()
         .map(|month| {
             let (store, found) = WorkDayStore::load(data_dir, month.year(), month.month());
-            if let Some(LoadProblem::Corrupt(file)) = found
-                && !touched.corrupt.iter().any(|known| known.file == file.file)
-            {
-                touched.corrupt.push(file);
+            let key = (store.year, store.month);
+            if store.was_read() {
+                touched.read.push(key);
+            }
+            if let Some(LoadProblem::Corrupt(file)) = found {
+                // It was backed up, and nothing better is on its way.
+                if !touched.corrupt.iter().any(|known| known.file == file.file) {
+                    touched.corrupt.push(file);
+                }
+            } else if !store.is_loaded() || touched.files.is_missing(&store) {
+                touched.away.push(key);
             }
             touched.files.note_read(&store);
             store
@@ -306,10 +330,8 @@ impl EasyHarvest {
             &mut touched,
         );
         self.midnight.month_files = touched.files;
-        let shown = &self.work_day_store;
-        if shown.was_read() {
-            self.notices
-                .remove(Topic::MonthMissing(shown.year, shown.month));
+        for (year, month) in touched.read {
+            self.notices.remove(Topic::MonthMissing(year, month));
         }
         let mut all = Notices::default();
         all.add_problems(touched.corrupt.into_iter().map(LoadProblem::Corrupt));
@@ -343,17 +365,23 @@ impl EasyHarvest {
             return moved_forward.then_some(previous);
         }
         if moved_forward {
-            self.midnight.pending = true;
+            self.midnight.pending = Pending::Split;
         }
-        if !self.midnight.pending {
+        if self.midnight.pending == Pending::Nothing {
             return None;
         }
         let edit_date = self.work_day_edit.edit_mode.then_some(self.current_date);
         match self.split_open_days(edit_date) {
             SplitRun::Blocked => {}
-            SplitRun::Waiting(notices) => self.notices.append(notices),
+            SplitRun::Waiting(notices) => {
+                // Tried again with every message, so a line that the user closed stays closed.
+                if self.midnight.pending != Pending::ToldSplit {
+                    self.notices.append(notices);
+                    self.midnight.pending = Pending::ToldSplit;
+                }
+            }
             SplitRun::Ran(notices, days) => {
-                self.midnight.pending = false;
+                self.midnight.pending = Pending::Nothing;
                 self.midnight.split_days = days;
                 self.notices.append(notices);
                 self.sync_tray_phase();
@@ -445,7 +473,7 @@ impl EasyHarvest {
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split
     /// spec), precedent `sync_tray_phase`.
     pub(super) fn split_before_transition(&mut self) {
-        if !self.midnight.pending {
+        if self.midnight.pending == Pending::Nothing {
             self.recheck_split();
             return;
         }
@@ -466,7 +494,7 @@ impl EasyHarvest {
                 self.recheck_split();
             }
             SplitRun::Ran(notices, days) => {
-                self.midnight.pending = false;
+                self.midnight.pending = Pending::Nothing;
                 self.midnight.split_days = days;
                 self.notices.append(notices);
             }

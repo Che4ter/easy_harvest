@@ -14,8 +14,9 @@ A month file that this session has read or written and that is missing later was
 by a sync tool. The shown month is written whole again. Another month is not written, because only the
 changed day is known; the banner says so. Opening a day of that month tells that the file is missing,
 and the next change starts it anew. Every read of a month notes its file for this (`read_work_month`,
-and `Touched` of the split); another data folder with data of its own starts without any. When no day is
-open at midnight but a noted file is missing, the split waits and tries again with every clock read.
+and `Touched` of the split); another data folder with data of its own starts without any. While
+a month file that can hold an open day or would get one is unreadable, or noted and missing, the split
+waits and tries again with every clock read; a damaged file does not hold it up.
 
 ## Startup
 

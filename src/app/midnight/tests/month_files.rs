@@ -1,6 +1,18 @@
 //! The split and the month files that a sync tool takes away, or that belong to another folder.
 
 use super::*;
+use crate::app::banner::Notice;
+
+const JANUARY: &str = "work_days/2025-01.json";
+const FEBRUARY: &str = "work_days/2025-02.json";
+
+fn close_banner(app: &mut EasyHarvest) {
+    drop(app.update(Message::NoticeClosed(Notice::Errors)));
+}
+
+fn show(app: &mut EasyHarvest, date: Date) {
+    drop(app.update(Message::Nav(NavMsg::DatePickerSelect(date))));
+}
 
 /// What the split at midnight did in one folder says nothing about the files of another one.
 #[test]
@@ -85,4 +97,136 @@ fn an_edit_stays_open_while_the_split_waits_for_a_file() {
     send(&mut app, WorkDayMsg::Start);
     assert!(app.work_day_edit.edit_mode);
     assert!(!banner(&app).contains("discarded"), "{}", banner(&app));
+}
+
+/// It is told and backed up, and nothing better is on its way.
+#[test]
+fn a_damaged_month_does_not_hold_the_split_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    std::fs::write(dir.path().join(JANUARY), b"not json").unwrap();
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    assert!(banner(&app).contains("was reset"), "{}", banner(&app));
+    close_banner(&mut app);
+    app.clock = fixed(JAN15_0130);
+    tick(&mut app);
+    assert_eq!(app.notices.text(), None);
+}
+
+/// The new month can hold days that were typed ahead.
+#[test]
+fn the_split_does_not_write_a_month_anew_whose_file_is_away() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ended(d(2025, 2, 3), (8, 0), (17, 0)));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    show(&mut app, d(2025, 2, 3));
+    show(&mut app, d(2025, 1, 31));
+    app.clock = at_utc(d(2025, 1, 31), 21, 0);
+    send(&mut app, WorkDayMsg::Start);
+    let february = dir.path().join(FEBRUARY);
+    let away = std::fs::read(&february).unwrap();
+    std::fs::remove_file(&february).unwrap();
+    app.clock = at_utc(d(2025, 2, 1), 0, 30);
+    tick(&mut app);
+    assert!(!february.exists());
+
+    std::fs::write(&february, away).unwrap();
+    tick(&mut app);
+    let store = disk(dir.path(), d(2025, 2, 1));
+    assert!(store.get(d(2025, 2, 1)).is_some() && store.get(d(2025, 2, 3)).is_some());
+    let january = disk(dir.path(), d(2025, 1, 31));
+    assert_eq!(
+        hh_mm(january.get(d(2025, 1, 31)).unwrap()),
+        span("21:00", "24:00")
+    );
+}
+
+/// It is not split itself, and says nothing about a newer day in the file that is away.
+#[test]
+fn an_old_day_that_never_ended_does_not_end_the_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), open_at(d(2025, 1, 10), 8, 0));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.settings.midnight_split_since = Some(d(2025, 1, 12));
+    app.clock = at_utc(d(2025, 2, 4), 20, 0);
+    tick(&mut app);
+    show(&mut app, d(2025, 2, 4));
+    send(&mut app, WorkDayMsg::Start);
+    let february = dir.path().join(FEBRUARY);
+    let away = std::fs::read(&february).unwrap();
+    std::fs::remove_file(&february).unwrap();
+    app.clock = at_utc(d(2025, 2, 5), 0, 30);
+    tick(&mut app);
+    std::fs::write(&february, away).unwrap();
+    app.clock = at_utc(d(2025, 2, 5), 1, 30);
+    tick(&mut app);
+    let store = disk(dir.path(), d(2025, 2, 4));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 2, 4)).unwrap()),
+        span("20:00", "24:00")
+    );
+}
+
+#[test]
+fn a_month_that_was_away_during_a_copy_is_told_in_the_new_folder() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut app = started_jan14(old.path());
+    std::fs::remove_file(old.path().join(JANUARY)).unwrap();
+    app.settings_form.data_dir_input = new.path().display().to_string();
+    let pointer = old.path().join("bootstrap.json");
+    assert!(app.change_data_folder(&pointer).is_some());
+    assert!(
+        banner(&app).contains("2025-01 is missing"),
+        "{}",
+        banner(&app)
+    );
+}
+
+#[test]
+fn a_month_that_the_split_has_read_is_not_missing_any_more() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ended(d(2025, 1, 14), (8, 0), (17, 0)));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let january = dir.path().join(JANUARY);
+    let away = std::fs::read(&january).unwrap();
+    show(&mut app, d(2025, 2, 3));
+    std::fs::remove_file(&january).unwrap();
+    app.clock = at_utc(d(2025, 2, 3), 8, 0);
+    tick(&mut app);
+    show(&mut app, d(2025, 1, 14));
+    assert!(banner(&app).contains("is missing"), "{}", banner(&app));
+    show(&mut app, d(2025, 2, 3));
+    std::fs::write(&january, away).unwrap();
+    tick(&mut app);
+    assert!(!banner(&app).contains("is missing"), "{}", banner(&app));
+}
+
+/// A lock of the sync tool, for example. What holds the split up is told once.
+#[test]
+fn the_split_waits_for_a_month_that_cannot_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    let january = dir.path().join(JANUARY);
+    let whole = std::fs::read(&january).unwrap();
+    std::fs::write(&january, b"\xff").unwrap();
+    app.clock = fixed(JAN15_0030);
+    tick(&mut app);
+    assert!(
+        banner(&app).contains("Failed to save work day"),
+        "{}",
+        banner(&app)
+    );
+    close_banner(&mut app);
+    tick(&mut app);
+    assert_eq!(app.notices.text(), None);
+
+    std::fs::write(&january, whole).unwrap();
+    app.clock = fixed(JAN15_0130);
+    tick(&mut app);
+    let store = disk(dir.path(), d(2025, 1, 14));
+    assert_eq!(
+        hh_mm(store.get(d(2025, 1, 14)).unwrap()),
+        span("21:00", "24:00")
+    );
 }
