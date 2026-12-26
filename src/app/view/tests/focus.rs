@@ -533,6 +533,29 @@ async fn typing_goes_on_on_the_vacation_page() {
     all_kept(wrong);
 }
 
+/// As after "Refresh", or when another page has changed the bookings.
+#[tokio::test]
+async fn typing_goes_on_while_the_vacation_is_read_again() {
+    let mut wrong = Vec::new();
+    for (field, name) in [
+        ("20.01.2025", "vacation form"),
+        ("party", "extra days form"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = vacation(dir.path());
+        let change = |app: &mut EasyHarvest, is_there: bool| {
+            if is_there {
+                drop(app.update(Message::Vacation(VacationMsg::Refresh)));
+            } else {
+                let answer = entries_of_2025(app);
+                send(app, [answer]);
+            }
+        };
+        wrong.push(typing_goes_on(name, &mut app, field, "Loading…", change).await);
+    }
+    all_kept(wrong);
+}
+
 /// The vacation page with both of its forms open.
 fn vacation(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);

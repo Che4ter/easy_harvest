@@ -3,6 +3,7 @@ use iced::alignment::Horizontal;
 use iced::widget::{Button, Row, Space, column, container, row};
 use iced::{Alignment, Color, Element, Length};
 
+use super::amount::days_with_hours;
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
     Ground, accent_card, amount, caption, error_line, field_label, form_buttons, input, list_row,
@@ -50,10 +51,6 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         return year_row_notice(year_row, notice, None);
     }
 
-    if state.is_loading(&Page::Vacation) {
-        return year_row_notice(year_row, "Loading…", None);
-    }
-
     let today = state.now.date();
     let hours = state.work_hours(state.shown_person());
     // Days that are not booked have no date: their hours are those of today.
@@ -70,7 +67,10 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     let is_loaded = state.vacation.is_loaded || !state.vacation.entries.is_empty();
     let summary = state.vacation.summary.as_ref().filter(|_| is_loaded);
-    let (figures, entries) = if let Some(summary) = summary {
+    let is_loading = state.is_loading(&Page::Vacation);
+    let (figures, entries) = if is_loading {
+        (column![muted("Loading…")], None)
+    } else if let Some(summary) = summary {
         let figures = column![
             summary_row(summary, daily_hours),
             caption(entitlement_text(year, summary, daily_hours)),
@@ -88,6 +88,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     // Parts that come with an answer are grouped, so that the fields of both forms keep their
     // places.
     let note = super::pensum_view::carryover_note(state, state.shown_person());
+    let note = note.filter(|_| !is_loading);
     let figures = column![note, figures].spacing(SECTION_GAP);
     let own_days = column![figures, form_el, entries].spacing(SECTION_GAP);
 
@@ -338,13 +339,7 @@ fn vacation_row<'a>(
         |d| format!("{:2} {}", d.day(), month_abbr(d.month())),
     );
 
-    let day_str = if (days - 1.0).abs() < 0.02 {
-        format!("1 day  ({:.2}h)", entry.hours)
-    } else if (days - 0.5).abs() < 0.02 {
-        format!("½ day  ({:.2}h)", entry.hours)
-    } else {
-        format!("{:.2} days  ({:.2}h)", days, entry.hours)
-    };
+    let day_str = days_with_hours(days, entry.hours);
 
     let hours_color = if is_future { PLANNED_COLOR } else { ACCENT };
 
