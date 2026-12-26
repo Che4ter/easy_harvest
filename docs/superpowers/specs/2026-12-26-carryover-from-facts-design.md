@@ -85,7 +85,7 @@ What stays where it is: the full-time week and the vacation tasks
 |---|---|
 | Two computers change it | three-way merge by field, as for all data files (`Tracked`); the merge has no rule for results |
 | Field a newer version added | stays in the file |
-| Damaged or unreadable | no balance and no save, with "Try again" and "Start a new history" as today |
+| Damaged (also without a key this version always writes: `members`, `figures`, `changes`) or unreadable | no balance and no save, with "Try again" and "Start a new history" as today |
 | Missing although the settings say it exists | the same (`employment_since`), or `schema.json` is there |
 | Missing, and neither of the two is there | first start of this version: everybody is imported |
 | Entry of somebody who is not in the team | stays and counts nowhere; only "Remove" in this app deletes it, because v1.13.0 can save a team without a new member |
@@ -144,10 +144,11 @@ The import never replaces an entry: the file is read again right before.
 - What is left of a year: `start + booked − expected + corrections` in hours, and
   `entitlement + extra days + start − taken` in days, with the functions that are there (`year_overview`, `holiday_stats`). They take
   `BookedHours` in place of `TimeEntry` lists.
-- Figures before the first year stay in the file and count nowhere.
+- A figure before the first year stays in the file. It counts on the page of its own year only and is carried nowhere.
 - A year whose bookings are not loaded gives no result, and neither do the years after it, up to the next figure. "Not
   loaded" is never an empty year.
-- For a year before the first one or after this one only a figure counts, else 0, as today.
+- For a year before the first one or after this one only a figure counts, else 0, as today. Corrections of a year before the first one count
+  in that year, its extra days do not, also as today.
 
 ```rust
 /// easy_harvest_core::booked: what a person booked, by day and task. No notes, no names.
@@ -158,7 +159,7 @@ pub struct Facts<'a> { pub employment: &'a Employment, pub weekly_hours: f64,
 pub struct YearStart { pub vacation_days: f64, pub overtime_hours: f64, pub origin: Origin }  // of a known year
 pub enum Origin { Nothing, Typed, Imported, Calculated }
 pub struct YearStarts { /* by year */ }
-impl YearStarts { pub fn into(&self, year: i32) -> Option<YearStart>; }   // None means only: not loaded
+impl YearStarts { pub fn start_of(&self, year: i32) -> Option<YearStart>; }   // None means only: not loaded
 pub fn year_starts(facts: &Facts<'_>, booked: &BTreeMap<i32, BookedHours>, this_year: i32) -> YearStarts;
 ```
 

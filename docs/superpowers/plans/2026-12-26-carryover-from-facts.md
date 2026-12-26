@@ -153,8 +153,8 @@ pub fn empty_years(facts: &Facts<'_>, booked: &BTreeMap<i32, BookedHours>, this_
 ```rust
 #[test] fn each_year_starts_with_what_is_left_of_the_one_before()  // +10, +5, 20 and 25 days taken, from 2023: 2024 (5, 10), 2025 (5, 15)
 #[test] fn a_figure_takes_the_place_of_the_result()               // typed (3, 12.5) into 2025 of 2023..=2026: 2025 (3, 12.5, Typed), 2026 follows from it
-#[test] fn a_year_that_is_not_loaded_ends_the_chain_until_the_next_figure() // 2024 missing, imported into 2026: into(2025) None, into(2026) Imported
-#[test] fn without_a_start_day_only_figures_count()               // typed 10 h into 2025, 2025 ends at -40: into(2026) is Some(0, 0, Nothing), also with nothing loaded
+#[test] fn a_year_that_is_not_loaded_ends_the_chain_until_the_next_figure() // 2024 missing, imported into 2026: start_of(2025) None, start_of(2026) Imported
+#[test] fn without_a_start_day_only_figures_count()               // typed 10 h into 2025, 2025 ends at -40: start_of(2026) is Some(0, 0, Nothing), also with nothing loaded
 #[test] fn years_before_the_first_and_after_this_one_start_with_0()   // Some, never None
 #[test] fn a_figure_before_the_first_year_counts_nowhere()
 #[test] fn hours_typed_in_v1_13_0_follow_the_pensum_of_1_january() // Hours(82.0) at 41 h: constant 80 % 12.5 days, corrected to 100 % until June 10.0 days
