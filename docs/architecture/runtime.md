@@ -144,9 +144,10 @@ saved in `employment.json` first, then in the team.
 **When the file cannot be used.** It is damaged (also without `members`, `figures` or `changes`),
 unreadable, or missing although `schema.json` or `employment_since` says it was there: no balance,
 no save, and "Try again" or "Start a new history". The same holds while `settings.json`,
-`team_settings.json` or `overtime_adjustments.json` cannot be read, without a new history. A file
-that goes missing or cannot be read while the app runs leaves what was read in memory, and the banner
-says so once. While the pensum is not known the day page has no target and no bar.
+`team_settings.json` or `overtime_adjustments.json` cannot be read, without a new history. For the
+last two it lasts until the file has been read, also when it goes missing meanwhile. A file that was
+read, and goes missing or cannot be read while the app runs, leaves what was read in memory, and the
+banner says so once. While the pensum is not known the day page has no target and no bar.
 
 **Older versions.** v1.13.0 does not know `employment_since` and drops it from each file it saves.
 `follow_older_version` (`src/app/older_version.rs`) then says in the banner that an older version is

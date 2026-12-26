@@ -90,7 +90,7 @@ impl BesideProblem {
                 "The file {name} could not be read: {e}. Restart the app once it is available."
             ),
             LoadProblem::Corrupt(corrupt) => format!(
-                "The file {name} is damaged. Backup: {corrupt}. Repair or remove the file, then try again."
+                "The file {name} is damaged. Backup: {corrupt}. Repair the file, or remove it and restart the app."
             ),
             LoadProblem::Unreadable(e) => format!("The file {name} could not be read: {e}"),
         };

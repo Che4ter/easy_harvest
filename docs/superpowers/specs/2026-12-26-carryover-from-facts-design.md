@@ -99,7 +99,7 @@ What stays where it is: the full-time week and the vacation tasks
 | Member without an entry who had one since the start of the app | is not imported: another computer has removed them, and the team file follows |
 
 `settings.json`, `team_settings.json` or `overtime_adjustments.json` that is there but cannot be read gives no balance either, with
-the reason. A start without `overtime_adjustments.json` counts no corrections: most people have none. When the file of the team or of the corrections
+the reason, until it has been read: when it goes missing meanwhile, nothing is known of what it held. The next start counts it as missing. A start without `overtime_adjustments.json` counts no corrections: most people have none. When the file of the team or of the corrections
 goes missing or cannot be read while the app runs, it goes on with what it has read and says so once, until the file can be read again. After a minute
 without the file a save writes it anew from memory, as for `employment.json`.
 

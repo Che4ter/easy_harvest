@@ -335,6 +335,74 @@ fn a_team_or_corrections_that_cannot_be_read_are_told_until_they_can() {
     }
 }
 
+/// Nothing is known of a file that was there at the start and could not be read. So the app cannot go
+/// on without it when it goes missing; only a new start can.
+#[test]
+fn a_file_that_was_never_read_gives_no_balance_when_it_is_gone() {
+    let corrections = r#"{ "next_id": 1, "years": { "2025": [
+        { "id": 0, "date": "2025-01-10", "hours": 2.0, "reason": "Cake" } ] } }"#;
+    let of_both = |app: &EasyHarvest| [Person::Own, SAM].map(|who| app.year_inputs(who, 2025));
+    let mut moments = MOMENTS.to_vec();
+    moments.push(("try again", |app| act(app, PensumMsg::TryAgain)));
+    for (name, text) in [
+        ("team_settings.json", TEAM),
+        ("overtime_adjustments.json", corrections),
+    ] {
+        for (is_damaged, &(moment, follow)) in [false, true]
+            .into_iter()
+            .flat_map(|way| moments.iter().map(move |m| (way, m)))
+        {
+            let what = format!("{name}, damaged: {is_damaged}, {moment}");
+            let dir = old_folder();
+            let file = dir.path().join(name);
+            std::fs::write(&file, text).unwrap();
+            drop(started(dir.path()));
+            let whole = std::fs::read(&file).unwrap();
+            let known = of_both(&started(dir.path()));
+            assert!(known.iter().all(Option::is_some), "{what}");
+
+            std::fs::write(
+                &file,
+                if is_damaged {
+                    "{"
+                } else {
+                    r#"{ "years": 1, "members": 1 }"#
+                },
+            )
+            .unwrap();
+            let mut here = started(dir.path());
+            let why = here.pensum.usable().unwrap_err().to_string();
+            assert_eq!(
+                why.contains("or remove it and restart the app"),
+                is_damaged,
+                "{why}"
+            );
+            std::fs::remove_file(&file).unwrap();
+            for _ in 0..2 {
+                follow(&mut here);
+                assert_eq!(of_both(&here), [None, None], "{what}");
+                let told = here.notices.text().unwrap_or_default();
+                assert!(
+                    !told.contains("goes on with what it knows"),
+                    "{what}: {told}"
+                );
+            }
+            assert!(!file.exists(), "{what}");
+
+            std::fs::write(&file, whole).unwrap();
+            follow(&mut here);
+            assert_eq!(of_both(&here), known, "{what}: it is whole again");
+
+            std::fs::remove_file(&file).unwrap();
+            let anew = started(dir.path());
+            assert!(
+                anew.year_inputs(Person::Own, 2025).is_some(),
+                "{what}: a new start"
+            );
+        }
+    }
+}
+
 /// "Try again" reads the facts anew and tells of the team; the line goes with its reason.
 #[test]
 fn a_line_told_by_try_again_goes_when_the_file_can_be_read() {

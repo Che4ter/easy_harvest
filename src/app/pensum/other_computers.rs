@@ -17,11 +17,6 @@ fn not_read(name: &str) -> String {
     )
 }
 
-/// Whether nothing is wrong in a file after a look: also when it is gone.
-fn is_well(read: &Result<(), NotTakenOver>) -> bool {
-    matches!(read, Ok(()) | Err(NotTakenOver::Missing))
-}
-
 /// Whether what other computers write into the file of `store` does not arrive. One that never was
 /// there is not missed.
 fn is_lost<T: InOneFile>(read: &Result<(), NotTakenOver>, store: &Tracked<T>) -> bool {
@@ -80,7 +75,7 @@ impl EasyHarvest {
     }
 
     /// Reads the team and the user's adjustments. One that could not be used when it was loaded is
-    /// right from now on when it can be read, or is gone.
+    /// right only once it has been read: when it is gone, nothing is known of what it held.
     pub(super) fn look_beside_again(&mut self) {
         let team = self.take_over_team();
         let adjustments = self.take_over_own_adjustments();
@@ -91,7 +86,7 @@ impl EasyHarvest {
             (Beside::Adjustments, adjustments, are_adjustments_lost),
         ];
         for (file, read, is_lost) in reads {
-            if is_well(&read) {
+            if read.is_ok() {
                 self.pensum.is_well(file);
             }
             // One that could not be loaded has a line of its own.
