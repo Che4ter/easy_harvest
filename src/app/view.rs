@@ -4,8 +4,8 @@ use super::{
     UpdateState, window, without_full_stop,
 };
 use crate::ui::theme::{
-    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, SUCCESS, SURFACE, SURFACE_RAISED,
-    TEXT_MUTED, TEXT_PRIMARY, WARNING,
+    ACCENT, BACKGROUND, DANGER, FONT_MEDIUM, FONT_REGULAR, ITEM_GAP, SUCCESS, SURFACE,
+    SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
 use crate::ui::{
     billable_view, bookings_view, carryover_view, day_view, pensum_view, project_tracking_view,
@@ -323,7 +323,7 @@ fn action_banner<'a>(
         line.color(Color::WHITE).into()
     });
     let lines = column(lines).spacing(6).width(iced::Length::Fill);
-    let lines = container(scrollable(lines).spacing(8)).max_height(BANNER_LINES_HEIGHT);
+    let lines = container(scrollable(lines).spacing(ITEM_GAP)).max_height(BANNER_LINES_HEIGHT);
     let mut content = row![lines].spacing(8).align_y(iced::Alignment::Center);
     for action in actions {
         content = content.push(action);
