@@ -114,7 +114,7 @@ jobs:
       - name: check-disallowed extraction test
         run: scripts/test-check-disallowed.sh
 
-      # shellcheck-py 0.11.0.1 (ShellCheck 0.11.0) was published to PyPI on 2025-08-09 (same
+      # shellcheck-py 0.12.0.1 (ShellCheck 0.12.0) was published to PyPI on 2026-12-16 (same
       # version as the gate step in scripts/quality-gate.sh).
       - name: shellcheck
         run: |

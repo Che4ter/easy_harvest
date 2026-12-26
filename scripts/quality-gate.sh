@@ -89,11 +89,11 @@ else
     echo "skipped: uvx missing"
 fi
 
-# Pinned like the CI job `linux`; shellcheck-py 0.11.0.1 (ShellCheck 0.11.0) was published to PyPI
-# on 2025-08-09 (0.12.0.1 followed on 2026-12-16, too new).
+# Pinned like the CI job `linux`; shellcheck-py 0.12.0.1 (ShellCheck 0.12.0) was published to PyPI
+# on 2026-12-16.
 step "shellcheck scripts and hook"
 if command -v uvx >/dev/null 2>&1; then
-    uvx --from shellcheck-py==0.11.0.1 shellcheck scripts/*.sh .claude/hooks/clippy-feedback.sh
+    uvx --from shellcheck-py==0.12.0.1 shellcheck scripts/*.sh .claude/hooks/clippy-feedback.sh
 else
     echo "skipped: uvx missing"
 fi

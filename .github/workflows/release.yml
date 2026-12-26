@@ -335,7 +335,7 @@ jobs:
       # stays public in a second run.
       # `gh release` could replace it; that changes how a release is published, so the owner decides (zizmor superfluous-actions).
       - name: Upload the files to a draft of the release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6 # zizmor: ignore[superfluous-actions]
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0 # zizmor: ignore[superfluous-actions]
         with:
           # Named one by one, so that a missing platform or document fails the job.
           files: |
