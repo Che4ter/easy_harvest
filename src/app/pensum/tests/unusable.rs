@@ -1,4 +1,4 @@
-//! Facts that cannot be used: nothing is calculated from it and nothing writes its file.
+//! Facts that cannot be used: nothing is calculated from them and nothing writes their file.
 
 use super::form::add;
 use super::*;
@@ -129,7 +129,7 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
 /// What an action is called, and the action.
 type Action = (&'static str, fn(&mut EasyHarvest));
 
-/// Every action that saves the facts when it can be used.
+/// Every action that saves the facts when they can be used.
 fn saving_actions() -> Vec<Action> {
     vec![
         ("save the profile", |app| {

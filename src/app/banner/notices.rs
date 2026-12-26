@@ -350,8 +350,8 @@ impl Notices {
         self.text_where(|_| true)
     }
 
-    /// [`Self::text`] of the lines that `is_shown` names. The facts that
-    /// was not saved twice for the same reason, once for the user and once for the app, is one line.
+    /// [`Self::text`] of the lines that `is_shown` names. Facts that were not saved twice for the same
+    /// reason, once for the user and once for the app, are one line.
     pub(crate) fn text_where(&self, is_shown: impl Fn(Topic) -> bool) -> Option<String> {
         let is_facts_save = |line: &Line| matches!(line.topic, Topic::FactsSave { .. });
         let mut shown = Vec::new();

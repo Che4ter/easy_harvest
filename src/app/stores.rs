@@ -75,9 +75,9 @@ pub(super) fn problems_beside(
 }
 
 impl EasyHarvest {
-    /// The one way a store changes: the `change`, whose it is, is made on a copy, which is saved and only then takes
-    /// the place of the one in memory. After an error the store stays as it was, and the banner
-    /// has the line "`what`: cause" about `topic`, which goes with the next save that works.
+    /// The one way a store changes: the change of `whose` is made on a copy, which is saved and only
+    /// then takes the place of the one in memory. After an error the store stays as it was, and the
+    /// banner has the line "`what`: cause" about `topic`, which goes with the next save that works.
     /// Returns whether it was saved.
     pub(super) fn change_store<T: Stored + Clone>(
         &mut self,
@@ -124,7 +124,7 @@ impl EasyHarvest {
 
     /// Replace every folder-backed store except the facts with the one read from `dir`
     /// and append a banner for any file that could not be used. The facts need these stores
-    /// and the settings; the caller loads it afterwards, before anything is saved.
+    /// and the settings; the caller loads them afterwards, before anything is saved.
     pub(super) fn reload_stores_from(&mut self, dir: &Path) {
         let mut problems = Vec::new();
         let (store, problem) =

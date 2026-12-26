@@ -92,7 +92,8 @@ const UNCHECKED: [(&str, &str, &str); 13] = [
 
 /// The functions of the store and of the app that write and do not call [`is_checked`]. A line of
 /// [`UNCHECKED`] that names none counts too, so the list cannot get old. An import that hides the
-/// module of `fs::write` counts as well.
+/// module of `fs::write` counts as well, and so does a function that `io.rs` offers and that is not
+/// in [`WRITES`] or [`WRITES_OF`]: its callers would be missed.
 ///
 /// What it does not see: a look that comes after the write, is in another branch or about another
 /// folder; a write through a name given with `as`, a macro, a function handed over by its name, or
@@ -108,6 +109,10 @@ pub(super) fn unchecked_writes(all: &[Facts<'_>]) -> Vec<Place> {
             continue;
         };
         found.extend(hidden_writes(&facts.source.words).map(|word| at(facts, word.at.line)));
+        if in_store == Some("io.rs") {
+            let unlisted = unlisted_writes(&facts.source.words);
+            found.extend(unlisted.iter().map(|name| at(facts, name.at.line)));
+        }
         for (name, body) in bodies(&facts.source.words) {
             if !writes(body) || is_checked(body, file == "schema.rs") {
                 continue;
@@ -128,6 +133,42 @@ pub(super) fn unchecked_writes(all: &[Facts<'_>]) -> Vec<Place> {
     let unused = unused.iter().filter(|_| is_whole);
     found.extend(unused.map(|(file, function, _)| format!("{STORE}{file} ({function})")));
     found
+}
+
+/// The functions in the `words` of `io.rs` that others can call, that write, also through another
+/// function there, and that neither list names.
+fn unlisted_writes(words: &[Word]) -> Vec<&Word> {
+    let mut unchecked = bodies(words);
+    unchecked.retain(|(_, body)| !is_checked(body, false));
+    let mut writing: Vec<&Word> = Vec::new();
+    loop {
+        let before = writing.len();
+        for (name, body) in &unchecked {
+            let is_known = writing.iter().any(|known| known.at == name.at);
+            let is_one = writes(body) || writing.iter().any(|known| is_called(body, &known.text));
+            if !is_known && is_one {
+                writing.push(name);
+            }
+        }
+        if writing.len() == before {
+            break;
+        }
+    }
+    let is_listed = |name: &Word| {
+        let of_io = WRITES_OF.iter().filter(|(module, _)| *module == "io");
+        let of_io = of_io.map(|(_, listed)| listed);
+        WRITES.iter().chain(of_io).any(|listed| name.is(listed))
+    };
+    writing.retain(|name| !is_listed(name) && is_offered(words, name));
+    writing
+}
+
+/// Whether the function `name` in `words` has a `pub` in front.
+fn is_offered(words: &[Word], name: &Word) -> bool {
+    let before = words.split(|word| word.at == name.at).next();
+    let ends = |word: &Word| [";", "{", "}", "]"].iter().any(|end| word.is(end));
+    let own = before.and_then(|before| before.rsplit(ends).next());
+    own.is_some_and(|own| own.iter().any(|word| word.is("pub")))
 }
 
 /// The name and the body of each function in `words`; one inside another is part of it.

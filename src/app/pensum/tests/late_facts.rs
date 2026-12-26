@@ -1,5 +1,5 @@
-//! `settings.json` is synced before `employment.json`: the app reads the facts as soon as it
-//! is there, without a restart.
+//! `settings.json` is synced before `employment.json`: the app reads the facts as soon as they
+//! are there, without a restart.
 
 use super::delete_question::assert_cancel_is_under_the_pointer;
 use super::unusable::{break_facts, folder};

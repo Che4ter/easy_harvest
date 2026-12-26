@@ -368,7 +368,7 @@ impl EasyHarvest {
         Ok(())
     }
 
-    /// Whether the facts can be used and says nothing of the user yet.
+    /// Whether the facts can be used and say nothing of the user yet.
     pub(super) fn has_no_own_pensum(&self) -> bool {
         self.has_usable_facts() && self.facts_of(Person::Own).is_none()
     }
@@ -404,7 +404,7 @@ impl EasyHarvest {
         self.fill_unknown_work();
     }
 
-    /// What is typed in the profile form and not saved, before another facts fills the form.
+    /// What is typed in the profile form and not saved, before other facts fill the form.
     pub(super) fn unsaved_profile(&self) -> UnsavedProfile {
         let (form, saved) = (&self.settings_form, self.saved_profile());
         let typed = |text: &String, saved: String| (*text != saved).then(|| text.clone());

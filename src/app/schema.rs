@@ -210,8 +210,8 @@ impl EasyHarvest {
         self.setup.schema.problem.is_some()
     }
 
-    /// Whether `message` leads to a look into the folder: every page and every day does, whose month
-    /// can be another file, the window when it comes back, and a new day.
+    /// Whether `message` leads to a look into the folder: every page and every day does, whose
+    /// month can be another file, the window when it comes back, and a new day.
     fn looks_into_folder(&self, message: &Message) -> bool {
         let is_new_day = || self.clock.read().2.date() != self.now.date();
         let is_shown = matches!(message, Message::Nav(msg) if msg.shows_page_or_day());
@@ -242,7 +242,7 @@ impl EasyHarvest {
         tracing::warn!(?problem, "nothing is written in the data folder");
         // A connection on its way would save the account.
         self.connect.start_over();
-        // Its answer would be dropped. The last page of the setup asks again when the folder is open.
+        // Its answer would be dropped. The setup asks again when the folder is open.
         self.forget_preview();
         self.setup.schema = SchemaState {
             problem: Some(problem),

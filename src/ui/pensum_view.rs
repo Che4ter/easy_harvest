@@ -183,7 +183,7 @@ fn facts_unusable(notice: &'static str) -> Element<'static, Message> {
     error_line(notice).into()
 }
 
-/// Why the facts cannot be used and the ways out; nothing while it can.
+/// Why the facts cannot be used and the ways out; nothing while they can.
 pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     let problem = state.facts_problem()?;
     let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::MissingFacts);

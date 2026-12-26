@@ -51,9 +51,10 @@ impl<'a> OldPerson<'a> {
 impl Employment {
     /// The facts of a person of whom only the fields of older versions are known.
     ///
-    /// A first work day outside [`PLAUSIBLE_YEARS`] is a typing error of an older version and counts
-    /// as unknown. A calculated zero is left out when a first work day is known: v1.13.0 wrote one for the first
-    /// year and after a failed request, and a right one is calculated as zero again.
+    /// A first work day outside [`PLAUSIBLE_YEARS`] is a typing error of an older version and
+    /// counts as unknown. A calculated zero is left out when a first work day is known: v1.13.0
+    /// wrote one for the first year and after a failed request, and a right one is calculated as
+    /// zero again.
     pub fn imported(old: &OldPerson<'_>) -> Self {
         let percentage = Percentage::new(old.work_percentage).unwrap_or(Percentage::FULL);
         let hours = WorkHours {

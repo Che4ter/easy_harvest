@@ -478,7 +478,8 @@ fn dates_as_text(all: &[Facts<'_>]) -> Vec<Place> {
 }
 
 /// The fields `old_…` of the settings and of a member, which only older versions go on with. The files
-/// that declare the two types set them for a new one, and the import reads and writes them.
+/// that declare the two types set them for a new one, and the import reads and writes them. A method
+/// in `settings.rs` or `team.rs` that hands one of them out is not seen.
 fn old_fields(all: &[Facts<'_>]) -> Vec<Place> {
     const TYPES: [&str; 2] = ["Settings", "TeamMember"];
     const IMPORT: &str = "src/state/employment/import.rs";

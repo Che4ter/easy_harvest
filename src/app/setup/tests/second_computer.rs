@@ -252,7 +252,7 @@ async fn half_settings_stop_the_very_last_button_too() {
     assert_eq!(files(&dir)[SETTINGS], whole);
 }
 
-/// After "Set up anew" with facts of 100 %, a newer one arrives on the last page: its pensum is
+/// After "Set up anew" with facts of 100 %, newer ones arrive on the last page: their pensum is
 /// said, and nothing is saved over it.
 #[tokio::test]
 async fn facts_that_change_on_the_last_page_are_told_before_anything_is_saved() {

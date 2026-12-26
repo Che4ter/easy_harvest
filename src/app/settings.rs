@@ -123,7 +123,7 @@ impl SettingsFormState {
 #[derive(Debug)]
 pub(crate) struct ValidatedProfile {
     pub weekly_hours: f64,
-    /// Where the facts of someone without one starts; any other pensum is changed in its list.
+    /// Where the pensum of someone without one starts; any other is changed in its list.
     pub first_pensum: Option<Percentage>,
     pub holidays: u32,
     pub first_work_day: Option<Date>,

@@ -47,8 +47,8 @@ pub(super) enum SettingsSaveError {
 }
 
 impl EasyHarvest {
-    /// [`Self::change_store`] for the settings: the `change`, whose it is, is made on a copy, which is saved and only
-    /// then takes the place of the ones in memory.
+    /// [`Self::change_store`] for the settings: the change of `whose` is made on a copy, which is
+    /// saved and only then takes the place of the ones in memory.
     ///
     /// # Errors
     ///

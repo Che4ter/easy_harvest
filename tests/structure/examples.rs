@@ -236,6 +236,29 @@ fn only_what_every_build_for_users_lacks_is_a_test() {
     assert_eq!(count("dates-as-text", "src/x.rs", text), 2);
 }
 
+/// Its callers would not be counted.
+#[test]
+fn a_new_write_that_the_store_offers_counts_until_it_is_in_the_list() {
+    let io = "crates/easy_harvest_store/src/io.rs";
+    let count = |text: &str| count("unchecked-writes", io, text);
+    for new in [
+        "pub(crate) fn bake(a: &Path) { fs::write(a, data) }",
+        "pub fn bake(a: &Path) { atomic_write(a, data) }",
+        "fn stir(a: &Path) { fs::remove_file(a) } #[inline] pub const fn bake(a: &Path) { stir(a) }",
+    ] {
+        assert_eq!(count(new), 1, "{new}");
+    }
+    for known in [
+        "fn bake(a: &Path) { fs::write(a, data) }",
+        "pub(crate) fn atomic_write(a: &Path) { fs::write(a, data) }",
+        "pub(crate) fn create(a: &Path) { fs::write(a, data) }",
+        "pub(crate) fn bake(a: &Path) { fs::read(a) }",
+        "pub(crate) fn bake(a: &Path) { schema::check(a)?; fs::write(a, data) }",
+    ] {
+        assert_eq!(count(known), 0, "{known}");
+    }
+}
+
 /// Every limit has its line, all of them `now`.
 fn budget(now: usize) -> Budget {
     let lines = LIMITS.iter().map(|m| (m.name.to_owned(), (now, 0)));

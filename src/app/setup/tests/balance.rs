@@ -549,7 +549,7 @@ async fn a_save_that_fails_beside_other_files_can_be_tried_again() {
     assert_eq!(own["figures"]["2026"]["vacation_days"], 3.0);
 }
 
-/// Facts that comes from another computer in the same moment is never removed.
+/// Facts that come from another computer in the same moment are never removed.
 #[tokio::test]
 async fn facts_that_arrive_during_a_failed_save_stay() {
     let (_computer, dir, mut app) = start_page().await;
