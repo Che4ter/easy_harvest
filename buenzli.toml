@@ -1,3 +1,17 @@
+stacks = ["rust"]
+repo = "https://github.com/Che4ter/agent-buenzli.git"
+ref = "v0.8.0"
+
 [docs]
 choice = "playbook"
 format = 1
+
+[modules]
+rust = ["http-client"]
+
+[overrides."rust-http-client.md"]
+paths = [
+  "crates/easy_harvest_harvest/**",
+  "crates/easy_harvest_http/**",
+  "crates/easy_harvest_update/**",
+]
