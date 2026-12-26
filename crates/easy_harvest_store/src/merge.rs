@@ -40,6 +40,40 @@ pub(crate) fn merge(seen: &Value, mine: &Value, theirs: Value) -> Value {
     }
 }
 
+/// Adds to `theirs`, which counts as seen from now on, the records of `seen` that are deleted there
+/// but changed in `mine`. They stay (see [`merge`]), and without this they would count as added
+/// here and get a new id, by which another computer that deletes them too does not find them.
+pub(crate) fn keep_known_records(seen: &Value, mine: &Value, theirs: &mut Value) {
+    if seen == mine {
+        return;
+    }
+    match (seen, mine, theirs) {
+        (Value::Object(seen), Value::Object(mine), Value::Object(theirs)) => {
+            for (key, theirs) in theirs {
+                if let (Some(seen), Some(mine)) = (seen.get(key), mine.get(key)) {
+                    keep_known_records(seen, mine, theirs);
+                }
+            }
+        }
+        (Value::Array(seen), Value::Array(mine), Value::Array(theirs)) => {
+            let seen: BTreeMap<_, _> = keyed(seen).into_iter().collect();
+            let found = keyed(theirs).into_iter().enumerate();
+            let found: BTreeMap<_, _> = found.map(|(at, (key, _))| (key, at)).collect();
+            for (key, mine) in keyed(mine) {
+                let Some(seen) = seen.get(&key) else {
+                    continue;
+                };
+                if let Some(theirs) = found.get(&key).and_then(|at| theirs.get_mut(*at)) {
+                    keep_known_records(seen, mine, theirs);
+                } else if *seen != mine {
+                    theirs.push((*seen).clone());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// What `seen` counts as when it has no value where `mine` has one: an empty value of its kind,
 /// so that what both sides added is kept.
 fn or_empty(seen: Option<&Value>, mine: &Value) -> Value {

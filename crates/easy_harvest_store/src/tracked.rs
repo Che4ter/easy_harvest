@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::StoreError;
 use super::file_mark::FileMark;
 use super::io::{self, CorruptFile, LoadProblem};
-use super::merge::merge;
+use super::merge::{keep_known_records, merge};
 
 /// A store kept in one JSON file of the data folder.
 pub trait Stored: Serialize + DeserializeOwned + Default {
@@ -255,16 +255,18 @@ pub enum NotTakenOver {
 }
 
 /// Reads the file at `path` and applies the changes from `seen` to `mine` to it, without writing
-/// it. Returns the result and what the file holds.
+/// it. Returns the result and what counts as seen now: what the file holds, and the records of
+/// [`keep_known_records`].
 pub(crate) fn read_changes<T: Serialize + DeserializeOwned>(
     path: &Path,
     seen: &Seen,
     mine: &T,
 ) -> Result<(T, Seen), NotTakenOver> {
     let text = io::read(path)?.ok_or(NotTakenOver::Missing)?;
-    let theirs = Seen::in_file(&io::parse::<T>(path, &text)??);
+    let mut theirs = Seen::in_file(&io::parse::<T>(path, &text)??);
     let raw = serde_json::from_str::<Value>(&text)?;
     let mine = serde_json::to_value(mine)?;
+    keep_known_records(&seen.value, &mine, &mut theirs.value);
     let value = serde_json::from_value(merge(&seen.value, &mine, raw))?;
     Ok((value, theirs))
 }

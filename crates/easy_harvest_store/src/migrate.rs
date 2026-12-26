@@ -170,9 +170,19 @@ pub fn create_writable(dir: &Path) -> Result<Copied, StoreError> {
     }
 }
 
+/// A file whose copy waits under a temporary name.
+struct Waiting {
+    from: PathBuf,
+    copy: PathBuf,
+    to: PathBuf,
+}
+
 impl Copied {
     /// Copies the data files from `old_dir` to `new_dir` and reads each copy back. Files that do
     /// not exist in the old location are skipped, and so is `cache/`, which is downloaded again.
+    ///
+    /// They get their names only when all of them are there: a copy that is cut off in the middle
+    /// leaves temporary files, which are no data ([`holds_data`]), and not half a folder.
     ///
     /// # Errors
     ///
@@ -183,8 +193,9 @@ impl Copied {
         new_dir: &Path,
     ) -> Result<Self, Vec<StoreError>> {
         let mut errors = Vec::new();
+        let mut waiting = Vec::new();
         for name in FILES {
-            self.copy(&old_dir.join(name), &new_dir.join(name), &mut errors);
+            waiting.extend(self.copy_aside(&old_dir.join(name), &new_dir.join(name), &mut errors));
         }
         let new_months = new_dir.join(WORK_DAYS);
         match month_files(&old_dir.join(WORK_DAYS)) {
@@ -193,12 +204,17 @@ impl Copied {
                 Ok(()) => {
                     for file in &files {
                         let name = file.file_name().unwrap_or_default();
-                        self.copy(file, &new_months.join(name), &mut errors);
+                        waiting.extend(self.copy_aside(file, &new_months.join(name), &mut errors));
                     }
                 }
                 Err(e) => errors.push(e),
             },
             Err(e) => errors.push(e),
+        }
+        if errors.is_empty() {
+            for file in waiting {
+                self.name(file, &mut errors);
+            }
         }
         if errors.is_empty() {
             Ok(self)
@@ -208,28 +224,49 @@ impl Copied {
         }
     }
 
-    /// Copies one file if it exists; a failure is added to `errors`.
-    fn copy(&mut self, from: &Path, to: &Path, errors: &mut Vec<StoreError>) {
-        let failed = |source| StoreError::Copy {
-            from: from.to_path_buf(),
-            to: to.to_path_buf(),
-            source,
+    /// Copies one file if it exists, for [`Self::name`]; a failure is added to `errors`.
+    fn copy_aside(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        errors: &mut Vec<StoreError>,
+    ) -> Option<Waiting> {
+        let copied = match std::fs::read(from) {
+            Ok(data) => io::write_beside(to, &data).map(|copy| (data, copy)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(e) => Err(e),
         };
-        let data = match std::fs::read(from) {
-            Ok(data) => data,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(e) => return errors.push(failed(e)),
-        };
-        // Refuses a file that is there, also one that came after the folder was looked at (FS-01).
-        if let Err(e) = io::write_whole_new(to, &data) {
-            return errors.push(failed(e));
-        }
-        self.files.push(to.to_path_buf());
-        if !std::fs::read(to).is_ok_and(|copy| copy == data) {
+        let (data, copy) = copied
+            .map_err(|source| errors.push(copy_error(from, to, source)))
+            .ok()?;
+        self.files.push(copy.clone());
+        if !std::fs::read(&copy).is_ok_and(|copy| copy == data) {
             errors.push(StoreError::NotCopied {
                 path: to.to_path_buf(),
             });
         }
+        Some(Waiting {
+            from: from.to_path_buf(),
+            copy,
+            to: to.to_path_buf(),
+        })
+    }
+
+    /// Gives a copy its name. Refuses a file that is there, also one that came after the folder was
+    /// looked at (FS-01).
+    fn name(&mut self, file: Waiting, errors: &mut Vec<StoreError>) {
+        match io::rename_new(&file.copy, &file.to) {
+            Ok(()) => self.files.push(file.to),
+            Err(source) => errors.push(copy_error(&file.from, &file.to, source)),
+        }
+    }
+}
+
+fn copy_error(from: &Path, to: &Path, source: std::io::Error) -> StoreError {
+    StoreError::Copy {
+        from: from.to_path_buf(),
+        to: to.to_path_buf(),
+        source,
     }
 }
 
@@ -279,6 +316,28 @@ mod tests {
                 name.to_string_lossy()
             );
         }
+    }
+
+    /// Whoever tries again after the app was ended there gets a whole copy.
+    #[test]
+    fn a_copy_that_was_cut_off_is_no_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        let month = Path::new(WORK_DAYS).join("2025-01.json");
+        let mut errors = Vec::new();
+        let mut copied = create_writable(&new).unwrap();
+        copied.create_dir(&new.join(WORK_DAYS)).unwrap();
+        for name in [Path::new("settings.json"), &month] {
+            write(&old.join(name), "cake");
+            let waiting = copied.copy_aside(&old.join(name), &new.join(name), &mut errors);
+            let copy = waiting.unwrap().copy;
+            assert_eq!(std::fs::read_to_string(&copy).unwrap(), "cake");
+            assert!(is_temp_name(&copy.file_name().unwrap().to_string_lossy()));
+        }
+        assert!(errors.is_empty() && !holds_data(&new).unwrap());
+
+        let _again = copy_data_files(&old, &new).unwrap();
+        assert!(new.join("settings.json").exists() && new.join(month).exists());
     }
 
     #[test]

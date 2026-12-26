@@ -27,7 +27,8 @@ enum Step {
 
 struct Computer {
     store: Store,
-    /// What the file held when this computer last read or wrote it.
+    /// What the file held when this computer last read or wrote it, and the records it had changed
+    /// when another one deleted them: a deletion here is meant for those too.
     seen: Records,
 }
 
@@ -129,7 +130,14 @@ impl Office {
         } else {
             computer.store.take_over(self.dir.path()).unwrap();
         }
-        computer.seen = self.file.clone().unwrap_or_default();
+        let known = std::mem::replace(&mut computer.seen, self.file.clone().unwrap_or_default());
+        if !is_save {
+            for (name, hours) in known {
+                if mine.contains_key(&name) && mine.get(&name) != Some(&hours) {
+                    computer.seen.entry(name).or_insert(hours);
+                }
+            }
+        }
         let held = records(&computer.store);
         if held == expected {
             Ok(())
@@ -206,11 +214,19 @@ fn three_computers_that_save_each_change_lose_nothing() {
     });
 }
 
-/// The one known case the random stories leave out, three computers with changes that wait. A record
-/// that is edited here while another computer deletes it counts as new afterwards, so a third
-/// computer that deleted it too, but had not saved that, gets it back. The edit is what stays.
 #[test]
-fn an_edited_record_stays_though_two_others_deleted_it() {
+fn three_computers_lose_nothing_even_with_changes_that_wait() {
+    no_story_loses_anything(3, |dice| match dice.roll(6) {
+        0 => vec![Step::TakeOver],
+        1 | 2 => vec![Step::Save],
+        _ => vec![dice.change()],
+    });
+}
+
+/// A record that is edited here while another computer deletes it stays, and it is still the same
+/// one: a third computer that deleted it too, but had not saved that, reaches it.
+#[test]
+fn an_edited_record_that_was_deleted_elsewhere_stays_the_same_record() {
     let mut office = Office::new(3);
     let (deletes, waits, edits) = (0, 1, 2);
     for (who, step) in [
@@ -223,16 +239,14 @@ fn an_edited_record_stays_though_two_others_deleted_it() {
         (waits, Step::Remove(0)),
         (edits, Step::Edit(0)),
         (edits, Step::TakeOver),
+        (edits, Step::TakeOver),
         (edits, Step::Save),
     ] {
         assert_eq!(office.go(who, step), Ok(()));
     }
     let edited = Records::from([("cake 1".to_owned(), 9.0)]);
-    office.go(waits, Step::TakeOver).unwrap_err();
-    assert_eq!(records(&office.computers[waits].store), edited);
-    office.computers[waits]
-        .store
-        .save(office.dir.path())
-        .unwrap();
     assert_eq!(records(&load(office.dir.path())), edited);
+    assert_eq!(office.go(waits, Step::TakeOver), Ok(()));
+    assert_eq!(office.go(waits, Step::Save), Ok(()));
+    assert_eq!(records(&load(office.dir.path())), Records::new());
 }

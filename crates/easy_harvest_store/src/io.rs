@@ -244,18 +244,35 @@ fn write_target(link: &Path, data: &[u8]) -> std::io::Result<()> {
     write_whole(&target, data, Some(rights), &|| Ok(()))
 }
 
-/// As [`atomic_write`] for a file that does not exist yet.
+/// Writes `data` to a new temporary file beside `path`, whole and synced, and returns it.
+pub(crate) fn write_beside(path: &Path, data: &[u8]) -> std::io::Result<PathBuf> {
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    // The process id and a counter keep two writers of the same `path` apart, in this process
+    // and in another one; `create_new` refuses a name that is taken all the same.
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+    write_new(&tmp, data)?;
+    Ok(tmp)
+}
+
+/// Renames `from` to `to`, where no file is yet.
 ///
 /// # Errors
 ///
-/// - Returns the error of the system, `AlreadyExists` when there is something at `path`, also a link
+/// - Returns the error of the system, `AlreadyExists` when there is something at `to`, also a link
 ///   that leads nowhere.
-pub(crate) fn write_whole_new(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    write_whole(path, data, None, &|| match path.symlink_metadata() {
+pub(crate) fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    retry_denied(RENAME_ATTEMPTS, || {
+        nothing_at(to).and_then(|()| std::fs::rename(from, to))
+    })
+}
+
+fn nothing_at(path: &Path) -> std::io::Result<()> {
+    match path.symlink_metadata() {
         Ok(_) => Err(std::io::ErrorKind::AlreadyExists.into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
-    })
+    }
 }
 
 /// Writes `data` to a temporary file and renames it to `path` if `may_replace` allows it right before.
@@ -266,12 +283,7 @@ fn write_whole(
     rights: Option<std::fs::Permissions>,
     may_replace: &dyn Fn() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-    // The process id and a counter keep two writers of the same `path` apart, in this process
-    // and in another one; `create_new` refuses a name that is taken all the same.
-    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
-    write_new(&tmp, data)?;
+    let tmp = write_beside(path, data)?;
     // Asked again before each attempt: a file can come while the rename is denied (FS-01).
     let rename = || may_replace().and_then(|()| std::fs::rename(&tmp, path));
     rights
