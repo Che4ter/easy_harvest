@@ -301,10 +301,25 @@ impl EasyHarvest {
             tracing::error!(error = %e, "no thread for the work");
         }
         // Without a thread, and when the work has crashed, `done` is gone.
-        Task::perform(result, |then| {
+        let done = Task::perform(result, |then| {
             let then = then.map_err(|e| tracing::error!(error = %e, "work off the thread failed"));
             Message::WorkDone(WorkDone::new(then.ok()))
-        })
+        });
+        Task::batch([done, self.use_held_limit()])
+    }
+
+    /// The limit for quitting that ran out during work that could not be cut off, now that the work
+    /// can be: it comes only once.
+    fn use_held_limit(&mut self) -> Task<Message> {
+        if !self.off_thread.can_be_cut_off() {
+            return Task::none();
+        }
+        let is_limit =
+            |message: &Message| matches!(message, Message::Leaving(LeavingMsg::TookTooLong(_)));
+        let held = std::mem::take(&mut self.off_thread.held);
+        let (limits, held): (Vec<_>, _) = held.into_iter().partition(is_limit);
+        self.off_thread.held = held.into();
+        Task::batch(limits.into_iter().map(|limit| self.dispatch(limit)))
     }
 
     /// Goes on with what a piece of work has found.

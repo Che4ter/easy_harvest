@@ -309,22 +309,31 @@ fn the_window_closes_and_opens_again_during_work() {
     assert!(app.window_id.is_some() && app.window.visible);
 }
 
+/// An app that changes to a folder with the settings of another account, whose token is never read.
+fn changing_account(
+    old: &std::path::Path,
+    new: &std::path::Path,
+) -> (EasyHarvest, Sender<()>, Task<Message>) {
+    let mut there = EasyHarvest::test_instance(new);
+    there.settings.account_id = "987654".into();
+    assert!(there.save_settings_or_warn());
+    let mut app = connected(old, NOBODY);
+    app.setup.pointer = old.join("bootstrap.json");
+    app.settings.account_id = "123456".into();
+    assert!(app.save_settings_or_warn());
+    app.settings_form.data_dir_input = new.display().to_string();
+    app.off_thread.is_real = true;
+    let (unlock, locked) = Locked::new();
+    app.off_thread.credentials = Arc::new(locked);
+    let change = app.update(Message::Settings(SettingsMsg::SaveDataDir));
+    (app, unlock, change)
+}
+
 /// Nothing is copied then, only the credential store is waited for.
 #[tokio::test]
 async fn the_app_can_be_closed_while_the_token_for_the_new_folder_is_read() {
     let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut there = EasyHarvest::test_instance(new.path());
-    there.settings.account_id = "987654".into();
-    assert!(there.save_settings_or_warn());
-    let mut app = connected(old.path(), NOBODY);
-    app.setup.pointer = old.path().join("bootstrap.json");
-    app.settings.account_id = "123456".into();
-    assert!(app.save_settings_or_warn());
-    app.settings_form.data_dir_input = new.path().display().to_string();
-    app.off_thread.is_real = true;
-    let (_unlock, locked) = Locked::new();
-    app.off_thread.credentials = Arc::new(locked);
-    let change = app.update(Message::Settings(SettingsMsg::SaveDataDir));
+    let (mut app, _unlock, change) = changing_account(old.path(), new.path());
     drop(app.update(Message::QuitApp));
     let _never = app.update(messages(change).await.remove(0));
     let notice = app.off_thread.notice().unwrap();
@@ -388,4 +397,19 @@ async fn a_window_opened_during_work_looks_for_unsubmitted_weeks_after_it() {
     assert!(app.window_id.is_some() && app.unsubmitted_checked_at.is_none());
     drop(app.update(messages(work).await.remove(0)));
     assert!(app.unsubmitted_checked_at.is_some());
+}
+
+#[tokio::test]
+async fn a_limit_that_ran_out_during_the_copy_counts_once_the_token_is_read() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut app, unlock, change) = changing_account(old.path(), new.path());
+    let _entry = app.before_leaving(Change::Entry, Task::none());
+    drop(app.update(Message::QuitApp));
+    let limit = Message::Leaving(LeavingMsg::TookTooLong(1));
+    assert!(!messages_and_exit(app.update(limit)).await.1);
+    let changed = messages(change).await.remove(0);
+    let token = app.update(changed);
+    // The end was asked for before this answer, which only ends the task.
+    unlock.send(()).unwrap();
+    assert!(messages_and_exit(token).await.1);
 }
