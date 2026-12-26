@@ -16,7 +16,8 @@ const FORECAST: &str = "forecast";
 
 /// The most bytes of the answer, which holds a line or two for each account.
 const MAX_ANSWER_BYTES: u64 = 1024 * 1024;
-/// How many accounts are shown, and how many characters of a name.
+/// How many accounts are shown, and how many characters of a name. Not measured: far more than a
+/// person has, so that a wrong answer cannot fill the page.
 const MAX_ACCOUNTS: usize = 100;
 const MAX_NAME_CHARS: usize = 80;
 

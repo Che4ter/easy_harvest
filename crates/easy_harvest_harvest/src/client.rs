@@ -249,6 +249,7 @@ impl HarvestClient {
         &self,
         request: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, HarvestError> {
+        /// Not measured. Harvest counts its limit per 15 s, so waiting once is normally enough.
         const MAX_RETRIES: u32 = 3;
         for attempt in 0..=MAX_RETRIES {
             let resp = self.http.send(&request).await?;

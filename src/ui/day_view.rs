@@ -30,6 +30,10 @@ use super::theme::{
     SURFACE_RAISED, TEXT_MUTED, TEXT_PRIMARY, TITLE, WARNING, with_alpha,
 };
 
+/// How many projects a search for an entry shows; who types more letters finds the others. Not
+/// measured.
+const MAX_SUGGESTIONS: usize = 25;
+
 /// Border shared by the template chips and the "More" list.
 fn template_chip_border() -> iced::Border {
     iced::Border {
@@ -787,7 +791,7 @@ fn project_suggestions<'a>(
         .collect();
     // sort_by_cached_key computes the key once per element instead of on every comparison.
     suggestions.sort_by(|(_, a), (_, b)| a.search_text_lower.cmp(&b.search_text_lower));
-    suggestions.truncate(25);
+    suggestions.truncate(MAX_SUGGESTIONS);
 
     if suggestions.is_empty()
         || form.selected_project_idx.is_some()

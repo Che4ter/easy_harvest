@@ -16,6 +16,10 @@ use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg};
 use easy_harvest_core::search::Search;
 use easy_harvest_core::state::favorites::ProjectOption;
 
+/// How many projects a search for a template shows; who types more letters finds the others. Not
+/// measured.
+const MAX_PROJECTS_SUGGESTED: usize = 6;
+
 fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
     let opts = &state.cached_project_options;
     let search = Search::new(&state.template_form.project_query);
@@ -27,7 +31,7 @@ fn template_add_form(state: &EasyHarvest) -> Element<'_, Message> {
                 && o.matches_query(&search)
                 && !state.template_form.project_query.is_empty()
         })
-        .take(6)
+        .take(MAX_PROJECTS_SUGGESTED)
         .collect();
 
     let project_suggestions = (!suggestions.is_empty()).then(|| {

@@ -25,6 +25,9 @@ const NUMBER_WIDTH: f32 = 72.0;
 const UNIT_WIDTH: f32 = 84.0;
 /// Of the day in front of the name of a holiday.
 const HOLIDAY_WIDTH: f32 = 88.0;
+/// How many people a search in the directory shows; who types more letters finds the others. Not
+/// measured.
+const MAX_PEOPLE_SUGGESTED: usize = 8;
 
 pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     if let Some(step) = state.setup_step() {
@@ -461,7 +464,7 @@ fn roster_suggestions(state: &EasyHarvest) -> Option<Element<'_, Message>> {
                 }
                 u.name.to_lowercase().contains(&query) || u.email.to_lowercase().contains(&query)
             })
-            .take(8)
+            .take(MAX_PEOPLE_SUGGESTED)
             .map(|u| {
                 let user_id = u.id;
                 suggestion(
