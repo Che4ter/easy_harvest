@@ -233,7 +233,12 @@ fn startup_reports_a_failed_settings_save() {
     // The number of the folder could not be written either.
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines.len(), 2, "{text}");
-    assert!(lines[1].starts_with("Failed to save settings: "), "{text}");
+    let of_file = |line: &str, what: &str| {
+        let begin = format!("Failed to save {what}: ");
+        line.starts_with(&begin) && line.contains("Permission denied")
+    };
+    assert!(of_file(lines[0], "schema.json"), "{text}");
+    assert!(of_file(lines[1], "settings"), "{text}");
 }
 
 #[test]

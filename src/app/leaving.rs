@@ -94,6 +94,8 @@ pub(super) struct Leaving {
     /// Only the user installs it now: the restart would take away what the banner says has failed
     /// since the download was started.
     pub(super) is_update_left_to_user: bool,
+    /// The page about the folder tells of a failure, but the window was closed and still is.
+    is_failure_unseen: bool,
     /// What to tell about a change that has failed since the last message.
     failure: Option<(Topic, String)>,
     pub(super) steps: Steps,
@@ -196,10 +198,11 @@ impl EasyHarvest {
         matches!(self.update_state, UpdateState::Installing { .. })
     }
 
-    /// Ends the app, now or after the change under way, unless a change was refused unseen. The
-    /// window comes to the front to say so.
+    /// Ends the app, now or after the change under way, unless a change was refused or has failed
+    /// unseen. The window comes to the front to say so.
     pub(super) fn quit(&mut self) -> Task<Message> {
-        if self.holds_quit_to_tell() {
+        let is_unseen = std::mem::take(&mut self.leaving.is_failure_unseen);
+        if self.holds_quit_to_tell() || is_unseen {
             return self.show_window();
         }
         if self.change_under_way().is_none() {
@@ -286,6 +289,8 @@ impl EasyHarvest {
             self.notices.add(topic, failure);
             self.show_window()
         } else {
+            let is_on_page = self.setup.schema.problem().is_some();
+            self.leaving.is_failure_unseen |= is_on_page && !self.window.visible;
             Task::none()
         }
     }
@@ -327,6 +332,7 @@ impl EasyHarvest {
         let (id, open) = window::open(window_settings());
         self.window_id = Some(id);
         self.window.visible = true;
+        self.leaving.is_failure_unseen = false;
         open.discard()
     }
 }

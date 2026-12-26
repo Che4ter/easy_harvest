@@ -529,6 +529,31 @@ async fn a_save_that_fails_halfway_leaves_nothing_behind() {
     assert_eq!(json(&dir, "settings.json")["account_id"], "10254");
 }
 
+/// The number stays beside files of the user, and the next look finds it without settings. It is ours.
+#[tokio::test]
+async fn a_save_that_fails_beside_other_files_can_be_tried_again() {
+    let (_computer, dir, mut app) = start_page().await;
+    std::fs::write(dir.join("notes.txt"), "The cake is a lie.").unwrap();
+    say_before(&mut app, "12.5", "3").await;
+    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    drop(app.save_setup());
+    let error = app.setup.error.clone().unwrap_or_default();
+    assert!(
+        error.starts_with("Could not save in this folder: "),
+        "{error}"
+    );
+    std::fs::remove_dir(dir.join("settings.json")).unwrap();
+    run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+    assert_eq!(app.setup.folder, Some(FolderState::WithoutSettings));
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    assert_shown(&app, &error).await;
+
+    send(&mut app, SetupMsg::Finish).await;
+    assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
+    let own = &json(&dir, HISTORY)["own"];
+    assert_eq!(own["typed_vacation"]["2026"]["vacation_days"], 3.0);
+}
+
 /// A history that comes from another computer in the same moment is never removed.
 #[tokio::test]
 async fn a_history_that_arrives_during_a_failed_save_stays() {

@@ -161,10 +161,19 @@ impl EasyHarvest {
     }
 
     /// Nothing was saved in the folder. The next look would take its number, if that `is_new`, for
-    /// the first file of another computer.
-    fn take_back_number(&self, is_new: bool) {
-        if is_new && let Err(e) = schema::take_back(&self.settings.data_dir) {
+    /// the first file of another computer. Where it stays, as beside files of the user, at least this
+    /// run knows that nothing more is on its way.
+    fn take_back_number(&mut self, is_new: bool) {
+        if !is_new {
+            return;
+        }
+        let dir = &self.settings.data_dir;
+        let is_gone = schema::take_back(dir).unwrap_or_else(|e| {
             tracing::warn!(error = %e, "the number of the folder was not removed again");
+            false
+        });
+        if !is_gone && self.setup.anew.is_none() {
+            self.setup.anew = Some(Anew::without_history(dir.clone()));
         }
     }
 

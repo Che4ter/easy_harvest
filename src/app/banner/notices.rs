@@ -204,6 +204,13 @@ impl Notices {
         }
     }
 
+    /// What the data folder has refused during this message belongs to a change of the user.
+    pub(crate) fn blame_user(&mut self) {
+        if let Some(refusal) = &mut self.refusal {
+            refusal.whose = Changer::User;
+        }
+    }
+
     fn add_refusal(&mut self, later: Refusal) {
         self.refusal = Some(match self.refusal.take() {
             Some(earlier) => earlier.and(later),

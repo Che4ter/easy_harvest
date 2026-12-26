@@ -84,3 +84,45 @@ async fn a_waiting_update_says_what_a_restart_takes_away() {
         assert!(texts.iter().any(|text| text == expected), "{texts:?}");
     }
 }
+
+/// Behind the icon in the tray nobody has seen it, unless the window was opened since.
+#[tokio::test]
+async fn a_booking_that_fails_behind_a_closed_window_holds_the_first_quit() {
+    for (is_open, is_opened_since) in [(false, false), (false, true), (true, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = booking_on_the_page(dir.path());
+        app.window.visible = is_open;
+        app.window_id = is_open.then(window::Id::unique);
+        fails(&mut app).await;
+        if is_opened_since {
+            send(&mut app, Message::TrayToggle);
+        } else if !is_open {
+            assert!(!exits(app.update(Message::QuitApp)));
+        }
+        assert!(app.window_id.is_some());
+        assert_told(&app).await;
+        assert!(exits(app.update(Message::QuitApp)), "open: {is_open}");
+    }
+}
+
+/// The restart would take away that the last change was not saved.
+#[tokio::test]
+async fn a_refused_change_leaves_the_restart_to_the_user() {
+    for is_page_there in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        let (tag, assets) = ("v1.13.0".into(), version());
+        app.update_state = UpdateState::Downloading { tag, assets };
+        std::fs::write(dir.path().join(FILE_NAME), r#"{"version":2}"#).unwrap();
+        if is_page_there {
+            send(&mut app, Message::TrayToggle);
+        }
+        send(&mut app, Message::WorkDay(WorkDayMsg::Start));
+        send(&mut app, downloaded());
+        assert!(app.is_too_old() && !app.is_installing());
+        let told = "Your last change was not saved.";
+        assert!(shown(&app).await.iter().any(|text| text == told));
+        click(&mut app, "Restart now").await;
+        assert!(app.is_installing(), "page there: {is_page_there}");
+    }
+}

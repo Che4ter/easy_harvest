@@ -177,6 +177,66 @@ fn a_refused_save_of_the_app_blames_no_change() {
     }
 }
 
+/// An app whose work day ran over midnight while its times were edited, so that it is split only with
+/// the next message. The number has come since.
+fn before_the_split(dir: &Path, is_edit_open: bool) -> EasyHarvest {
+    let mut app = in_use(dir);
+    drop(send(&mut app, Message::WorkDay(WorkDayMsg::Start)));
+    drop(send(&mut app, Message::WorkDay(WorkDayMsg::EditStart)));
+    let next_day = Timestamp::from_unix_seconds(1_736_942_400 + 24 * 60 * 60).unwrap();
+    app.clock = Clock::Fixed(next_day);
+    drop(send(&mut app, Message::WorkDay(WorkDayMsg::Tick)));
+    if !is_edit_open {
+        drop(send(&mut app, Message::WorkDay(WorkDayMsg::EditCancel)));
+    }
+    assert!(!is_closed(&app));
+    arrives(dir, NEWER);
+    app
+}
+
+#[test]
+fn a_refused_split_at_midnight_blames_no_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = before_the_split(dir.path(), false);
+    drop(send(&mut app, Message::WorkDay(WorkDayMsg::Tick)));
+    assert!(app.is_too_old());
+    assert_eq!(app.setup.schema.refused_text(), None);
+}
+
+/// Without the split there is nothing to end today, so only its refusal is left to tell.
+#[test]
+fn a_split_that_is_refused_during_an_end_is_a_change_of_the_user() {
+    for is_edit_open in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = before_the_split(dir.path(), is_edit_open);
+        app.window.visible = false;
+        drop(send(&mut app, Message::WorkDay(WorkDayMsg::End)));
+        assert!(app.is_too_old());
+        let told = app.setup.schema.refused_text();
+        assert_eq!(told, Some(NOT_SAVED), "edit open: {is_edit_open}");
+        assert!(!exits(send(&mut app, Message::QuitApp)));
+    }
+}
+
+#[test]
+fn a_refused_pensum_is_a_change_of_the_user() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = in_use(dir.path());
+    app.start_with_loaded_history();
+    arrives(dir.path(), NEWER);
+    for msg in [
+        PensumMsg::AddOpen(Person::Own),
+        PensumMsg::DateChanged("01.02.2025".into()),
+        PensumMsg::PercentageChanged("60".into()),
+        PensumMsg::Save,
+    ] {
+        assert!(!is_closed(&app));
+        drop(send(&mut app, Message::Pensum(msg)));
+    }
+    assert!(app.is_too_old());
+    assert_eq!(app.setup.schema.refused_text(), Some(NOT_SAVED));
+}
+
 /// Nobody has changed anything: there is nothing to tell but the page.
 #[test]
 fn a_look_after_the_tasks_have_loaded_blames_no_change() {

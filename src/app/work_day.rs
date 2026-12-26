@@ -197,6 +197,8 @@ impl EasyHarvest {
                 );
             }
         }
+        // Also the split before it: without that the change may not even fit.
+        self.notices.blame_user();
         self.sync_tray_phase();
     }
 

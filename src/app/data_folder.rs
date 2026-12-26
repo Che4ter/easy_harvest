@@ -283,8 +283,8 @@ impl EasyHarvest {
             text.clone_into(&mut self.settings_form.data_dir_input);
             self.settings_form.saved.data_dir = false;
             self.settings_form.data_dir_note = None;
+            self.forget_typed_folder();
             if self.is_setup_open() {
-                self.forget_typed_folder();
                 return self.look_into_folder();
             }
         }

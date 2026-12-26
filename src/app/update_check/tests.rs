@@ -562,3 +562,21 @@ async fn a_page_that_comes_again_and_again_asks_once_an_hour() {
     assert!(!sees_folder_of(&mut app, 1, HOUR).await);
     assert!(sees_folder_of(&mut app, 2, HOUR + 60).await);
 }
+
+/// The version it waits for may come out at any time, and without it the app does nothing.
+#[tokio::test]
+async fn an_app_that_is_too_old_asks_every_hour() {
+    for has_test_versions in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        drop(app.update(Message::TestVersionsToggled(has_test_versions)));
+        assert!(sees_folder_of(&mut app, 2, 60).await);
+        let results = [UpdateCheck::NoNewer, UpdateCheck::Failed];
+        for (hours, result) in (1..).zip(results) {
+            drop(app.update(Message::UpdateCheckResult(Channel::Test, result.clone())));
+            let next = 60 + hours * HOUR;
+            assert!(!tick(&mut app, next - 1), "{result:?}");
+            assert!(tick(&mut app, next), "{result:?}");
+        }
+    }
+}

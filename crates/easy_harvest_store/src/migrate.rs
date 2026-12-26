@@ -1,6 +1,7 @@
 //! Changing the data folder: whether a folder holds data already, and copying the data files
 //! into one that does not. No existing file is ever overwritten.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use super::files::FILES;
@@ -153,12 +154,19 @@ impl Copied {
 
     /// Removes the copies and the folders created for them, as far as they are empty then. The
     /// copies would count as data of their own when the user tries again.
-    pub fn undo(self) {
-        // Another computer can have raised the number meanwhile. Its files need it.
-        if let Some((path, ours)) = self.number
-            && let Err(e) = taken_back::remove(&path, &ours)
-        {
-            tracing::warn!(path = %path.display(), error = %e, "could not remove a copied file");
+    ///
+    /// Under another number than the copied one a newer version may be at work with them: then only
+    /// what has no name yet is removed.
+    pub fn undo(mut self) {
+        if let Some((path, ours)) = &self.number {
+            let is_gone = taken_back::remove(path, ours).unwrap_or_else(|e| {
+                tracing::warn!(path = %path.display(), error = %e, "could not remove a copied file");
+                // One that cannot be read can be another one.
+                !matches!(e, StoreError::Read { .. })
+            });
+            let is_unnamed = |name: &OsStr| is_temp_name(&name.to_string_lossy());
+            self.files
+                .retain(|file| is_gone || file.file_name().is_some_and(is_unnamed));
         }
         for file in self.files {
             if let Err(e) = std::fs::remove_file(&file)

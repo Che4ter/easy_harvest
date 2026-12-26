@@ -371,7 +371,7 @@ const WRITERS: [(&str, Writer); 20] = [
         result.map(drop).map_err(|mut errors| errors.remove(0))
     }),
     ("the number", |dir| write(dir).map(drop)),
-    ("the number taken back", take_back),
+    ("the number taken back", |dir| take_back(dir).map(drop)),
 ];
 
 #[test]
@@ -534,5 +534,23 @@ fn a_move_that_is_taken_back_leaves_the_number_of_another_computer() {
         fs::write(new.path().join(FILE_NAME), r#"{"version":2}"#).unwrap();
         copied.undo();
         assert_eq!(text(new.path()), r#"{"version":2}"#);
+    }
+}
+
+/// The files under the number of a newer version may be its own by now.
+#[test]
+fn a_move_that_is_taken_back_removes_nothing_from_a_folder_of_a_newer_version() {
+    let old = in_use();
+    write(old.path()).unwrap();
+    // No text either: nobody can tell whose it is.
+    for theirs in [&br#"{"version":2}"#[..], &[0xff, 0xfe]] {
+        let new = tempfile::tempdir().unwrap();
+        let copied = migrate::create_writable(new.path()).unwrap();
+        let copied = copied.add_data_files(old.path(), new.path()).unwrap();
+        fs::write(new.path().join(FILE_NAME), theirs).unwrap();
+        let before = contents(new.path());
+        assert!(before.len() > 1, "{before:?}");
+        copied.undo();
+        assert_eq!(contents(new.path()), before);
     }
 }

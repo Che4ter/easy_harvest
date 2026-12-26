@@ -88,10 +88,10 @@ impl SetupState {
         self.folder == Some(FolderState::WithoutSettings)
     }
 
-    /// A look has found this in the folder.
-    pub(super) fn follow_look(&mut self, found: FolderState) {
-        self.number.follow_look(found == FolderState::DamagedNumber);
-        self.folder = Some(found);
+    /// Takes over what `look` has found in the folder.
+    pub(super) fn follow_look(&mut self, look: &Look) {
+        self.number.follow_look(&look.dir, look.is_number_damaged);
+        self.folder = Some(look.state.clone());
     }
 
     /// Whether the user sets up a folder anew that has a pensum history.
@@ -194,14 +194,14 @@ impl EasyHarvest {
     /// back to page 1, unless the user sets up this folder anew: more may be on their way.
     fn use_look(&mut self, look: Look) -> Task<Message> {
         if self.setup.step == Some(SetupStep::Folder) {
-            self.setup.follow_look(look.state);
+            self.setup.follow_look(&look);
             return Task::none();
         }
         let shown = self.shown_pensum();
         let is_loading = self.setup.reason == SetupReason::First
             && look.state == FolderState::WithoutSettings
             && !self.setup.anew.as_ref().is_some_and(|it| it.covers(&look));
-        self.setup.follow_look(look.state);
+        self.setup.follow_look(&look);
         let found = look.settings;
         let connection = found.map_or_else(Task::none, |found| self.take_over_folder(found));
         self.use_history(look.history);
@@ -264,7 +264,7 @@ impl EasyHarvest {
     }
 
     fn go_on_with(&mut self, look: Look, how: GoOn) -> Task<Message> {
-        self.setup.follow_look(look.state.clone());
+        self.setup.follow_look(&look);
         match self.choose_folder(&look, how) {
             Ok(true) => self.go_on_in(look),
             // The page says what is wrong with the folder.

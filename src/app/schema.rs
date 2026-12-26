@@ -265,7 +265,14 @@ impl EasyHarvest {
         if whose == Changer::App {
             return Task::none();
         }
+        self.tell_change_was_refused()
+    }
+
+    /// The page says that a change of the user was not saved. A downloaded version waits for the user
+    /// then: the restart would take that away.
+    fn tell_change_was_refused(&mut self) -> Task<Message> {
         self.setup.schema.refuse(self.window.visible);
+        self.leaving.is_update_left_to_user = true;
         self.show_window()
     }
 
@@ -294,10 +301,7 @@ impl EasyHarvest {
                 let look = self.look_at_schema_again();
                 Task::batch([self.show_window(), look])
             }
-            Message::WorkDay(msg) if msg.is_in_tray_menu() => {
-                self.setup.schema.refuse(self.window.visible);
-                self.show_window()
-            }
+            Message::WorkDay(msg) if msg.is_in_tray_menu() => self.tell_change_was_refused(),
             message if message.is_for_schema_page() => self.dispatch(message),
             _ => Task::none(),
         };

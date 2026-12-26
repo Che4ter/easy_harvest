@@ -119,7 +119,9 @@ person. The order is always `schema.json`, `employment.json`, `employment_since`
 - It is checked at the start, when a folder is chosen, at each look at the folder, and right before each write into it. So an app that was open while the
   other computer was updated stops too. Bookings are in Harvest and are not concerned.
 - The number goes up only when an older app would misread or damage something. A new field does not raise it: older apps keep fields they do not know.
-- That page also looks for test versions, whatever the setting says: a test version may have raised the number.
+- The file stays at 4 KiB or less, in every later version. Apps that are released read no more of it: a larger file looks damaged to them, and they
+  offer "Use this folder anyway" in place of the page for a higher number.
+- That page looks for a new version once an hour, also for test versions, whatever the setting says: a test version may have raised the number.
 - v1.12.0 and v1.13.0 do not know the file, see [Older versions](#older-versions).
 
 ### Import from an older version

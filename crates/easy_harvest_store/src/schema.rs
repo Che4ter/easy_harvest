@@ -19,6 +19,9 @@ const VERSION: &str = "version";
 
 /// The most bytes in which a number is looked for. The file of another program can have the same
 /// name and any size.
+///
+/// This binds every later version: a larger file looks damaged to this one, which then offers to
+/// replace it, also when its number is higher.
 const MAX_BYTES: u64 = 4 << 10;
 /// The most bytes that are copied before a damaged file is replaced.
 const MAX_COPIED: u64 = 16 << 20;
@@ -217,7 +220,8 @@ fn replace(data_dir: &Path, path: &Path, damaged: &[u8]) -> Result<bool, StoreEr
 /// there has failed.
 ///
 /// Alone it looks like the first file of another computer. Another number stays, and so does one
-/// with other files beside it: a newer version can have saved them under it.
+/// with other files beside it: a newer version can have saved them under it. Returns whether the
+/// number is gone.
 ///
 /// # Errors
 ///
@@ -225,13 +229,13 @@ fn replace(data_dir: &Path, path: &Path, damaged: &[u8]) -> Result<bool, StoreEr
 ///   it cannot be told.
 /// - Returns [`StoreError::Read`] when the folder cannot be read.
 /// - Returns [`StoreError::Write`] when the file cannot be moved or removed.
-pub fn take_back(data_dir: &Path) -> Result<(), StoreError> {
+pub fn take_back(data_dir: &Path) -> Result<bool, StoreError> {
     check(data_dir)?;
-    if migrate::holds_only(data_dir, FILE_NAME)? {
-        let path = data_dir.join(FILE_NAME);
-        taken_back::remove(&path, &of_this_version(&path)?)?;
+    if !migrate::holds_only(data_dir, FILE_NAME)? {
+        return Ok(false);
     }
-    Ok(())
+    let path = data_dir.join(FILE_NAME);
+    taken_back::remove(&path, &of_this_version(&path)?)
 }
 
 /// The text of a new file with the number of this version.

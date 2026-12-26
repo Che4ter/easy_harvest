@@ -100,7 +100,8 @@ pub(crate) enum UpdateCheck {
     Failed,
 }
 
-/// While the app runs it looks for a new version once a day after a check that worked.
+/// While the app runs it looks for a new version once a day after a check that worked. One that is
+/// too old for its folder looks more often, see [`UpdateSchedule::may_page_ask`].
 const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
 
 /// After a check that failed: often the network was not up yet when the computer started, and the
@@ -169,6 +170,9 @@ impl UpdateSchedule {
     }
 
     fn is_due(&self, now: Timestamp) -> bool {
+        if self.wanted.is_for_page {
+            return self.may_page_ask(now);
+        }
         let interval = if self.has_failed {
             RETRY_INTERVAL_SECS
         } else {
@@ -178,6 +182,7 @@ impl UpdateSchedule {
     }
 
     /// Whether the page of an app that is too old may ask, which can come and go with the number.
+    /// Once an hour, whatever the last answer was: without a new version the app does nothing.
     fn may_page_ask(&self, now: Timestamp) -> bool {
         self.asked_by_page
             .is_none_or(|last| now.is_due(last, RETRY_INTERVAL_SECS))

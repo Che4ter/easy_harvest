@@ -35,12 +35,13 @@ impl TypedNumber {
         matches!(self, Self::Replace(chosen) if chosen == dir)
     }
 
-    /// A look into the typed folder has found that its number `is_damaged` or not.
-    pub(in crate::app) fn follow_look(&mut self, is_damaged: bool) {
-        match (&self, is_damaged) {
-            (Self::Fine | Self::Replace(_), true) => *self = Self::Damaged,
-            (Self::Damaged | Self::Asked, false) => *self = Self::Fine,
-            _ => {}
+    /// A look into the typed folder `dir` has found that its number `is_damaged` or not. Anything else
+    /// than the damaged number takes the yes back: the next damaged one can stand for a higher one.
+    pub(in crate::app) fn follow_look(&mut self, dir: &Path, is_damaged: bool) {
+        if !is_damaged {
+            *self = Self::Fine;
+        } else if *self == Self::Fine || matches!(self, Self::Replace(chosen) if chosen != dir) {
+            *self = Self::Damaged;
         }
     }
 }

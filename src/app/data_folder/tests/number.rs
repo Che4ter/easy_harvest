@@ -166,3 +166,26 @@ async fn a_damaged_number_is_asked_about_after_a_log_out_too() {
     assert_ne!(app.setup.step, Some(SetupStep::Folder));
     assert_eq!(schema::read(&folders.new).unwrap(), FolderSchema::Current);
 }
+
+/// What was found and said is about the folder that was in the field before.
+#[tokio::test]
+async fn a_folder_from_the_dialog_is_not_the_one_with_the_damaged_number() {
+    for is_asking in [false, true] {
+        let folders = folders();
+        let mut app = with_damaged_number(&folders);
+        apply(&mut app, &folders.new).await;
+        if is_asking {
+            click(&mut app, ANYWAY).await;
+        }
+        let other = folders.new.with_file_name("other");
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(other.join(schema::FILE_NAME), "cake").unwrap();
+        let before = files(&other);
+        let picked = SettingsMsg::DataDirPicked(Some(other.clone()));
+        run(&mut app, Message::Settings(picked)).await;
+        assert!(!has(&app, "nyway").await && has(&app, "Apply").await);
+        run(&mut app, Message::Schema(SchemaMsg::Use)).await;
+        assert_eq!((files(&other), pointer(&folders)), (before, None));
+        assert_eq!(app.settings.data_dir, folders.old);
+    }
+}

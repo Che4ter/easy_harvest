@@ -388,3 +388,33 @@ async fn a_damaged_number_that_cannot_be_replaced_keeps_the_last_page() {
     );
     assert_eq!(files(first.path()), before);
 }
+
+/// The user has said it about a number that nobody can read. Once it was whole, the next damaged one
+/// may stand for a higher one.
+#[tokio::test]
+async fn a_yes_to_a_damaged_number_ends_when_another_one_is_seen() {
+    for seen in [r#"{"version":2}"#, r#"{"version":1}"#] {
+        let first = first_computer().await;
+        write_number(first.path(), "cake");
+        let computer = Computer::new();
+        let mut app = computer
+            .start(&computer.root.path().join("default"), false)
+            .await;
+        choose(&mut app, first.path()).await;
+        press(&mut app, SchemaMsg::AskToUse).await;
+        press(&mut app, SchemaMsg::Use).await;
+        connect(&mut app).await;
+        // The same damaged number again changes nothing.
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+        assert_eq!(app.setup.folder, Some(FolderState::SetUp));
+
+        write_number(first.path(), seen);
+        run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
+        write_number(first.path(), "cake");
+        let before = files(first.path());
+        send(&mut app, SetupMsg::Next).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Check), "{seen}");
+        assert_says_damaged(&app).await;
+        assert_eq!(files(first.path()), before, "{seen}");
+    }
+}

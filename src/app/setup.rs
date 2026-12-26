@@ -335,7 +335,7 @@ impl EasyHarvest {
         self.settings_form.data_dir_input = dir.display().to_string();
         self.fill_work();
         if let Some(place) = self.place() {
-            self.setup.follow_look(place.look().state);
+            self.setup.follow_look(&place.look());
         }
     }
 

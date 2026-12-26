@@ -29,12 +29,11 @@ pub(crate) enum FolderState {
     SetUp,
 }
 
-/// What is in `dir`, with the settings when they are there. Writes nothing, also when a file is
-/// damaged. A damaged number does not count when the user `uses_anyway` what is there.
-fn state_of(dir: &Path, uses_anyway: bool) -> (FolderState, Option<Settings>) {
-    match FolderProblem::in_folder(dir) {
+/// What is in `dir`, whose number has this `problem`, with the settings when they are there. Writes
+/// nothing, also when a file is damaged.
+fn state_of(dir: &Path, problem: Option<FolderProblem>) -> (FolderState, Option<Settings>) {
+    match problem {
         None => {}
-        Some(FolderProblem::Damaged) if uses_anyway => {}
         Some(FolderProblem::Damaged) => return (FolderState::DamagedNumber, None),
         Some(FolderProblem::TooOld) => return (FolderState::TooNew, None),
         Some(FolderProblem::Unreadable(why)) => return (FolderState::Unreadable(why), None),
@@ -65,13 +64,19 @@ pub(super) struct Place {
 impl Place {
     /// Reads what is there and writes nothing.
     pub(super) fn look(self) -> Look {
-        let (state, settings) = if self.is_chosen && !self.dir.is_dir() {
+        let is_gone = self.is_chosen && !self.dir.is_dir();
+        let problem = FolderProblem::in_folder(&self.dir).filter(|_| !is_gone);
+        let is_number_damaged = problem == Some(FolderProblem::Damaged);
+        let (state, settings) = if is_gone {
             (FolderState::NotThere, None)
         } else {
-            state_of(&self.dir, self.uses_anyway)
+            // A damaged number does not count then.
+            let is_fine = is_number_damaged && self.uses_anyway;
+            state_of(&self.dir, problem.filter(|_| !is_fine))
         };
         Look {
             state,
+            is_number_damaged,
             settings,
             history: FoundHistory::read(&self.dir),
             adjustments: Tracked::load(&self.dir).0,
@@ -85,6 +90,8 @@ impl Place {
 pub(crate) struct Look {
     pub(super) dir: PathBuf,
     pub(super) state: FolderState,
+    /// Also when the user uses the folder anyway.
+    pub(super) is_number_damaged: bool,
     pub(super) settings: Option<Settings>,
     pub(super) history: FoundHistory,
     /// None when the file is missing or cannot be used.
@@ -96,6 +103,7 @@ impl Look {
         tracing::warn!(error = %why, "the data folder was not looked at");
         Self {
             state: FolderState::Unreadable(why.to_string()),
+            is_number_damaged: false,
             settings: None,
             history: FoundHistory::missing(),
             adjustments: Tracked::default(),
@@ -166,6 +174,14 @@ impl Anew {
         }
     }
 
+    /// The app has written the first file in `dir` itself.
+    pub(super) const fn without_history(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            has_history: false,
+        }
+    }
+
     /// The history in `dir` is known.
     pub(super) const fn with_history(dir: PathBuf) -> Self {
         Self {
@@ -191,7 +207,7 @@ pub(in crate::app) fn unfinished(dir: &Path, is_known: bool) -> Option<FolderSta
     if is_known && !dir.is_dir() {
         return Some(FolderState::NotThere);
     }
-    match state_of(dir, false).0 {
+    match state_of(dir, FolderProblem::in_folder(dir)).0 {
         // The page about the folder says the last one.
         FolderState::SetUp | FolderState::Unreadable(_) | FolderState::DamagedNumber => None,
         found => Some(found),
