@@ -9,6 +9,7 @@
 //! Run one:
 //!   `HARVEST_TOKEN=<token> HARVEST_ACCOUNT_ID=<id> cargo test test_user -- --ignored`
 
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::models::{CreateTimeEntry, UpdateTimeEntry};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
 use easy_harvest_core::stats;
@@ -303,7 +304,14 @@ async fn test_stats_current_month() {
 
     println!("Entries for {from} – {to}: {}", entries.len());
 
-    let period = stats::period_stats(&entries, from, to, &full_time(), &[], today);
+    let period = stats::period_stats(
+        &BookedHours::of(&entries),
+        from,
+        to,
+        &full_time(),
+        &[],
+        today,
+    );
     println!("  Total hours:    {:.2}h", period.total_hours);
     println!("  Expected hours: {:.2}h", period.expected_hours);
     println!("  Balance:        {:+.2}h", period.balance_hours);
@@ -333,7 +341,7 @@ async fn test_stats_holiday_year() {
 
     // Holiday stats require full-year entries and configured holiday task IDs.
     // With no IDs configured the function returns zeros — useful as a smoke test.
-    let holiday = stats::holiday_stats(&entries, year, &[], 25.0, &full_time());
+    let holiday = stats::holiday_stats(&BookedHours::of(&entries), year, &[], 25.0, &full_time());
     println!("  Holiday days taken:     {:.2}", holiday.days_taken);
     println!("  Holiday days remaining: {:.2}", holiday.days_remaining);
     println!("  Holiday total days:     {}", holiday.total_days);
@@ -346,7 +354,7 @@ async fn test_stats_holiday_year() {
 
     // Year-to-date balance with zero carryover
     let ytd = stats::balance_until(stats::YearBalanceInput {
-        entries: &entries,
+        booked: &BookedHours::of(&entries),
         year,
         effective_start: None,
         hours: &full_time(),
@@ -726,7 +734,7 @@ async fn test_month_summaries_match_ytd_total() {
         .expect("list_all_time_entries failed");
 
     let overview = stats::year_overview(stats::YearBalanceInput {
-        entries: &entries,
+        booked: &BookedHours::of(&entries),
         year,
         effective_start: None,
         hours: &full_time(),

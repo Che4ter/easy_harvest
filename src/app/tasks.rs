@@ -5,6 +5,7 @@ use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
     ProjectCache, Task, TeamMsg, VacationMsg, YearBalance, YearError,
 };
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::budget_split::compute_person_split;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::models::TimeEntry;
@@ -645,9 +646,10 @@ pub(super) fn year_balance_and_holidays(
     inputs: &YearInputs,
 ) -> (YearBalance, HolidayStats) {
     let public_holidays = swiss_public_holidays(inputs.year);
-    let balance = balance_until(inputs.balance_input(all_entries, &public_holidays, as_of));
+    let booked = BookedHours::of(all_entries);
+    let balance = balance_until(inputs.balance_input(&booked, &public_holidays, as_of));
     let holidays = easy_harvest_core::stats::holiday_stats(
-        all_entries,
+        &booked,
         inputs.year,
         &inputs.holiday_task_ids,
         inputs.total_holiday_days(),

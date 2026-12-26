@@ -62,7 +62,7 @@ pub(super) fn computer_with_bookings() -> Computer {
     for year in [2024, 2025, 2026] {
         entries.extend(booked(&part, d(year, 1, 1), d(year, 12, 31), 5));
         let evening = d(year, 3, 3);
-        entries.push((evening, entry_json(1, &evening.iso(), 1.37, 1, false)));
+        entries.push((evening, booked_json(&evening.iso(), 1.37, 1)));
     }
     entries.extend(booked(&part, d(2027, 1, 1), d(2027, 1, 4), 0));
     computer.book(entries);

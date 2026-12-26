@@ -1,7 +1,5 @@
-use std::collections::HashSet;
-
+use crate::booked::BookedHours;
 use crate::holidays::PublicHoliday;
-use crate::models::TimeEntry;
 use crate::pensum::WorkHours;
 use crate::time::Date;
 
@@ -63,7 +61,7 @@ pub struct YearBalance {
 // Core calculations (pure functions — no I/O, no clock)
 // ---------------------------------------------------------------------------
 
-/// Calculate period stats for entries that fall within [from, to] inclusive.
+/// Calculate period stats for the hours booked within [from, to] inclusive.
 ///
 /// `as_of` clamps the upper bound for expected hours so that querying a
 /// mid-month or future range does not penalise unworked future days.  Pass
@@ -72,7 +70,7 @@ pub struct YearBalance {
 /// Public holidays on weekdays within [from, min(to, `as_of`)] reduce expected
 /// hours by their stored credit.
 pub fn period_stats(
-    entries: &[TimeEntry],
+    booked: &BookedHours,
     from: Date,
     to: Date,
     hours: &WorkHours,
@@ -81,47 +79,29 @@ pub fn period_stats(
 ) -> PeriodStats {
     let effective_to = to.min(as_of);
 
-    let in_range: Vec<&TimeEntry> = entries
-        .iter()
-        .filter(|e| parse_date(&e.spent_date).is_some_and(|d| d >= from && d <= to))
-        .collect();
-
-    let total_hours: f64 = in_range.iter().map(|e| e.hours).sum();
+    let total_hours = booked.total(from, to);
     let working_days_expected = working_days_in_range(from, effective_to);
 
     let expected_hours = hours.expected(from, effective_to, public_holidays);
-
-    let distinct_dates: HashSet<&str> = in_range.iter().map(|e| e.spent_date.as_str()).collect();
-    let days_with_entries = u32::try_from(distinct_dates.len()).unwrap_or(u32::MAX);
 
     PeriodStats {
         total_hours,
         expected_hours,
         balance_hours: total_hours - expected_hours,
         working_days_expected,
-        days_with_entries,
+        days_with_entries: booked.days_with_entries(from, to),
     }
 }
 
-/// Calculate holiday usage for entries in `year` whose task ID is in
+/// Calculate holiday usage for the hours booked in `year` on a task of
 /// `holiday_task_ids`. Hours are converted to days with the daily hours of their date.
 pub fn holiday_stats(
-    entries: &[TimeEntry],
+    booked: &BookedHours,
     year: i32,
     holiday_task_ids: &[i64],
     total_days: f64,
     hours: &WorkHours,
 ) -> HolidayStats {
-    let hours_between = |from: Date, to: Date| -> f64 {
-        entries
-            .iter()
-            .filter(|e| {
-                let in_range = parse_date(&e.spent_date).is_some_and(|d| d >= from && d <= to);
-                in_range && holiday_task_ids.contains(&e.task.id)
-            })
-            .map(|e| e.hours)
-            .sum()
-    };
     // Divided once per part between two changes, not per entry: without a change the result
     // stays bit-identical to that of a single daily target. No date lies in an impossible year.
     let days_taken = Date::year_bounds(year).map_or(0.0, |(first, last)| {
@@ -129,7 +109,7 @@ pub fn holiday_stats(
             .pensum
             .parts(first, last)
             .into_iter()
-            .map(|(from, to)| hours.days(hours_between(from, to), from))
+            .map(|(from, to)| hours.days(booked.on_tasks(holiday_task_ids, from, to), from))
             .sum()
     });
 
@@ -143,8 +123,8 @@ pub fn holiday_stats(
 /// Inputs of [`balance_until`] and [`year_overview`].
 #[derive(Debug, Clone, Copy)]
 pub struct YearBalanceInput<'a> {
-    /// Time entries; only those inside the period count.
-    pub entries: &'a [TimeEntry],
+    /// The bookings; only those inside the period count.
+    pub booked: &'a BookedHours,
     /// The calendar year.
     pub year: i32,
     /// The first work day: nothing is expected and nothing counts before it. `None` is 1 January.
@@ -161,58 +141,15 @@ pub struct YearBalanceInput<'a> {
     pub as_of: Date,
 }
 
-/// Year-to-date balance: period stats from `effective_start` (or Jan 1) to `as_of`, plus carryover.
-///
-/// `effective_start` overrides the Jan 1 lower bound — pass the first work day, so expected hours
-/// are prorated from it. A year that ended before it has no expected hours and no entries.
-pub(crate) fn year_to_date_balance(input: YearBalanceInput<'_>) -> YearBalance {
-    let YearBalanceInput {
-        entries,
-        year,
-        effective_start,
-        hours,
-        public_holidays,
-        carryover_hours,
-        manual_adjustments_hours,
-        as_of,
-    } = input;
-    // A year outside the supported range has no days: an empty balance.
-    let Some((year_start, to)) = Date::year_bounds(year) else {
-        return YearBalance {
-            carryover_hours,
-            manual_adjustments_hours,
-            total_balance: carryover_hours + manual_adjustments_hours,
-            period: PeriodStats {
-                total_hours: 0.0,
-                expected_hours: 0.0,
-                balance_hours: 0.0,
-                working_days_expected: 0,
-                days_with_entries: 0,
-            },
-        };
-    };
-    let from = effective_start
-        .filter(|d| *d > year_start)
-        .unwrap_or(year_start);
-    let period = period_stats(entries, from, to, hours, public_holidays, as_of);
-    YearBalance {
-        carryover_hours,
-        manual_adjustments_hours,
-        total_balance: carryover_hours + period.balance_hours + manual_adjustments_hours,
-        period,
-    }
-}
-
 /// Per-month breakdown for all 12 months of `year`.
 ///
-/// `effective_start` mirrors the same parameter in `year_to_date_balance`: when
+/// `effective_start` mirrors the same parameter in [`balance_until`]: when
 /// set to a date within `year`, months before that date have their `from` clamped
 /// forward so no expected hours are counted for days before employment started.
 ///
-/// Months entirely in the future (after `as_of`) will have `expected_hours = 0`
-/// but still reflect any entries that were booked early.
+/// No entry after `as_of` counts, and months entirely after it have `expected_hours = 0`.
 pub(crate) fn month_summaries(
-    entries: &[TimeEntry],
+    booked: &BookedHours,
     year: i32,
     effective_start: Option<Date>,
     hours: &WorkHours,
@@ -236,7 +173,7 @@ pub(crate) fn month_summaries(
                 Some(start) if start > first => start,
                 _ => first,
             };
-            let stats = period_stats(entries, from, to, hours, public_holidays, as_of);
+            let stats = period_stats(booked, from, to.min(as_of), hours, public_holidays, as_of);
             MonthSummary {
                 month,
                 total_hours: stats.total_hours,
@@ -286,10 +223,6 @@ pub fn month_bounds(year: i32, month: u32) -> Option<(Date, Date)> {
     ))
 }
 
-fn parse_date(s: &str) -> Option<Date> {
-    Date::parse_iso(s)
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -298,13 +231,16 @@ fn parse_date(s: &str) -> Option<Date> {
 mod tests {
     use super::*;
     use crate::holidays::swiss_public_holidays;
-    use crate::models::{ClientRef, ProjectRef, TaskRef, UserRef};
+    use crate::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
     use crate::pensum::{Pensum, PensumChange, Percentage};
     use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicI64, Ordering};
 
     pub(super) fn entry(date: &str, hours: f64, task_id: i64, locked: bool) -> TimeEntry {
+        // Harvest gives each entry an ID of its own.
+        static NEXT_ID: AtomicI64 = AtomicI64::new(1);
         TimeEntry {
-            id: 0,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             spent_date: date.to_string(),
             hours,
             notes: None,
@@ -403,14 +339,14 @@ mod tests {
 
     #[test]
     fn test_period_stats_basic() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false), // Monday
             entry("2025-01-07", 7.5, 1, false), // Tuesday
             entry("2025-01-08", 8.0, 1, false), // Wednesday
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
-        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 23.5);
         assert_eq!(stats.expected_hours, 40.0); // 5 working days × 8h
@@ -421,16 +357,16 @@ mod tests {
 
     #[test]
     fn test_period_stats_overtime() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 10.0, 1, false),
             entry("2025-01-07", 10.0, 1, false),
             entry("2025-01-08", 10.0, 1, false),
             entry("2025-01-09", 10.0, 1, false),
             entry("2025-01-10", 10.0, 1, false),
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 12).unwrap();
-        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 50.0);
         assert_eq!(stats.expected_hours, 40.0);
@@ -439,14 +375,14 @@ mod tests {
 
     #[test]
     fn test_period_stats_filters_out_of_range() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-05", 8.0, 1, false), // Sunday — outside range
             entry("2025-01-06", 8.0, 1, false), // Monday — in range
             entry("2025-01-13", 8.0, 1, false), // next week — outside range
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
-        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 8.0);
         assert_eq!(stats.days_with_entries, 1);
@@ -456,13 +392,13 @@ mod tests {
     fn test_period_stats_weekend_entries_counted() {
         // Working on Saturday — should appear in days_with_entries and total_hours,
         // but not inflate working_days_expected.
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false), // Monday
             entry("2025-01-11", 4.0, 1, false), // Saturday
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 12).unwrap();
-        let stats = period_stats(&entries, from, to, &daily(8.0), &[], far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &[], far_future());
 
         assert_eq!(stats.total_hours, 12.0);
         assert_eq!(stats.days_with_entries, 2);
@@ -474,16 +410,16 @@ mod tests {
 
     #[test]
     fn test_period_stats_clamps_to_as_of() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false), // Monday
             entry("2025-01-07", 8.0, 1, false), // Tuesday
             entry("2025-01-08", 8.0, 1, false), // Wednesday
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
         // as_of is Wednesday — only 3 working days expected
         let as_of = Date::new(2025, 1, 8).unwrap();
-        let stats = period_stats(&entries, from, to, &daily(8.0), &[], as_of);
+        let stats = period_stats(&booked, from, to, &daily(8.0), &[], as_of);
 
         assert_eq!(stats.working_days_expected, 3);
         assert_eq!(stats.expected_hours, 24.0);
@@ -495,11 +431,11 @@ mod tests {
     #[test]
     fn test_period_stats_fully_future_range() {
         // Entire range is past as_of → 0 expected hours
-        let entries = vec![entry("2025-02-03", 8.0, 1, false)];
+        let booked = BookedHours::of(&[entry("2025-02-03", 8.0, 1, false)]);
         let from = Date::new(2025, 2, 3).unwrap();
         let to = Date::new(2025, 2, 7).unwrap();
         let as_of = Date::new(2025, 1, 31).unwrap();
-        let stats = period_stats(&entries, from, to, &daily(8.0), &[], as_of);
+        let stats = period_stats(&booked, from, to, &daily(8.0), &[], as_of);
 
         assert_eq!(stats.working_days_expected, 0);
         assert_eq!(stats.expected_hours, 0.0);
@@ -511,12 +447,12 @@ mod tests {
 
     #[test]
     fn test_period_stats_subtracts_public_holiday() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false), // Mon
             entry("2025-01-07", 8.0, 1, false), // Tue
             entry("2025-01-09", 8.0, 1, false), // Thu
             entry("2025-01-10", 8.0, 1, false), // Fri
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
         // Wed Jan 8 is a public holiday (full day)
@@ -525,7 +461,7 @@ mod tests {
             name: "Test".into(),
             half_day: false,
         }];
-        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.working_days_expected, 5);
         assert_eq!(stats.expected_hours, 32.0); // 5 × 8 − 8 = 32
@@ -535,10 +471,10 @@ mod tests {
 
     #[test]
     fn test_period_stats_half_day_holiday() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 4.0, 1, false), // half day worked
-        ];
+        ]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 7).unwrap();
         // Tue Jan 7 is a half-day holiday (4h credit at 8h/day)
@@ -547,7 +483,7 @@ mod tests {
             name: "Half Day".into(),
             half_day: true,
         }];
-        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.expected_hours, 12.0); // 2 × 8 − 4 = 12
         assert_eq!(stats.total_hours, 12.0);
@@ -557,7 +493,7 @@ mod tests {
     #[test]
     fn test_period_stats_weekend_holiday_ignored() {
         // A public holiday on Saturday should not reduce expected hours.
-        let entries = vec![entry("2025-01-06", 8.0, 1, false)];
+        let booked = BookedHours::of(&[entry("2025-01-06", 8.0, 1, false)]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 12).unwrap();
         let holidays = vec![PublicHoliday {
@@ -565,14 +501,14 @@ mod tests {
             name: "Sat Holiday".into(),
             half_day: false,
         }];
-        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.expected_hours, 40.0); // unchanged — Sat holiday has no effect
     }
 
     #[test]
     fn test_period_stats_holiday_outside_range_ignored() {
-        let entries = vec![entry("2025-01-06", 8.0, 1, false)];
+        let booked = BookedHours::of(&[entry("2025-01-06", 8.0, 1, false)]);
         let from = Date::new(2025, 1, 6).unwrap();
         let to = Date::new(2025, 1, 10).unwrap();
         let holidays = vec![PublicHoliday {
@@ -580,26 +516,26 @@ mod tests {
             name: "Out of Range".into(),
             half_day: false,
         }];
-        let stats = period_stats(&entries, from, to, &daily(8.0), &holidays, far_future());
+        let stats = period_stats(&booked, from, to, &daily(8.0), &holidays, far_future());
 
         assert_eq!(stats.expected_hours, 40.0);
     }
 
-    // --- year_to_date_balance ---
+    // --- balance_until ---
 
     #[test]
     fn test_year_to_date_with_carryover() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 8.0, 1, false),
             entry("2025-01-08", 8.0, 1, false),
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
-        ];
+        ]);
         // as_of = Jan 10 → Jan 1 (Wed) + Jan 2 (Thu) + Jan 3 (Fri) + Jan 6-10 = 8 working days
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(8.0),
@@ -618,16 +554,16 @@ mod tests {
 
     #[test]
     fn test_year_to_date_with_negative_carryover() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 8.0, 1, false),
             entry("2025-01-08", 8.0, 1, false),
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
-        ];
+        ]);
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(8.0),
@@ -643,13 +579,13 @@ mod tests {
 
     #[test]
     fn test_year_to_date_with_holidays() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 8.0, 1, false),
             entry("2025-01-08", 8.0, 1, false),
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
-        ];
+        ]);
         // Jan 1 (Wed) + Jan 2 (Thu) are public holidays
         let holidays = vec![
             PublicHoliday {
@@ -664,8 +600,8 @@ mod tests {
             },
         ];
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(8.0),
@@ -682,21 +618,21 @@ mod tests {
         assert_eq!(ytd.total_balance, -8.0);
     }
 
-    // --- year_to_date_balance with manual adjustments ---
+    // --- balance_until with manual adjustments ---
 
     #[test]
     fn test_year_to_date_with_positive_adjustment() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 8.0, 1, false),
             entry("2025-01-08", 8.0, 1, false),
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
-        ];
+        ]);
         let as_of = Date::new(2025, 1, 10).unwrap();
         // 5.0h carryover + 10.0h manual adjustment
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(8.0),
@@ -712,17 +648,17 @@ mod tests {
 
     #[test]
     fn test_year_to_date_with_negative_adjustment() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 8.0, 1, false),
             entry("2025-01-08", 8.0, 1, false),
             entry("2025-01-09", 8.0, 1, false),
             entry("2025-01-10", 8.0, 1, false),
-        ];
+        ]);
         let as_of = Date::new(2025, 1, 10).unwrap();
         // −8h payout adjustment
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(8.0),
@@ -741,12 +677,12 @@ mod tests {
     #[test]
     fn test_holiday_stats_full_week() {
         let holiday_task = 999;
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, holiday_task, false),
             entry("2025-01-07", 8.0, holiday_task, false),
             entry("2025-01-08", 8.0, 1, false), // not holiday
-        ];
-        let stats = holiday_stats(&entries, 2025, &[holiday_task], 30.0, &daily(8.0));
+        ]);
+        let stats = holiday_stats(&booked, 2025, &[holiday_task], 30.0, &daily(8.0));
 
         assert_eq!(stats.days_taken, 2.0);
         assert_eq!(stats.days_remaining, 28.0);
@@ -756,8 +692,8 @@ mod tests {
     #[test]
     fn test_holiday_stats_partial_day() {
         let holiday_task = 999;
-        let entries = vec![entry("2025-06-01", 4.0, holiday_task, false)];
-        let stats = holiday_stats(&entries, 2025, &[holiday_task], 25.0, &daily(8.0));
+        let booked = BookedHours::of(&[entry("2025-06-01", 4.0, holiday_task, false)]);
+        let stats = holiday_stats(&booked, 2025, &[holiday_task], 25.0, &daily(8.0));
 
         assert_eq!(stats.days_taken, 0.5);
         assert_eq!(stats.days_remaining, 24.5);
@@ -766,19 +702,19 @@ mod tests {
     #[test]
     fn test_holiday_stats_filters_other_years() {
         let holiday_task = 999;
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2024-12-31", 8.0, holiday_task, false), // wrong year
             entry("2025-01-02", 8.0, holiday_task, false),
-        ];
-        let stats = holiday_stats(&entries, 2025, &[holiday_task], 25.0, &daily(8.0));
+        ]);
+        let stats = holiday_stats(&booked, 2025, &[holiday_task], 25.0, &daily(8.0));
 
         assert_eq!(stats.days_taken, 1.0);
     }
 
     #[test]
     fn test_holiday_stats_zero_hours_per_day() {
-        let entries = vec![entry("2025-01-06", 8.0, 999, false)];
-        let stats = holiday_stats(&entries, 2025, &[999], 25.0, &daily(0.0));
+        let booked = BookedHours::of(&[entry("2025-01-06", 8.0, 999, false)]);
+        let stats = holiday_stats(&booked, 2025, &[999], 25.0, &daily(0.0));
         assert_eq!(stats.days_taken, 0.0);
     }
 
@@ -788,7 +724,7 @@ mod tests {
         let booked = [("2026-06-30", 8.2, 1.0), ("2026-07-01", 6.56, 1.0)];
         for (date, hours_booked, days) in booked {
             let stats = holiday_stats(
-                &[entry(date, hours_booked, 999, false)],
+                &BookedHours::of(&[entry(date, hours_booked, 999, false)]),
                 2026,
                 &[999],
                 25.0,
@@ -797,7 +733,7 @@ mod tests {
             assert!((stats.days_taken - days).abs() < 1e-9, "{date}: {stats:?}");
         }
         let both = booked.map(|(date, hours_booked, _)| entry(date, hours_booked, 999, false));
-        let stats = holiday_stats(&both, 2026, &[999], 25.0, &hours);
+        let stats = holiday_stats(&BookedHours::of(&both), 2026, &[999], 25.0, &hours);
         assert!((stats.days_taken - 2.0).abs() < 1e-9, "{stats:?}");
         assert!((stats.days_remaining - 23.0).abs() < 1e-9, "{stats:?}");
     }
@@ -825,7 +761,14 @@ mod tests {
 
     #[test]
     fn test_month_summaries_returns_12_months() {
-        let summaries = month_summaries(&[], 2025, None, &daily(8.0), &[], far_future());
+        let summaries = month_summaries(
+            &BookedHours::default(),
+            2025,
+            None,
+            &daily(8.0),
+            &[],
+            far_future(),
+        );
         assert_eq!(summaries.len(), 12);
         assert_eq!(summaries[0].month, 1);
         assert_eq!(summaries[11].month, 12);
@@ -833,12 +776,12 @@ mod tests {
 
     #[test]
     fn test_month_summaries_totals_per_month() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", 8.0, 1, false),
             entry("2025-01-07", 6.5, 1, false),
             entry("2025-03-03", 7.0, 1, false),
-        ];
-        let summaries = month_summaries(&entries, 2025, None, &daily(8.0), &[], far_future());
+        ]);
+        let summaries = month_summaries(&booked, 2025, None, &daily(8.0), &[], far_future());
 
         assert!((summaries[0].total_hours - 14.5).abs() < 1e-9); // January
         assert!((summaries[1].total_hours - 0.0).abs() < 1e-9); // February
@@ -849,8 +792,8 @@ mod tests {
     fn test_month_summaries_balance_correct() {
         // January 2025: 23 working days × 8h = 184h expected
         // Book exactly one day (8h) and check balance = 8 - 184 = -176
-        let single = vec![entry("2025-01-06", 8.0, 1, false)];
-        let summaries = month_summaries(&single, 2025, None, &daily(8.0), &[], far_future());
+        let booked = BookedHours::of(&[entry("2025-01-06", 8.0, 1, false)]);
+        let summaries = month_summaries(&booked, 2025, None, &daily(8.0), &[], far_future());
         let jan = &summaries[0];
         assert!((jan.total_hours - 8.0).abs() < 1e-9);
         assert!((jan.expected_hours - 184.0).abs() < 1e-9); // 23 days × 8h
@@ -861,7 +804,8 @@ mod tests {
     fn test_month_summaries_future_months_have_zero_expected() {
         // as_of = end of January: February onwards should have 0 expected hours.
         let as_of = Date::new(2025, 1, 31).unwrap();
-        let summaries = month_summaries(&[], 2025, None, &daily(8.0), &[], as_of);
+        let summaries =
+            month_summaries(&BookedHours::default(), 2025, None, &daily(8.0), &[], as_of);
 
         // January has working days up to as_of
         assert!(summaries[0].expected_hours > 0.0);
@@ -883,7 +827,14 @@ mod tests {
             name: "New Year".into(),
             half_day: false,
         }];
-        let summaries = month_summaries(&[], 2025, None, &daily(8.0), &holidays, far_future());
+        let summaries = month_summaries(
+            &BookedHours::default(),
+            2025,
+            None,
+            &daily(8.0),
+            &holidays,
+            far_future(),
+        );
         let jan = &summaries[0];
         // 23 working days × 8h − 8h holiday = 176h
         assert!((jan.expected_hours - 176.0).abs() < 1e-9);
@@ -894,23 +845,23 @@ mod tests {
 
     #[test]
     fn test_month_summaries_entries_outside_year_ignored() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2024-12-31", 8.0, 1, false), // previous year
             entry("2026-01-02", 8.0, 1, false), // next year
             entry("2025-06-02", 5.0, 1, false), // correct year
-        ];
-        let summaries = month_summaries(&entries, 2025, None, &daily(8.0), &[], far_future());
+        ]);
+        let summaries = month_summaries(&booked, 2025, None, &daily(8.0), &[], far_future());
         let total: f64 = summaries.iter().map(|m| m.total_hours).sum();
         assert!((total - 5.0).abs() < 1e-9);
     }
 
     #[test]
     fn test_month_summaries_balance_equals_total_minus_expected() {
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-04-07", 10.0, 1, false),
             entry("2025-04-08", 10.0, 1, false),
-        ];
-        let summaries = month_summaries(&entries, 2025, None, &daily(8.0), &[], far_future());
+        ]);
+        let summaries = month_summaries(&booked, 2025, None, &daily(8.0), &[], far_future());
         let apr = &summaries[3];
         assert!((apr.balance_hours - (apr.total_hours - apr.expected_hours)).abs() < 1e-9);
     }
@@ -919,7 +870,14 @@ mod tests {
     fn test_month_summaries_effective_start_clamps_expected() {
         // Employee starts June 15 — Jan–May should have 0 expected hours.
         let start = Date::new(2025, 6, 15).unwrap();
-        let summaries = month_summaries(&[], 2025, Some(start), &daily(8.0), &[], far_future());
+        let summaries = month_summaries(
+            &BookedHours::default(),
+            2025,
+            Some(start),
+            &daily(8.0),
+            &[],
+            far_future(),
+        );
 
         // Months before June: 0 expected hours
         for m in &summaries[..5] {
@@ -944,11 +902,10 @@ mod tests {
     #[test]
     fn test_month_summaries_effective_start_excludes_pre_start_entries() {
         // Entries before effective_start are excluded from total_hours, matching
-        // the behaviour of year_to_date_balance which uses the same clamped from.
+        // the behaviour of balance_until which uses the same clamped from.
         let start = Date::new(2025, 6, 1).unwrap();
-        let entries = vec![entry("2025-03-10", 8.0, 1, false)];
-        let summaries =
-            month_summaries(&entries, 2025, Some(start), &daily(8.0), &[], far_future());
+        let booked = BookedHours::of(&[entry("2025-03-10", 8.0, 1, false)]);
+        let summaries = month_summaries(&booked, 2025, Some(start), &daily(8.0), &[], far_future());
         let mar = &summaries[2];
         assert_eq!(mar.total_hours, 0.0);
         assert_eq!(mar.expected_hours, 0.0);
@@ -958,16 +915,16 @@ mod tests {
     fn the_months_add_up_to_the_year_with_a_change_in_mid_month() {
         let hours = reduced_from(Date::new(2026, 7, 15).unwrap());
         let holidays = swiss_public_holidays(2026);
-        let entries = [
+        let booked = BookedHours::of(&[
             entry("2026-07-14", 9.0, 1, false),
             entry("2026-07-15", 9.0, 1, false),
-        ];
-        let months = month_summaries(&entries, 2026, None, &hours, &holidays, far_future());
+        ]);
+        let months = month_summaries(&booked, 2026, None, &hours, &holidays, far_future());
         // 10 days at 8.2 h and 13 days at 6.56 h.
         assert!((months[6].expected_hours - 167.28).abs() < 1e-9);
 
-        let year = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let year = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2026,
             effective_start: None,
             hours: &hours,
@@ -982,7 +939,7 @@ mod tests {
         assert!((balance - year.total_balance).abs() < 1e-9);
     }
 
-    // --- year_to_date_balance: part-time and combined scenarios ---
+    // --- balance_until: part-time and combined scenarios ---
 
     #[test]
     fn test_year_to_date_part_time_epd() {
@@ -990,16 +947,16 @@ mod tests {
         // One full week (Mon-Fri, Jan 6-10 2025) of 6.56h each = 32.8h booked.
         // as_of = Jan 10 → 8 working days × 6.56h = 52.48h expected.
         let epd = (41.0_f64 * 0.8) / 5.0; // 6.56
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", epd, 1, false),
             entry("2025-01-07", epd, 1, false),
             entry("2025-01-08", epd, 1, false),
             entry("2025-01-09", epd, 1, false),
             entry("2025-01-10", epd, 1, false),
-        ];
+        ]);
         let as_of = Date::new(2025, 1, 10).unwrap();
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(epd),
@@ -1027,20 +984,20 @@ mod tests {
         //
         // Expected total = 20 + (41 − 41) + (−16 + 4) = 20 + 0 + (−12) = 8h
         let epd = 8.2_f64;
-        let entries = vec![
+        let booked = BookedHours::of(&[
             entry("2025-01-06", epd, 1, false),
             entry("2025-01-07", epd, 1, false),
             entry("2025-01-08", epd, 1, false),
             entry("2025-01-09", epd, 1, false),
             entry("2025-01-10", epd, 1, false),
-        ];
+        ]);
         // Jan 1 (Wed) – Jan 3 (Fri) + Jan 6 – Jan 10 = 8 working days expected.
         // 5 days booked → period balance = (5 − 8) × 8.2 = −24.6h.
         let as_of = Date::new(2025, 1, 10).unwrap();
         let carryover = 20.0_f64;
         let adj_total = -16.0 + 4.0; // payout − correction = −12h net
-        let ytd = year_to_date_balance(YearBalanceInput {
-            entries: &entries,
+        let ytd = balance_until(YearBalanceInput {
+            booked: &booked,
             year: 2025,
             effective_start: None,
             hours: &daily(epd),

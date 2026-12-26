@@ -19,7 +19,7 @@ fn harvest() -> String {
                 |entry: &String| (1..JULY.1).any(|m| entry.contains(&format!("2021-{m:02}-")));
             list.retain(|entry| !is_before(entry));
         }
-        list.push(entry_json(1, &format!("{year}-12-20"), 1.0, 1, false));
+        list.push(booked_json(&format!("{year}-12-20"), 1.0, 1));
         (year, entry_list(&list))
     });
     let answers: BTreeMap<_, _> = years.collect();

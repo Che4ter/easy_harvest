@@ -70,7 +70,7 @@ fn worked_all_year(pensum: &Pensum, year: i32) -> Vec<String> {
         .take_while(|day| day.year() == year)
         .map(|day| (day, hours.target(day, &holidays)))
         .filter(|(_, target)| *target > 0.0)
-        .map(|(day, target)| entry_json(1, &day.iso(), target, 1, false))
+        .map(|(day, target)| booked_json(&day.iso(), target, 1))
         .collect()
 }
 

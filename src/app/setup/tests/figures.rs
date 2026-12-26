@@ -26,7 +26,7 @@ async fn half_days_off_and_less_than_nothing_left_from_before() {
     for day in [d(2026, 3, 3), d(2026, 3, 4), d(2026, 3, 5)] {
         entries.retain(|(booked, _)| *booked != day);
         for task in [1, VACATION] {
-            entries.push((day, entry_json(1, &day.iso(), 4.1, task, false)));
+            entries.push((day, booked_json(&day.iso(), 4.1, task)));
         }
     }
     computer.book(entries);
@@ -128,7 +128,7 @@ async fn a_second_computer_on_a_folder_with_a_zero_of_an_old_version() {
     let computer = Computer::new();
     let full = hours(41.0, 100.0);
     let mut entries = booked(&full, d(2025, 1, 1), d(2026, 12, 23), 5);
-    entries.push((d(2025, 5, 3), entry_json(1, "2025-05-03", 2.0, 1, false)));
+    entries.push((d(2025, 5, 3), booked_json("2025-05-03", 2.0, 1)));
     computer.book(entries);
     let dir = computer.root.path().join("Portal");
     std::fs::create_dir(&dir).unwrap();

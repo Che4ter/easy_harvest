@@ -278,7 +278,7 @@ async fn a_second_computer_with_years_before() {
 
     let second = Computer::new();
     let mut entries = booked(&full, d(2024, 7, 1), d(2026, 12, 23), 40);
-    entries.push((d(2025, 5, 3), entry_json(1, "2025-05-03", 6.0, 1, false)));
+    entries.push((d(2025, 5, 3), booked_json("2025-05-03", 6.0, 1)));
     second.book(entries);
     let mut app = second
         .start(&second.root.path().join("default"), false)

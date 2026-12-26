@@ -490,7 +490,8 @@ async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balanc
     let booked = posted(&log);
     let entries: Vec<TimeEntry> = booked
         .iter()
-        .map(|(day, hours)| entry(1, day, *hours, 1, false))
+        .zip(1..)
+        .map(|((day, hours), id)| entry(id, day, *hours, 1, false))
         .collect();
 
     let inputs = app.year_inputs(Person::Own, 2026).unwrap();

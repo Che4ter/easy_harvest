@@ -1,5 +1,6 @@
 use super::{AccountRequest, EasyHarvest, Load, Message, Page, Person, Task};
 use crate::app::Topic;
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::stats::{YearOverview, balance_end, year_overview};
 
@@ -98,7 +99,7 @@ impl EasyHarvest {
             self.year_inputs(self.shown_person(), year),
             move |entries, inputs| {
                 let holidays = swiss_public_holidays(year);
-                year_overview(inputs.balance_input(entries, &holidays, as_of))
+                year_overview(inputs.balance_input(&BookedHours::of(entries), &holidays, as_of))
             },
             |result| Message::Stats(StatsMsg::Loaded(result)),
         )

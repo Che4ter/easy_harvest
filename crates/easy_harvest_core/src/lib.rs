@@ -2,6 +2,7 @@
 //! statistics, and the data half of every persisted store. Plain data and pure functions; no
 //! runtime, I/O, GUI or OS crate (ADR-0006).
 
+pub mod booked;
 pub mod bookings;
 pub mod budget_split;
 pub mod holidays;

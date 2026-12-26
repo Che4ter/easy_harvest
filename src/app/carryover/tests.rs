@@ -1,6 +1,6 @@
 use super::super::harvest_stub::{
-    Log, NOBODY, asked, carryover_answer, connected, entry_json, entry_list, finish, messages, run,
-    show_overtime_of, shown_year, stub, type_adjustment,
+    Log, NOBODY, asked, booked_json, carryover_answer, connected, entry_json, entry_list, finish,
+    messages, run, show_overtime_of, shown_year, stub, type_adjustment,
 };
 use super::super::pensum::tests::set_in_force;
 use super::super::pensum::{Inputs, stale_from};
@@ -99,15 +99,15 @@ fn worked(pensum: &Pensum, year: i32, extra: f64, days_off: usize) -> Vec<String
         .enumerate()
         .map(|(n, (day, target))| {
             let task = if n < days_off { VACATION } else { 1 };
-            entry_json(1, &day.iso(), target, task, false)
+            booked_json(&day.iso(), target, task)
         })
         .collect();
     let halves = holidays.iter().filter(|h| h.half_day && h.date <= last);
     for holiday in halves {
         let target = hours.target(holiday.date, &holidays);
-        entries.push(entry_json(1, &holiday.date.iso(), target, 1, false));
+        entries.push(booked_json(&holiday.date.iso(), target, 1));
     }
-    entries.push(entry_json(1, &format!("{year}-01-02"), extra, 1, false));
+    entries.push(booked_json(&format!("{year}-01-02"), extra, 1));
     entries
 }
 

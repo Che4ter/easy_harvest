@@ -8,7 +8,7 @@ use crate::app::connect::Hosts;
 use crate::app::connect::tests::{MESA, SCIENCE, TOKEN, accounts, chell, has, nothing};
 use crate::app::drawn::{BETWEEN, all, click, draw, drawn_on, enter_in, fields, place};
 use crate::app::harvest_stub::{
-    self, Log, NO_ANSWER, client, entry_json, entry_list, finish, run, stub,
+    self, Log, NO_ANSWER, booked_json, client, entry_json, entry_list, finish, run, stub,
 };
 use crate::app::leaving::tests::download;
 use crate::app::pensum::tests::{d, old_folder};
@@ -110,7 +110,7 @@ fn booked(hours: &WorkHours, start: Date, end: Date, days_off: usize) -> Vec<(Da
         let is_whole = target > 0.0 && (target - hours.daily_hours(day)).abs() < 1e-9;
         let task = if is_whole && left > 0 { VACATION } else { 1 };
         left -= usize::from(task == VACATION);
-        (target > 0.0).then(|| (day, entry_json(1, &day.iso(), target, task, false)))
+        (target > 0.0).then(|| (day, booked_json(&day.iso(), target, task)))
     })
     .collect()
 }

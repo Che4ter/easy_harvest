@@ -350,7 +350,7 @@ async fn a_field_that_nobody_touched_follows_the_figure() {
         run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
         let late = d(2025, 12, 30);
         let mut all = computer.bookings.lock().unwrap().clone().unwrap();
-        all.push((late, entry_json(1, &late.iso(), 6.0, 1, false)));
+        all.push((late, booked_json(&late.iso(), 6.0, 1)));
         computer.book(all);
         let mut app = computer.begin(&dir, true);
         open_fields(&mut app).await;

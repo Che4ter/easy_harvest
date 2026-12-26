@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// One request the stub received.
@@ -307,6 +308,19 @@ pub(super) fn entry_msg(msg: EntryMsg) -> Message {
 pub(super) fn entry_json(id: i64, date: &str, hours: f64, task: i64, running: bool) -> String {
     format!(
         r#"{{"id":{id},"spent_date":"{date}","hours":{hours},"hours_without_timer":null,"rounded_hours":null,"notes":"old note","is_locked":false,"is_running":{running},"is_billed":false,"timer_started_at":null,"project":{{"id":10,"name":"Alpha","code":null}},"task":{{"id":{task},"name":"T"}},"client":{{"id":1,"name":"C"}},"user":{{"id":1,"name":null}},"created_at":"x","updated_at":"x"}}"#
+    )
+}
+
+/// [`entry_json`] of a stopped entry with an ID that no other has, as in Harvest. For lists whose
+/// entries no test names by ID; the IDs start above those that the tests choose.
+pub(super) fn booked_json(date: &str, hours: f64, task: i64) -> String {
+    static NEXT_ID: AtomicI64 = AtomicI64::new(1_000_000);
+    entry_json(
+        NEXT_ID.fetch_add(1, Ordering::Relaxed),
+        date,
+        hours,
+        task,
+        false,
     )
 }
 
