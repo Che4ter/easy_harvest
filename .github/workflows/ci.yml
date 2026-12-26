@@ -170,6 +170,33 @@ jobs:
           CARGO_BUILD_WARNINGS: deny
         run: cargo test --workspace --locked --no-fail-fast
 
+  # The Linux program as the release builds it. A dependency that needs a newer glibc, or a tool the
+  # image lacks, shows with the change that adds it, not after a tag was pushed.
+  linux-release:
+    name: Linux release build (glibc 2.35)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The same image as in release.yml.
+    container: ubuntu:22.04@sha256:9040fa528ca1bf83869d9572c53fa2047335e980ac5606774b369d3363d97591
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the build tools
+        run: bash scripts/install-linux-build-tools.sh
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          # Pinned; bump deliberately with rust-version in Cargo.toml.
+          toolchain: 1.100.1
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Check the glibc the binary needs
+        run: bash scripts/check-glibc.sh target/release/easy_harvest 2.35
+
   # The release makes the same files. Here a crate without a license text shows with the change
   # that adds it, not after a tag was pushed.
   documents:

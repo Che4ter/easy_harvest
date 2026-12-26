@@ -809,3 +809,32 @@ fn known_vulnerabilities_are_looked_up_every_week() -> io::Result<()> {
     }
     Ok(())
 }
+
+/// The images of the jobs that run in a container; each is named by its digest.
+fn images(src: &str) -> Vec<&str> {
+    let lines = src.lines().map(str::trim);
+    lines
+        .filter_map(|line| line.strip_prefix("container: "))
+        .filter(|image| !image.starts_with("${{"))
+        .collect()
+}
+
+/// What a pull request has built for Linux is what the release builds.
+#[test]
+fn ci_builds_the_linux_program_in_the_image_of_the_release() -> io::Result<()> {
+    let (ci, release) = (workflow("ci.yml")?, workflow("release.yml")?);
+    let [image] = images(&release)[..] else {
+        panic!("one image: {:?}", images(&release));
+    };
+    assert!(image.contains("@sha256:"), "{image}");
+    assert_eq!(images(&ci), [image]);
+    let build = jobs(&release).into_iter().find(|(name, _)| name == "build");
+    let (_, build) = build.expect("release.yml has a job `build`");
+    assert!(build.contains("container: ${{ matrix.container }}"));
+    for src in [&build, &ci] {
+        for step in ["install-linux-build-tools.sh", "check-glibc.sh"] {
+            assert!(src.contains(&format!("bash scripts/{step}")), "{step}");
+        }
+    }
+    Ok(())
+}
