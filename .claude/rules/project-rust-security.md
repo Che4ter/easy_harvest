@@ -7,12 +7,12 @@ paths:
   - "crates/easy_harvest_update/**"
   - "src/app/update.rs"
 ---
-<!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on the I/O, platform and update modules -->
+<!-- the own rules of this project; where one differs from a rule of the playbook, the own one counts · loads on the I/O, platform and update modules -->
 # Security and data integrity
 
 ## Secrets
 
-- **EHSEC-01** Hold a secret in a newtype whose hand-written `Debug` and `Display` print a fixed placeholder. *(test: `format!("{:?}", value)` does not contain the secret)*
+- **EHSEC-01** Hold a secret in a newtype whose hand-written `Debug` and `Display` print a fixed placeholder; it is a type of the app, not one of the crate `secrecy` that RSSEC-07 names. *(test: `format!("{:?}", value)` does not contain the secret)*
 - **EHSEC-02** A secret never appears in a log line, an error message or a URL; tokens travel only in request headers. *(test: the `Display` of each client error does not contain the token the client was built with)*
 - **EHSEC-05** Credentials (tokens, passwords) are stored in the OS credential store. *(review: is a token or password stored anywhere but the OS credential store?)*
 - **EHSEC-06** Deleting a credential removes every copy the program wrote. *(test: after deletion, no copy of the credential can be read back)*

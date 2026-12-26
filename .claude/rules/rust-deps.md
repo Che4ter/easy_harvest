@@ -6,7 +6,7 @@ paths:
   - "**/clippy.toml"
   - ".github/workflows/**"
 ---
-<!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on manifests, lint and deny config, CI workflows -->
+<!-- the own rules of this project; where one differs from a rule of the playbook, the own one counts · loads on manifests, lint and deny config, CI workflows -->
 # Dependencies, build and CI
 
 - **EHDEP-01** Lint levels are set once in `[lints.rust]`, `[lints.clippy]` and `[lints.cargo]`, groups at `priority = -1`; a lint enters only in the commit that makes it clean. *(review: does the change add a lint that warns today?)*
@@ -25,3 +25,4 @@ paths:
 - **EHDEP-14** A workflow grants `contents: read` at the top level. *(check: tests/workflows.rs, `every_workflow_grants_read_only_contents_at_the_top`)*
 - **EHDEP-18** A job asks only for the write scopes its own steps use. *(check: zizmor excessive-permissions for the scopes it flags, CI job zizmor and scripts/quality-gate.sh; tests/workflows.rs, `no_job_compiles_with_write_access`; review: does each write scope have a step that uses it?)*
 - **EHDEP-17** Every package uses the latest stable edition. *(review: is the edition older than the latest stable one?)*
+- **EHDEP-20** Dependencies come only from crates.io: `deny.toml` allows no other registry and no git source, so it has no `allow-git` entry. Stricter than RSDEP-02. *(check: `cargo deny check` sources, CI job `deny` and `scripts/quality-gate.sh`; review: does the change add a source?)*

@@ -2,7 +2,7 @@
 paths:
   - "**/*.rs"
 ---
-<!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on every Rust file · the rules that matter most; each line cites the ids that hold the detail -->
+<!-- the own rules of this project; where one differs from a rule of the playbook, the own one counts · loads on every Rust file · the rules that matter most; each line cites the ids that hold the detail -->
 # Rust rules digest
 
 1. A rule marked `check` is enforced by a lint, test or script that `scripts/quality-gate.sh` or CI runs; a `review` rule is for the reviewer. Lint decisions: `docs/decisions/0002-lint-profile.md`.

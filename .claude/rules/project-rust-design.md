@@ -3,7 +3,7 @@ paths:
   - "docs/**/specs/*.md"
   - "docs/**/plans/*.md"
 ---
-<!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on specs and plans -->
+<!-- the own rules of this project; where one differs from a rule of the playbook, the own one counts · loads on specs and plans -->
 # Rust application design
 
 `(policy)` marks a rule that rests on a project decision, not on an official doc.
@@ -21,7 +21,7 @@ paths:
 
 ## Crates and modules
 
-- **EHDESIGN-10** `lib.rs` exports `pub` only what `main.rs` and `tests/` use; everything else is `pub(crate)`. *(check: tests/structure, `open-modules`, without which unreachable_pub sees nothing; unreachable_pub)*
+- **EHDESIGN-10** `lib.rs` exports `pub` only what `main.rs`, `tests/` and the other crates of the workspace use; everything else is `pub(crate)`. *(check: tests/structure, `open-modules`, without which unreachable_pub sees nothing; unreachable_pub)*
 - **EHDESIGN-12** Public function signatures take and return plain types, not `Rc`, `Arc` or `Box`, unless shared ownership is the point. *(review: does the wrapper leak an ownership choice?)*
 - **EHDESIGN-13** A crate that reads `env!("CARGO_PKG_VERSION")` inherits `version.workspace = true` or gets the value from the app crate. *(test: `user_agent_carries_app_version` in `tests/harvest_user_agent.rs`)*
 - **EHDESIGN-15** `(policy)` The code of a source file stays under 800 lines, and so do its tests; it is split by topic, never into a `utils` module. *(check: tests/structure, `long-files`; review: is there a `utils`?)*

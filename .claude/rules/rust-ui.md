@@ -7,7 +7,7 @@ paths:
   - "crates/easy_harvest_platform/src/tray.rs"
   - "crates/easy_harvest_platform/src/tray/**"
 ---
-<!-- hand-written, moves to agent-buenzli stacks/rust (plan 3) · loads on the iced app layer and the tray thread -->
+<!-- the own rules of this project; where one differs from a rule of the playbook, the own one counts · loads on the iced app layer and the tray thread -->
 # iced app layer, tasks and threads
 
 `(policy)` marks a rule that rests on a project decision, not on an official doc.
