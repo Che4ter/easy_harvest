@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, path::Path};
 
+use super::StoreError;
 use super::io::{LoadProblem, Loaded};
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::Date;
@@ -31,10 +32,19 @@ pub struct WorkDayStore {
     /// exists and is intact. `save` refuses to write while this is set, so
     /// a transient read glitch can never silently overwrite this month's
     /// real data with an empty store.
-    load_failed: bool,
+    unread: Option<Unread>,
     /// Set when the last load found the file and parsed it (not missing,
     /// not corrupt, not unreadable).
     from_file: bool,
+}
+
+/// Why the file of a month that exists is not in its store.
+#[derive(Debug, Clone, Copy)]
+enum Unread {
+    /// It could not be read, or it is damaged and the only copy.
+    Failed,
+    /// A later version wrote it.
+    NotUnderstood,
 }
 
 impl WorkDayStore {
@@ -51,7 +61,7 @@ impl WorkDayStore {
             year,
             month,
             days: BTreeMap::new(),
-            load_failed: false,
+            unread: None,
             from_file: false,
         }
     }
@@ -69,18 +79,23 @@ impl WorkDayStore {
     /// The second value says why an existing file could not be used.
     pub fn load(data_dir: &Path, year: i32, month: u32) -> (Self, Option<LoadProblem>) {
         let path = Self::path(data_dir, year, month);
-        let (days, load_failed, problem, from_file) = match super::io::load_json_checked(&path) {
-            Ok(Loaded::Found(days)) => (days, false, None, true),
-            Ok(Loaded::Missing) => (BTreeMap::new(), false, None, false),
+        let (days, unread, problem, from_file) = match super::io::load_json_checked(&path) {
+            Ok(Loaded::Found(days)) => (days, None, None, true),
+            Ok(Loaded::Missing) => (BTreeMap::new(), None, None, false),
             Ok(Loaded::Corrupt(corrupt)) => {
                 let only_copy = corrupt.backup.is_none();
-                (BTreeMap::new(), only_copy, Some(corrupt.into()), false)
+                let unread = only_copy.then_some(Unread::Failed);
+                (BTreeMap::new(), unread, Some(corrupt.into()), false)
             }
             Err(e) => {
                 tracing::warn!(path = %path.display(), error = %e, "failed to read file, refusing to save this month until it can be read again");
+                let unread = match e {
+                    StoreError::NotUnderstood { .. } => Unread::NotUnderstood,
+                    _ => Unread::Failed,
+                };
                 (
                     BTreeMap::new(),
-                    true,
+                    Some(unread),
                     Some(LoadProblem::Unreadable(e)),
                     false,
                 )
@@ -90,7 +105,7 @@ impl WorkDayStore {
             year,
             month,
             days,
-            load_failed,
+            unread,
             from_file,
         };
         (store, problem)
@@ -107,14 +122,11 @@ impl WorkDayStore {
     /// # Errors
     ///
     /// - Returns [`super::StoreError::FolderMissing`] if `data_dir` does not exist.
-    /// - Returns [`super::StoreError::NotLoaded`] without writing if the load of this store failed to read the existing file.
+    /// - Returns [`super::StoreError::NotLoaded`] or [`super::StoreError::MonthNotUnderstood`] without writing if the load of this store failed to read the existing file.
     /// - Otherwise returns [`super::StoreError::Write`] from creating the directory or the atomic write of the file, or [`super::StoreError::Serialize`] when the days cannot be turned into JSON.
     pub fn save(&self, data_dir: &Path) -> Result<(), super::StoreError> {
-        if self.load_failed {
-            return Err(super::StoreError::NotLoaded {
-                year: self.year,
-                month: self.month,
-            });
+        if let Some(refusal) = self.refusal() {
+            return Err(refusal);
         }
         if !data_dir.is_dir() {
             return Err(super::StoreError::FolderMissing {
@@ -133,7 +145,18 @@ impl WorkDayStore {
     /// file could not be read, and [`Self::save`] then refuses to write.
     #[must_use]
     pub fn is_loaded(&self) -> bool {
-        !self.load_failed
+        self.unread.is_none()
+    }
+
+    /// Why [`Self::save`] writes nothing whatever this store holds; `None` when it
+    /// [`Self::is_loaded`].
+    #[must_use]
+    pub fn refusal(&self) -> Option<StoreError> {
+        let (year, month) = (self.year, self.month);
+        self.unread.map(|unread| match unread {
+            Unread::Failed => StoreError::NotLoaded { year, month },
+            Unread::NotUnderstood => StoreError::MonthNotUnderstood { year, month },
+        })
     }
 
     /// Whether the load found the month's file and parsed it; `false` for a

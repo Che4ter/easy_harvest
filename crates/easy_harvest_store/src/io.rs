@@ -44,7 +44,8 @@ impl std::fmt::Display for CorruptFile {
 pub enum LoadProblem {
     /// The file is not valid; a backup was attempted.
     Corrupt(CorruptFile),
-    /// The file could not be read (a permission, a lock, a cloud file that is not here yet).
+    /// The file could not be read (a permission, a lock, a cloud file that is not here yet), or this
+    /// version does not understand it.
     Unreadable(StoreError),
 }
 
@@ -290,6 +291,7 @@ pub(crate) fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Loaded<T
 ///
 /// # Errors
 ///
+/// - Returns [`StoreError::NotUnderstood`] when the file is whole but this version does not know what it holds.
 /// - Returns [`StoreError::Read`] when the file exists but cannot be read; a missing file is `Ok(Loaded::Missing)` and corrupt JSON is `Ok(Loaded::Corrupt { .. })` after a backup attempt.
 pub(crate) fn load_json_checked<T: serde::de::DeserializeOwned>(
     path: &Path,
@@ -297,10 +299,36 @@ pub(crate) fn load_json_checked<T: serde::de::DeserializeOwned>(
     let Some(contents) = read(path)? else {
         return Ok(Loaded::Missing);
     };
-    Ok(match serde_json::from_str(&contents) {
+    Ok(match parse(path, &contents)? {
         Ok(v) => Loaded::Found(v),
         Err(e) => Loaded::Corrupt(back_up_corrupt(path, &contents, &e)),
     })
+}
+
+/// What the file at `path` with these `contents` holds; the inner error is that of a damaged file.
+///
+/// # Errors
+///
+/// - Returns [`StoreError::NotUnderstood`] when the file is whole but this version does not know what it holds: a later version on another computer can have written it, so it must stay.
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    contents: &str,
+) -> Result<serde_json::Result<T>, StoreError> {
+    let parsed = serde_json::from_str(contents);
+    if let Err(e) = &parsed
+        && serde_json::from_str::<serde::de::IgnoredAny>(contents).is_ok()
+    {
+        tracing::warn!(
+            path = %path.display(),
+            line = e.line(),
+            column = e.column(),
+            "the file holds something this version does not know, leaving it as it is"
+        );
+        return Err(StoreError::NotUnderstood {
+            path: path.to_path_buf(),
+        });
+    }
+    Ok(parsed)
 }
 
 /// The text of the file at `path`, `None` when there is no file.

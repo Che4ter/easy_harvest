@@ -226,8 +226,9 @@ mod tests {
         );
     }
 
+    /// The file is whole, so it stays: a later version may allow what this one does not.
     #[test]
-    fn a_percentage_out_of_range_makes_the_file_corrupt() {
+    fn a_file_with_a_percentage_out_of_range_is_not_used() {
         let dir = tempfile::tempdir().unwrap();
         for share in ["0", "1.5"] {
             for text in [
@@ -241,7 +242,7 @@ mod tests {
                 write(dir.path(), &text);
                 let (_, file) = load(dir.path());
                 assert!(
-                    matches!(file, HistoryFile::Unusable(LoadProblem::Corrupt(_))),
+                    matches!(file, HistoryFile::Unusable(LoadProblem::Unreadable(_))),
                     "{text}: {file:?}"
                 );
             }

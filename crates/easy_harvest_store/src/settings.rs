@@ -31,7 +31,8 @@ pub enum SettingsFile {
     /// The file exists but is not valid JSON; the settings are the defaults.
     Corrupt(CorruptFile),
     /// The file exists but could not be read (for example a permission
-    /// problem or a sync lock); the settings are the defaults.
+    /// problem or a sync lock), or this version does not understand it; the
+    /// settings are the defaults.
     Unreadable(StoreError),
 }
 
@@ -73,8 +74,9 @@ pub fn load_checked(data_dir: &Path) -> (Settings, SettingsFile) {
 ///
 /// - Returns [`NotTakenOver`] when the file is missing, cannot be read or is not whole.
 pub fn read(data_dir: &Path) -> Result<Settings, NotTakenOver> {
-    let text = super::io::read(&settings_path(data_dir))?.ok_or(NotTakenOver::Missing)?;
-    let mut settings: Settings = serde_json::from_str(&text)?;
+    let path = settings_path(data_dir);
+    let text = super::io::read(&path)?.ok_or(NotTakenOver::Missing)?;
+    let mut settings: Settings = super::io::parse(&path, &text)??;
     settings.data_dir = data_dir.to_path_buf();
     Ok(settings.normalized())
 }

@@ -125,6 +125,7 @@ impl<T: Stored> Tracked<T> {
     ///
     /// - [`StoreError::FolderMissing`] when `data_dir` does not exist.
     /// - [`StoreError::Read`] when the file exists but cannot be read.
+    /// - [`StoreError::NotUnderstood`] when the file is whole but a later version wrote it.
     /// - [`StoreError::NoBackup`] when the file is corrupt and could not be backed up.
     /// - [`StoreError::Write`] or [`StoreError::Serialize`] when the write failed.
     pub fn save(&mut self, data_dir: &Path) -> Result<Option<CorruptFile>, StoreError> {
@@ -202,7 +203,7 @@ pub enum NotTakenOver {
     /// There is no file.
     #[error("the file is missing")]
     Missing,
-    /// The file exists but cannot be read.
+    /// The file exists but cannot be read, or this version does not understand it.
     #[error(transparent)]
     Unreadable(#[from] StoreError),
     /// The file does not hold the store. The cause can quote the file, so the text leaves it out.
@@ -218,8 +219,8 @@ pub(crate) fn read_changes<T: Serialize + DeserializeOwned>(
     mine: &T,
 ) -> Result<(T, Seen), NotTakenOver> {
     let text = io::read(path)?.ok_or(NotTakenOver::Missing)?;
+    let theirs = Seen::of(&io::parse::<T>(path, &text)??);
     let raw = serde_json::from_str::<Value>(&text)?;
-    let theirs = Seen::of(&serde_json::from_str::<T>(&text)?);
     let mine = serde_json::to_value(mine)?;
     let value = serde_json::from_value(merge(&seen.0, &mine, raw))?;
     Ok((value, theirs))
@@ -237,8 +238,8 @@ fn read_file<T: DeserializeOwned>(path: &Path) -> Result<File<T>, StoreError> {
     let Some(text) = io::read(path)? else {
         return Ok(File::Missing);
     };
-    let parsed = serde_json::from_str::<Value>(&text)
-        .and_then(|raw| serde_json::from_str(&text).map(|value| (raw, value)));
+    let parsed = io::parse::<T>(path, &text)?
+        .and_then(|value| serde_json::from_str::<Value>(&text).map(|raw| (raw, value)));
     Ok(match parsed {
         Ok((raw, value)) => File::Found(text, raw, value),
         Err(e) => File::Corrupt(io::back_up_corrupt(path, &text, &e)),

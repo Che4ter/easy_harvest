@@ -1,5 +1,9 @@
 use std::path::{Path, PathBuf};
 
+/// What is wrong with a file that is whole and that this version does not understand.
+const NOT_UNDERSTOOD: &str =
+    "a newer version of Easy Harvest wrote it, or it was changed by hand. Update the app";
+
 /// A failure of the persistence layer.
 ///
 /// `Display` is the cause's text, without the path, so the banners keep
@@ -23,6 +27,13 @@ pub enum StoreError {
         /// The I/O failure.
         #[source]
         source: std::io::Error,
+    },
+    /// The file is whole, but holds something this version does not know. Without the error of the
+    /// parser, which can quote the file.
+    #[error("{NOT_UNDERSTOOD}")]
+    NotUnderstood {
+        /// The file, which is left as it is.
+        path: PathBuf,
     },
     /// The value cannot be turned into JSON.
     #[error("{source}")]
@@ -78,6 +89,14 @@ pub enum StoreError {
         /// Month number, 1 to 12.
         month: u32,
     },
+    /// As [`Self::NotLoaded`], for a file that is [`Self::NotUnderstood`].
+    #[error("not saving {year}-{month:02}: {NOT_UNDERSTOOD}")]
+    MonthNotUnderstood {
+        /// Year of the month.
+        year: i32,
+        /// Month number, 1 to 12.
+        month: u32,
+    },
 }
 
 impl StoreError {
@@ -87,12 +106,13 @@ impl StoreError {
         match self {
             Self::Read { path, .. }
             | Self::Write { path, .. }
+            | Self::NotUnderstood { path }
             | Self::Serialize { path, .. }
             | Self::FolderMissing { path }
             | Self::NoBackup { path }
             | Self::NotCopied { path } => Some(path),
             Self::Copy { from, .. } => Some(from),
-            Self::NotLoaded { .. } => None,
+            Self::NotLoaded { .. } | Self::MonthNotUnderstood { .. } => None,
         }
     }
 }
