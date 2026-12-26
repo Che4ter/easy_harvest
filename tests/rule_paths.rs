@@ -6,8 +6,8 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-/// The rules of the crates that read files, the network and the system.
-const RULES: [&str; 2] = ["rust-errors.md", "rust-security.md"];
+/// The own rules of the crates that read files, the network and the system.
+const RULES: [&str; 2] = ["project-rust-errors.md", "project-rust-security.md"];
 
 /// Has no I/O, so neither file is about it.
 const WITHOUT_IO: &str = "easy_harvest_core";

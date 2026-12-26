@@ -12,4 +12,4 @@ paths:
 5. Views are pure; network, keyring and multi-file I/O run in a `Task`, and blocking calls inside a future go through `spawn_blocking`. (RSUI-01, RSUI-08, RSUI-09)
 6. Persisted data is written to a temp file in the same directory, synced and renamed over the target, and stays readable by older and newer app versions. (RSERR-05, EHSEC-18, EHSEC-19)
 7. A test fails when its behaviour is reverted; disk tests run in a `tempfile::tempdir()`. (RSTEST-01, RSTEST-09)
-8. Detail: `rust-code.md` (all Rust), `rust-errors.md` and `rust-security.md` (I/O modules), `rust-ui.md` (iced layer and threads), `rust-tests.md`, `rust-deps.md` (manifests, CI), `rust-design.md` (specs and plans).
+8. Detail, own rules: `project-rust-code.md` (all Rust), `project-rust-errors.md` and `project-rust-security.md` (I/O crates), `rust-ui.md` (iced layer and threads), `rust-tests.md`, `rust-deps.md` (manifests, CI), `project-rust-design.md` (specs and plans). The other files come from the playbook (`buenzli fetch-rules`) and are not edited here.

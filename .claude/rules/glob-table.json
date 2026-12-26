@@ -1,0 +1,84 @@
+{
+  "core-fs.md": [
+    "**/src/**/*.rs"
+  ],
+  "core-input.md": [
+    "**/src/**/*.rs",
+    "**/tests/**/*.rs"
+  ],
+  "core-spec.md": [
+    "docs/**/specs/*.md",
+    "docs/**/plans/*.md"
+  ],
+  "core-structure.md": [
+    "**/src/**/*.rs"
+  ],
+  "core-supply.md": [
+    ".github/workflows/**",
+    "requirements*.txt",
+    "pyproject.toml",
+    "uv.lock",
+    "Cargo.toml",
+    "Cargo.lock",
+    "go.mod",
+    "go.sum",
+    "mix.exs",
+    "mix.lock",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "**/build.gradle*",
+    "libs.versions.toml"
+  ],
+  "core-time-tests.md": [
+    "**/tests/**/*.rs",
+    "**/src/**/tests.rs"
+  ],
+  "core-time.md": [
+    "**/src/**/*.rs"
+  ],
+  "core-writes.md": [
+    "**/src/**/*.rs"
+  ],
+  "rust-api.md": [
+    "**/src/**/*.rs"
+  ],
+  "rust-code.md": [
+    "**/*.rs"
+  ],
+  "rust-dependencies.md": [
+    "**/Cargo.toml",
+    "Cargo.lock",
+    "**/.cargo/**",
+    "**/build.rs",
+    "**/clippy.toml",
+    "**/rustfmt.toml",
+    "**/deny.toml"
+  ],
+  "rust-design.md": [
+    "docs/**/specs/*.md",
+    "docs/**/plans/*.md"
+  ],
+  "rust-errors.md": [
+    "**/src/**/*.rs"
+  ],
+  "rust-review.md": [
+    "docs/**/specs/*.md",
+    "docs/**/plans/*.md"
+  ],
+  "rust-security.md": [
+    "**/src/**/*.rs"
+  ],
+  "rust-testing.md": [
+    "**/tests/**/*.rs",
+    "**/benches/**/*.rs",
+    "**/src/**/tests.rs",
+    "**/src/**/tests/**"
+  ],
+  "rust-http-client.md": [
+    "crates/easy_harvest_harvest/**",
+    "crates/easy_harvest_http/**",
+    "crates/easy_harvest_update/**"
+  ]
+}
