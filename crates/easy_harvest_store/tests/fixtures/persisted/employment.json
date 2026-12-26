@@ -1,0 +1,66 @@
+{
+  "own": {
+    "first_work_day": "2024-03-01",
+    "pensum": {
+      "initial": 1.0,
+      "changes": {
+        "2025-03-01": {
+          "percentage": 0.9
+        },
+        "2026-07-01": {
+          "percentage": 0.8
+        }
+      }
+    },
+    "vacation_days_per_year": {
+      "initial": 25,
+      "changes": {
+        "2026": {
+          "days": 27
+        }
+      }
+    },
+    "extra_vacation": {
+      "next_id": 2,
+      "years": {
+        "2025": [
+          {
+            "id": 1,
+            "days": 5.0,
+            "note": "Test Chamber 17"
+          }
+        ]
+      }
+    },
+    "figures": {
+      "2024": {
+        "origin": "typed",
+        "vacation_days": 3.0,
+        "overtime_hours": 12.5
+      },
+      "2025": {
+        "origin": "typed",
+        "vacation_hours": 16.4,
+        "overtime_hours": 0.0
+      },
+      "2026": {
+        "origin": "imported",
+        "vacation_days": 2.5,
+        "overtime_hours": -3.25
+      }
+    }
+  },
+  "members": {
+    "4001": {
+      "pensum": {
+        "initial": 0.6,
+        "changes": {}
+      },
+      "vacation_days_per_year": {
+        "initial": 20,
+        "changes": {}
+      },
+      "figures": {}
+    }
+  }
+}

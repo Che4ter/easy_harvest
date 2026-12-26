@@ -17,7 +17,7 @@ async fn a_year_without_entries_shows_nothing_with_a_minus() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = opened(dir.path(), &Page::Stats);
         let tomorrow = app.now.date().add_days(1);
-        app.settings.first_work_day = tomorrow.filter(|_| is_before);
+        app.own_mut().first_work_day = tomorrow.filter(|_| is_before);
         overtime_arrives(&mut app, &[]);
         let texts = shown(&app).await;
         assert!(!texts.iter().any(|text| text == "-0.00h"), "{texts:?}");

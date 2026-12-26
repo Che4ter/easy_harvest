@@ -1,10 +1,10 @@
-//! What another computer wrote into the history file while this one runs.
+//! What another computer wrote into the facts file while this one runs.
 
 use super::form::{act, fill};
 use super::*;
 use crate::app::{AccountRequest, NavMsg, VacationForm};
 
-const LOST: &str = "The file pensum_history.json cannot be read right now, so pensum changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page.";
+const LOST: &str = "The file employment.json cannot be read right now, so changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page.";
 
 /// Two computers that opened the same folder.
 pub(super) fn two_computers() -> (tempfile::TempDir, EasyHarvest, EasyHarvest) {
@@ -26,7 +26,7 @@ fn open(app: &mut EasyHarvest, page: Page) {
     send(app, Message::Nav(NavMsg::PageChanged(page)));
 }
 
-/// A moment at which the history file is taken over.
+/// A moment at which the facts file is taken over.
 pub(super) type Moment = (&'static str, fn(&mut EasyHarvest));
 
 pub(super) const MOMENTS: [Moment; 4] = [
@@ -45,21 +45,19 @@ pub(super) const MOMENTS: [Moment; 4] = [
 ];
 
 fn target(app: &EasyHarvest) -> f64 {
-    (app.cached_expected_hours * 100.0).round() / 100.0
+    (app.target() * 100.0).round() / 100.0
 }
 
 /// The sequence of the final review: planned on one computer while the other one runs on.
 #[test]
 fn a_change_planned_there_holds_here_from_its_day_on() {
-    let (dir, mut here, mut there) = two_computers();
+    let (_dir, mut here, mut there) = two_computers();
     enter(&mut there, "20.01.2025", "60");
     for (day, share, hours) in [(16, 0.8, 6.56), (20, 0.6, 4.92), (27, 0.6, 4.92)] {
         read_clock_on(&mut here, d(2025, 1, day));
         assert_eq!(target(&here), hours, "{day} January");
-        assert_eq!(here.settings.work_percentage, share, "{day} January");
-        let in_file = &json(dir.path(), "settings.json")["work_percentage"];
-        assert_eq!(in_file, share, "{day} January");
-        assert_eq!(here.pensum_changed_outside(Person::Own), None);
+        let today = here.known_pensum(Person::Own).share();
+        assert_eq!(today, share, "{day} January");
         assert_eq!(here.notices.text(), None);
     }
     here.vacation.form = Some(VacationForm {
@@ -82,8 +80,6 @@ fn a_change_of_today_follows_at_each_moment_without_a_write() {
         assert_eq!(target(&here), 4.92, "{moment}");
         let vacation = shown_vacation(&here).unwrap();
         assert!((vacation.used_days - 1.0).abs() < 1e-9, "{moment}");
-        assert_eq!(here.settings.work_percentage, 0.6, "{moment}");
-        assert_eq!(here.pensum_changed_outside(Person::Own), None, "{moment}");
         assert_eq!(here.notices.text(), None, "{moment}");
         assert_eq!(state_of(dir.path()), written, "{moment}");
     }
@@ -96,10 +92,7 @@ fn a_change_of_a_member_follows_too() {
         drop(set_in_force(&mut there, SAM, "60"));
         here.page = Page::Team;
         follow(&mut here);
-        assert_eq!(here.pensum_today(SAM).share(), 0.6, "{moment}");
-        let sam = here.team_settings.member(9).unwrap();
-        assert_eq!(sam.work_percentage, 0.6, "{moment}");
-        assert_eq!(here.pensum_changed_outside(SAM), None, "{moment}");
+        assert_eq!(here.known_pensum(SAM).share(), 0.6, "{moment}");
     }
 }
 
@@ -111,26 +104,6 @@ fn nothing_is_written_when_nothing_changed() {
         follow(&mut here);
         assert_eq!(state_of(dir.path()), written, "{moment}");
     }
-}
-
-/// The start of the pensum was changed there. The history arrived, the settings did not yet.
-#[test]
-fn an_old_field_that_is_not_synced_yet_is_no_change_by_an_older_version() {
-    let (dir, mut here, mut there) = two_computers();
-    let settings = read(dir.path(), "settings.json");
-    let row = PensumMsg::EditOpen(Person::Own, Row::Start);
-    for msg in [
-        row,
-        PensumMsg::PercentageChanged("60".into()),
-        PensumMsg::Save,
-    ] {
-        act(&mut there, msg);
-    }
-    std::fs::write(dir.path().join("settings.json"), settings).unwrap();
-    open(&mut here, Page::Vacation);
-    assert_eq!(target(&here), 4.92);
-    assert_eq!(here.pensum_changed_outside(Person::Own), None);
-    assert_eq!(here.settings.work_percentage, 0.6);
 }
 
 /// Nothing is read from Harvest again for it: the balance is calculated for each drawing.
@@ -162,11 +135,10 @@ fn a_change_that_came_in_through_a_save_follows_too() {
         let (_dir, mut here, mut there) = two_computers();
         here.vacation.entries = vec![entry(1, "2025-01-10", 4.92, 99, false)];
         enter(&mut there, "10.01.2025", "60");
-        assert!(here.change_history_or_warn(|history| {
-            let sam = entry_mut(history, SAM).unwrap();
+        assert!(here.change_facts_or_warn(SAM, |sam| {
             sam.extra_vacation.add(2025, 1.0, "cake".into());
         }));
-        assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
+        assert_eq!(here.known_pensum(Person::Own).share(), 0.6, "{moment}");
         let used = shown_vacation(&here).unwrap().used_days;
         assert!((used - 1.0).abs() < 1e-9, "{moment}: {used}");
         follow(&mut here);
@@ -185,7 +157,7 @@ fn an_open_form_meets_the_change() {
     act(&mut here, PensumMsg::Save);
     let form = here.pensum_form(Person::Own).expect("still open");
     assert!(form.error.is_some());
-    assert_eq!(here.work_hours(Person::Own).pensum.changes.len(), 1);
+    assert_eq!(here.known_hours(Person::Own).pensum.changes.len(), 1);
 }
 
 /// `damage` turns the text of the file, which has the change of the other computer, into what is
@@ -203,7 +175,7 @@ fn an_unusable_file_changes_nothing_and_is_told_once() {
         for (moment, follow) in MOMENTS {
             let what = format!("{damaged}, {moment}");
             let (dir, mut here, mut there) = two_computers();
-            let file = dir.path().join(HISTORY);
+            let file = dir.path().join(FACTS);
             enter(&mut there, "10.01.2025", "60");
             let synced = std::fs::read_to_string(&file).unwrap();
             match damage(&synced) {
@@ -211,10 +183,10 @@ fn an_unusable_file_changes_nothing_and_is_told_once() {
                 None => std::fs::remove_file(&file).unwrap(),
             }
             let written = state_of(dir.path());
-            let before = here.pensum.history.as_ref().unwrap().clone();
+            let before = here.pensum.facts.as_ref().unwrap().clone();
             follow(&mut here);
             assert_eq!(state_of(dir.path()), written, "{what}");
-            assert_eq!(**here.pensum.history.as_ref().unwrap(), *before, "{what}");
+            assert_eq!(**here.pensum.facts.as_ref().unwrap(), *before, "{what}");
             assert_eq!(target(&here), 6.56, "{what}");
             assert_eq!(here.notices.text().as_deref(), Some(LOST), "{what}");
 
@@ -225,7 +197,7 @@ fn an_unusable_file_changes_nothing_and_is_told_once() {
 
             std::fs::write(&file, synced).unwrap();
             follow(&mut here);
-            let share = here.pensum_today(Person::Own).share();
+            let share = here.known_pensum(Person::Own).share();
             assert_eq!(share, 0.6, "{what}");
         }
     }
@@ -235,7 +207,7 @@ fn an_unusable_file_changes_nothing_and_is_told_once() {
 #[test]
 fn a_page_opened_as_the_first_thing_of_a_day_tells_it_too() {
     let (dir, mut here, _) = two_computers();
-    std::fs::write(dir.path().join(HISTORY), "damaged").unwrap();
+    std::fs::write(dir.path().join(FACTS), "damaged").unwrap();
     here.clock = Clock::Fixed(noon(d(2025, 1, 16)));
     open(&mut here, Page::Stats);
     assert_eq!(here.notices.text().as_deref(), Some(LOST));
@@ -244,7 +216,7 @@ fn a_page_opened_as_the_first_thing_of_a_day_tells_it_too() {
 #[test]
 fn the_line_goes_when_the_file_can_be_read_again() {
     let (dir, mut here, _) = two_computers();
-    let file = dir.path().join(HISTORY);
+    let file = dir.path().join(FACTS);
     let synced = std::fs::read(&file).unwrap();
     std::fs::write(&file, "damaged").unwrap();
     read_clock_on(&mut here, d(2025, 1, 16));
@@ -254,12 +226,132 @@ fn the_line_goes_when_the_file_can_be_read_again() {
     assert_eq!(here.notices.text(), None);
 }
 
-/// A folder that never had a history file: there is nothing to miss.
+/// The form is open while the other computer enters something about the same day or year.
 #[test]
-fn before_the_first_history_file_nothing_is_missed() {
+fn a_form_is_checked_against_what_the_other_computer_has_just_entered() {
+    let (dir, mut here, mut there) = two_computers();
+    act(&mut here, PensumMsg::AddOpen(Person::Own));
+    fill(&mut here, "10.01.2025", "50");
+    enter(&mut there, "10.01.2025", "60");
+    let entered = read(dir.path(), FACTS);
+    act(&mut here, PensumMsg::Save);
+    let error = here.pensum_form(Person::Own).unwrap().error.clone();
+    let expected = "There is already a change on this date. Edit that one.";
+    assert_eq!(error.as_deref(), Some(expected));
+    assert_eq!(read(dir.path(), FACTS), entered);
+    act(&mut here, PensumMsg::Cancel);
+
+    here.vacation.year = 2023;
+    for msg in [
+        ExtraVacationMsg::Open(Person::Own),
+        ExtraVacationMsg::DaysChanged("2".into()),
+        ExtraVacationMsg::NoteChanged("Cake".into()),
+    ] {
+        send(&mut here, Message::ExtraVacation(msg));
+    }
+    let started = there.change_facts(Person::Own, |own| {
+        own.first_work_day = Some(d(2024, 2, 1));
+    });
+    started.unwrap();
+    let entered = read(dir.path(), FACTS);
+    send(&mut here, Message::ExtraVacation(ExtraVacationMsg::Save));
+    let form = here.extra_vacation_form(Person::Own).unwrap();
+    let error = form.error.as_deref().unwrap();
+    assert!(error.starts_with("2023 is before the year"), "{error}");
+    assert_eq!(read(dir.path(), FACTS), entered);
+}
+
+/// The form shows what was saved when this app looked last.
+#[test]
+fn a_field_that_nobody_typed_in_keeps_what_another_computer_has_entered() {
+    let (dir, mut here, mut there) = two_computers();
+    let save = |app: &mut EasyHarvest, typed| {
+        send(app, Message::Settings(typed));
+        send(app, Message::Settings(SettingsMsg::SaveProfile));
+        assert_eq!(app.settings_form.profile_error, None);
+    };
+    save(&mut there, SettingsMsg::HolidaysChanged("27".into()));
+    save(
+        &mut there,
+        SettingsMsg::FirstWorkDayChanged("01.04.2023".into()),
+    );
+    save(&mut here, SettingsMsg::WeeklyHoursChanged("42".into()));
+    for app in [here, started(dir.path())] {
+        let own = app.facts_of(Person::Own).unwrap();
+        assert_eq!(own.vacation_days_per_year.of_year(2025), 27);
+        assert_eq!(own.first_work_day, Some(d(2023, 4, 1)));
+        assert_eq!(app.settings.total_weekly_hours, 42.0);
+        assert_eq!(app.settings_form.holidays_input, "27");
+    }
+}
+
+/// The figures of before stay in this app, which says once that they may be old.
+#[test]
+fn a_team_or_corrections_that_cannot_be_read_are_told_until_they_can() {
+    let files = [
+        ("team_settings.json", TEAM),
+        (
+            "overtime_adjustments.json",
+            r#"{ "next_id": 1, "years": { "2025": [
+                { "id": 0, "date": "2025-01-10", "hours": 2.0, "reason": "Cake" } ] } }"#,
+        ),
+    ];
+    for (name, text) in files {
+        for (moment, follow) in MOMENTS {
+            let what = format!("{name}, {moment}");
+            let dir = old_folder();
+            let file = dir.path().join(name);
+            std::fs::write(&file, text).unwrap();
+            let mut here = started(dir.path());
+            here.reload_stores_from(dir.path());
+            assert_eq!(here.notices.text(), None, "{what}");
+            let figures = [Person::Own, SAM].map(|who| here.year_inputs(who, 2025));
+            assert!(figures.iter().all(Option::is_some), "{what}");
+            let synced = std::fs::read(&file).unwrap();
+            std::fs::write(&file, "damaged").unwrap();
+            follow(&mut here);
+            let line = LOST.replace(FACTS, name);
+            assert_eq!(here.notices.text(), Some(line), "{what}");
+            let now = [Person::Own, SAM].map(|who| here.year_inputs(who, 2025));
+            assert_eq!(now, figures, "{what}");
+            assert_eq!(std::fs::read(&file).unwrap(), b"damaged", "{what}");
+
+            open(&mut here, Page::Stats);
+            follow(&mut here);
+            assert_eq!(here.notices.text(), None, "{what}: told once");
+            here.pensum.tell_loss_again();
+            follow(&mut here);
+            assert!(here.notices.text().is_some(), "{what}: on a new day");
+            std::fs::write(&file, synced).unwrap();
+            here.follow_other_computers();
+            assert_eq!(here.notices.text(), None, "{what}: it can be read");
+        }
+    }
+}
+
+/// "Try again" reads the facts anew and tells of the team; the line goes with its reason.
+#[test]
+fn a_line_told_by_try_again_goes_when_the_file_can_be_read() {
+    let dir = super::unusable::folder("missing");
+    let mut here = started(dir.path());
+    let team = dir.path().join("team_settings.json");
+    let synced = std::fs::read(&team).unwrap();
+    std::fs::write(&team, "damaged").unwrap();
+    act(&mut here, PensumMsg::TryAgain);
+    let line = LOST.replace(FACTS, "team_settings.json");
+    let is_told = |app: &EasyHarvest| app.notices.text().unwrap().contains(&line);
+    assert!(is_told(&here));
+    std::fs::write(&team, synced).unwrap();
+    here.follow_other_computers();
+    assert!(!is_told(&here), "{:?}", here.notices.text());
+}
+
+/// A folder that never had a file with facts: there is nothing to miss.
+#[test]
+fn before_the_first_facts_file_nothing_is_missed() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started(dir.path());
-    assert!(!dir.path().join(HISTORY).exists());
+    assert!(!dir.path().join(FACTS).exists());
     open(&mut app, Page::Vacation);
     assert_eq!(app.notices.text(), None);
 }

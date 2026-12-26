@@ -90,15 +90,19 @@ pub(crate) enum Topic {
     },
     /// A change of this setting that such a carryover of somebody does not count.
     SharedNotCounted(SharedSetting),
-    /// The pensum history cannot be used.
-    History,
-    /// A change of the history that could not be written: one the user made, or the app's own.
-    HistorySave {
+    /// The facts cannot be used.
+    Facts,
+    /// A change of the facts that could not be written: one the user made, or the app's own.
+    FactsSave {
         by_user: bool,
     },
-    HistoryNotStarted,
-    /// What other computers write into the pensum history does not arrive.
-    HistoryNotRead,
+    FactsNotStarted,
+    /// What other computers write into the file with this name does not arrive.
+    NotRead(&'static str),
+    /// The earlier entries of this member count again.
+    EarlierEntries(i64),
+    /// An older version has saved in the data folder.
+    OlderVersion,
     /// A change that the data folder did not take, because a newer version has changed its files.
     Refused,
     /// Somebody wanted to quit without having seen the other lines.
@@ -346,13 +350,13 @@ impl Notices {
         self.text_where(|_| true)
     }
 
-    /// [`Self::text`] of the lines that `is_shown` names. The history that
+    /// [`Self::text`] of the lines that `is_shown` names. The facts that
     /// was not saved twice for the same reason, once for the user and once for the app, is one line.
     pub(crate) fn text_where(&self, is_shown: impl Fn(Topic) -> bool) -> Option<String> {
-        let is_history = |line: &Line| matches!(line.topic, Topic::HistorySave { .. });
+        let is_facts_save = |line: &Line| matches!(line.topic, Topic::FactsSave { .. });
         let mut shown = Vec::new();
         for line in self.lines.iter().filter(|line| is_shown(line.topic)) {
-            if !is_history(line) || !shown.contains(&line.text.as_str()) {
+            if !is_facts_save(line) || !shown.contains(&line.text.as_str()) {
                 shown.push(&line.text);
             }
         }

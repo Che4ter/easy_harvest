@@ -4,9 +4,9 @@
 use super::pensum::is_same;
 use super::profile::PLAUSIBLE_YEARS;
 use super::{EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task};
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::pensum::{StaleBooking, VacationScope, WorkHours, stale_bookings};
 use easy_harvest_core::state::employment::FigureOrigin;
-use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 
 mod correction;
@@ -134,8 +134,8 @@ impl EasyHarvest {
     /// that change: another computer may have changed them too.
     fn follow_up(&self, who: Person) -> Option<&FollowUp> {
         let follow_up = self.pensum.follow_ups.get(&who)?;
-        let is_outdated =
-            matches!(follow_up.state, State::Outdated) || follow_up.after != self.work_hours(who);
+        let is_outdated = matches!(follow_up.state, State::Outdated)
+            || self.work_hours(who).as_ref() != Some(&follow_up.after);
         (!is_outdated).then_some(follow_up)
     }
 
@@ -143,7 +143,7 @@ impl EasyHarvest {
     /// first with an adjustment; this year when there is neither.
     fn first_known_year(&self, who: Person) -> i32 {
         let this_year = self.now.date().year();
-        let known = self.employment_of(who);
+        let known = self.facts_of(who);
         let figures = known.iter().flat_map(|known| known.figures.keys());
         let carried_from = figures
             .filter(|into| PLAUSIBLE_YEARS.contains(into))
@@ -172,8 +172,7 @@ impl EasyHarvest {
 
     /// What the user has typed for `who`, by the year that starts with it.
     fn typed_figures(&self, who: Person) -> Vec<(i32, Carried)> {
-        let (Some(known), Some(starts)) = (self.employment_of(who), self.year_starts_of(who))
-        else {
+        let (Some(known), Some(starts)) = (self.facts_of(who), self.year_starts_of(who)) else {
             return Vec::new();
         };
         let figures = known.figures.iter();
@@ -217,7 +216,9 @@ impl EasyHarvest {
     /// After a saved change of `who`, whose hours were `before`: looks for what no longer fits
     /// since the last list that was finished or closed.
     pub(super) fn start_follow_up(&mut self, who: Person, before: WorkHours) -> Task<Message> {
-        let after = self.work_hours(who);
+        let Some(after) = self.work_hours(who) else {
+            return Task::none();
+        };
         if before == after {
             // A change deleted twice: the list of the first time stays.
             return Task::none();
@@ -270,7 +271,7 @@ impl EasyHarvest {
         if self.follow_up(who).is_some() {
             return;
         }
-        let weekly = self.work_hours(who).weekly;
+        let weekly = self.settings.total_weekly_hours;
         let Some(follow_up) = self.pensum.follow_ups.get(&who) else {
             return;
         };
@@ -358,7 +359,7 @@ impl EasyHarvest {
         Some(correction)
     }
 
-    /// Before the history is read again: the lists go with the old one.
+    /// Before the facts are read again: the lists go with the old ones.
     pub(super) fn end_correction(&mut self) {
         self.set_follow_up_state(Person::Own, State::Outdated);
     }

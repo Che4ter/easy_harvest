@@ -1,7 +1,7 @@
 //! What changes while the last page is open, and when its button waits.
 
 use super::people::{assert_figures, on_the_pages};
-use super::second_computer::{HISTORY, SETTINGS, arrive, first_computer};
+use super::second_computer::{FACTS, SETTINGS, arrive, first_computer};
 use super::*;
 
 const ADJUSTMENTS: &str = "overtime_adjustments.json";
@@ -32,11 +32,11 @@ fn assert_overtime(app: &EasyHarvest, expected: f64) {
     assert!((found - expected).abs() < 1e-6, "{found}, not {expected}");
 }
 
-/// The last page of somebody who sets up `dir` anew. It has a pensum history of 60 %, and an
+/// The last page of somebody who sets up `dir` anew. It has facts with 60 %, and an
 /// adjustment of `hours`. All of 2026 is booked exactly.
 async fn anew(computer: &Computer, dir: &Path, hours_off: f64) -> EasyHarvest {
     let first = first_computer().await;
-    arrive(&first, dir, &[HISTORY]);
+    arrive(&first, dir, &[FACTS]);
     write_adjustment(dir, hours_off);
     let part = hours(41.0, 60.0);
     computer.book(booked(&part, d(2026, 1, 1), d(2026, 12, 23), 0));
@@ -79,7 +79,8 @@ async fn start_does_not_save_a_balance_nobody_has_seen() {
     assert_overtime(&app, -6.0);
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    assert_figures(on_the_pages(&mut app).await, -6.0, 25.0);
+    // The facts in the folder say 27 days a year.
+    assert_figures(on_the_pages(&mut app).await, -6.0, 27.0);
 }
 
 #[tokio::test]
@@ -176,8 +177,7 @@ async fn start_does_not_wait_forever_for_the_balance() {
     send(&mut app, SetupMsg::PreviewIsSlow(number)).await;
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    let saved = settings_file::read(&dir).unwrap();
-    assert_eq!(saved.carryover[&2026].overtime_hours, 12.5);
+    assert_eq!(own_in(&dir).figures[&2026].overtime_hours, 12.5);
 }
 
 /// Enter is the orange button, but nobody confirms values on page 3 without reading them.

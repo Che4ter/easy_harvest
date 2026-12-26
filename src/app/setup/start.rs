@@ -2,14 +2,15 @@
 
 use super::SetupStep;
 use super::question::is_something;
-use crate::app::EasyHarvest;
 use crate::app::carryover_form::{
     BroughtAlong, CarryoverFormError, typed_overtime, typed_vacation_days,
 };
 use crate::app::profile::{check_start_day, field_text, parse_day};
 use crate::app::settings::ProfileError;
+use crate::app::stores::note_not_taken_over;
+use crate::app::{EasyHarvest, Person};
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::show::month_name;
-use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 
 /// When somebody started at the company.
@@ -238,7 +239,7 @@ impl EasyHarvest {
                 if !self.is_setup_open() {
                     // In the setup they come with each look into the folder. Synchronous in
                     // `update`: named exception to RSUI-08, as every load of a changed store.
-                    self.take_over_own_adjustments();
+                    note_not_taken_over(self.take_over_own_adjustments());
                 }
             }
             Err(e) => {
@@ -257,8 +258,8 @@ impl EasyHarvest {
     /// Since when the app counts by the settings; `None` while they do not say it, and while
     /// somebody is asked for another day.
     pub(crate) fn known_start(&self) -> Option<String> {
-        let first = self.settings.first_work_day?;
-        if self.is_start_question() {
+        let first = self.first_work_day(Person::Own)?;
+        if self.asks_when_to_start() {
             return None;
         }
         Some(start_sentence(first, self.typed_before(first.year())))
@@ -270,7 +271,10 @@ impl EasyHarvest {
             return Vec::new();
         };
         let start = profile.first_work_day;
-        let days = format!("You have {} a year.", vacation_days_text(work.days.into()));
+        let days = format!(
+            "You have {} a year.",
+            vacation_days_text(profile.holidays.into())
+        );
         let start = start.map(|first| start_sentence(first, self.brought_along()));
         let mut sentences = vec![
             (work.line(), SetupStep::Work),

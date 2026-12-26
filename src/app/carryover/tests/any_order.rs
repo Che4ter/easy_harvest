@@ -8,10 +8,12 @@ use super::typed::{delete, type_in_form};
 use super::vacation_tasks::set_tasks;
 use super::*;
 use crate::app::AccountRequest;
+use crate::app::older_version::tests::v1_13_0::{OldVersion, typed};
 use crate::app::pensum::PensumMsg;
 use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::carryover::year_starts;
 use easy_harvest_core::models::TimeEntry;
+use easy_harvest_core::state::employment::Employments;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::Tracked;
 use std::sync::Mutex;
@@ -56,19 +58,64 @@ const fn user_of(who: Person) -> i64 {
     }
 }
 
-/// What the test knows of a figure, from its own steps alone.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Noted {
-    /// Typed in this version: the days and the hours of overtime.
-    Typed(f64, f64),
-    /// Typed in v1.13.0: the hours of vacation and those of overtime.
-    TypedInHours(f64, f64),
-    Imported(f64, f64),
+enum Vacation {
+    Days(f64),
+    Hours(f64),
 }
 
-/// The figures that each person has by the steps so far, in the order of [`BOTH`]. A year that is
-/// not here has none, or it was deleted.
-type Book = [BTreeMap<i32, Noted>; 2];
+/// A figure: its vacation and the hours of overtime.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Noted {
+    Typed(Vacation, f64),
+    Imported(Vacation, f64),
+}
+
+/// The facts of a person by the steps so far alone, as `employment.json` has to have them.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Page {
+    first_work_day: String,
+    /// The share in percent, and the changes by day.
+    initial: f64,
+    changes: BTreeMap<String, f64>,
+    /// The days per year, and the changes by year.
+    days: u64,
+    days_from: BTreeMap<i32, u64>,
+    /// How many entries of extra days each year has: all have 5.
+    extra: BTreeMap<i32, usize>,
+    /// A year that is not here has none, or it was deleted.
+    figures: BTreeMap<i32, Noted>,
+}
+
+impl Page {
+    /// 80 % from July on, or without the changes that `known` has when it has some.
+    fn toggle_pensum(&mut self, known: &Employment, year: i32) {
+        if known.pensum.changes.is_empty() {
+            self.changes
+                .insert(d(year.min(2024), 7, 1).to_string(), 80.0);
+        }
+        for day in known.pensum.changes.keys() {
+            self.changes.remove(&day.to_string());
+        }
+    }
+
+    fn days_now(&self) -> u64 {
+        *self.days_from.values().next_back().unwrap_or(&self.days)
+    }
+
+    /// Everybody has worked for years, so other days count from this year on.
+    fn enter_days(&mut self, days: u64) {
+        if self.days_now() != days {
+            self.days_from.clear();
+            if self.days != days {
+                self.days_from.insert(2025, days);
+            }
+        }
+    }
+}
+
+/// What each person has, in the order of [`BOTH`].
+type Book = [Page; 2];
 
 const fn place(who: Person) -> usize {
     match who {
@@ -117,7 +164,7 @@ fn toggled_tasks(tasks: &[i64]) -> Vec<i64> {
     }
 }
 
-fn toggle_pensum(person: &mut PersonPensum, year: i32) {
+fn toggle_pensum(person: &mut Employment, year: i32) {
     if person.pensum.changes.is_empty() {
         reduce(person, year.min(2024));
     } else {
@@ -127,8 +174,105 @@ fn toggle_pensum(person: &mut PersonPensum, year: i32) {
 
 /// The user types a figure into `year`, over what is there already.
 fn type_figure(app: &mut EasyHarvest, year: i32, days: f64, hours: f64, book: &mut Book) {
-    book[0].insert(year, Noted::Typed(days, hours));
+    let noted = Noted::Typed(Vacation::Days(days), hours);
+    book[0].figures.insert(year, noted);
     type_in_form(app, year, &days.to_string(), &hours.to_string());
+}
+
+/// A figure of `who` that no form enters: of a member, or in hours as an older version had them.
+fn put_figure(app: &mut EasyHarvest, (who, year): (Person, i32), noted: Noted, book: &mut Book) {
+    let (Noted::Typed(vacation, overtime_hours) | Noted::Imported(vacation, overtime_hours)) =
+        noted;
+    let figure = Figure {
+        origin: match noted {
+            Noted::Typed(..) => FigureOrigin::Typed,
+            Noted::Imported(..) => FigureOrigin::Imported,
+        },
+        vacation: match vacation {
+            Vacation::Days(days) => CarriedVacation::Days(days),
+            Vacation::Hours(hours) => CarriedVacation::Hours(hours),
+        },
+        overtime_hours,
+    };
+    let saved = app.change_facts(who, |known| {
+        known.figures.insert(year, figure);
+    });
+    saved.unwrap();
+    book[place(who)].figures.insert(year, noted);
+}
+
+/// 27 days a year from now on, or 25 again. For the user it is the form that says so.
+fn toggle_days(app: &mut EasyHarvest, who: Person, book: &mut Book) -> Task<Message> {
+    let page = &mut book[place(who)];
+    let days = |known: u32| if known == 25 { 27 } else { 25 };
+    match who {
+        Person::Own => {
+            app.fill_profile_form();
+            let known = &app.facts_of(who).unwrap().vacation_days_per_year;
+            let days = days(known.of_year(2025));
+            page.enter_days(days.into());
+            app.settings_form.holidays_input = days.to_string();
+            app.update(Message::Settings(SettingsMsg::SaveProfile))
+        }
+        Person::Member(_) => {
+            let saved = app.change_facts(who, |known| {
+                let first = known.first_work_day.map(Date::year);
+                let known = &mut known.vacation_days_per_year;
+                let days = days(known.of_year(2025));
+                page.enter_days(days.into());
+                known.enter(2025, days, first);
+            });
+            saved.unwrap();
+            Task::none()
+        }
+    }
+}
+
+/// Sam leaves the team and joins it again: they start anew.
+fn remove_and_add(app: &mut EasyHarvest, book: &mut Book) {
+    let Person::Member(id) = SAM else {
+        panic!("{SAM:?}");
+    };
+    app.team.add_form.id_input = id.to_string();
+    app.team.add_form.name_input = "Sam".into();
+    for msg in [
+        TeamMsg::RemoveMember(id),
+        TeamMsg::AddMember,
+        TeamMsg::FirstWorkDayInputChanged(id, "01.01.2021".into()),
+        TeamMsg::FirstWorkDaySave(id),
+    ] {
+        drop(app.update(Message::Team(msg)));
+    }
+    assert_eq!(app.team.add_form.error, None);
+    book[1] = Page {
+        first_work_day: "2021-01-01".into(),
+        initial: 100.0,
+        days: book[0].days_now(),
+        ..Page::default()
+    };
+}
+
+/// For a moment the file is not there or cannot be read: a look changes nothing, and nothing is
+/// saved over it.
+fn without_the_file(apps: &mut [EasyHarvest; 2], dir: &Path, is_locked: bool) {
+    let (file, away) = (dir.join("employment.json"), dir.join("away"));
+    std::fs::rename(&file, &away).unwrap();
+    if is_locked {
+        std::fs::create_dir(&file).unwrap();
+    }
+    for app in apps {
+        drop(app.follow_other_computers_on_page());
+        for who in BOTH {
+            let saved = app.change_facts(who, |known| reduce(known, 2025));
+            assert!(saved.is_err());
+        }
+        drop(app.follow_other_computers_on_page());
+    }
+    if is_locked {
+        std::fs::remove_dir(&file).unwrap();
+    }
+    assert!(!file.exists());
+    std::fs::rename(away, file).unwrap();
 }
 
 /// The question before the figure of `year` is deleted.
@@ -137,22 +281,39 @@ fn ask_to_delete(app: &mut EasyHarvest, who: Person, year: i32) {
     drop(app.update(Message::Pensum(ask)));
 }
 
-/// The figure of `who` at `place` in the list is deleted; without one the user types one.
-fn delete_figure(app: &mut EasyHarvest, who: Person, place_in_list: usize, book: &mut Book) {
-    let years: Vec<_> = book[place(who)].keys().copied().collect();
-    if years.is_empty() {
-        return type_figure(
-            app,
-            2021 + i32::try_from(place_in_list).unwrap(),
-            2.0,
-            9.0,
-            book,
-        );
+/// The first work day of `who` in the file.
+fn start_in_file(dir: &Path, who: Person) -> Date {
+    let facts = easy_harvest_store::employment::load(dir).0;
+    entry_of(&facts, who).first_work_day.unwrap()
+}
+
+fn entry_of(facts: &Employments, who: Person) -> &Employment {
+    match who {
+        Person::Own => facts.own.as_ref().unwrap(),
+        Person::Member(id) => &facts.members[&id],
     }
-    let year = years[place_in_list % years.len()];
-    book[place(who)].remove(&year);
-    ask_to_delete(app, who, year);
-    delete(app, who, year);
+}
+
+/// The figure of `who` at `place` in the list on the page is deleted; without one the user types
+/// one. What another computer has typed over it since the last look stays.
+fn delete_figure(
+    (app, dir): (&mut EasyHarvest, &Path),
+    who: Person,
+    place_in_list: usize,
+    book: &mut Book,
+) {
+    let shown = app.facts_of(who).unwrap().figures.clone();
+    if shown.is_empty() {
+        let year = 2021 + i32::try_from(place_in_list).unwrap();
+        return type_figure(app, year, 2.0, 9.0, book);
+    }
+    let (year, figure) = shown.iter().nth(place_in_list % shown.len()).unwrap();
+    let facts = easy_harvest_store::employment::load(dir).0;
+    if entry_of(&facts, who).figures.get(year) == Some(figure) {
+        book[place(who)].figures.remove(year);
+    }
+    ask_to_delete(app, who, *year);
+    delete(app, who, *year);
 }
 
 /// The question about the figure of `year` is open on `at` while the other computer types another
@@ -168,59 +329,48 @@ fn delete_what_the_other_types(
     delete(&mut apps[at], Person::Own, year);
 }
 
-/// v1.13.0 types 21.3 hours of vacation into every year of the user that has a typed figure. No
-/// number of days that is typed here has as many.
-fn type_hours_in_v1_13_0(dir: &Path, book: &mut Book) {
-    edit_file(dir, "settings.json", |settings| {
-        let years = settings["carryover"].as_object_mut().into_iter().flatten();
-        for (_, entry) in years.filter(|(_, entry)| entry["is_user_defined"] == true) {
-            entry["holiday_hours"] = 21.3.into();
-        }
-    });
-    for noted in book[0].values_mut() {
-        if let Noted::Typed(_, hours) | Noted::TypedInHours(_, hours) = *noted {
-            *noted = Noted::TypedInHours(21.3, hours);
-        }
-    }
-}
-
-/// A figure of Sam that is typed comes from v1.13.0: this version has no field for it.
-fn type_for_sam_in_v1_13_0(dir: &Path, year: i32, book: &mut Book) {
-    edit_file(dir, "team_settings.json", |team| {
-        team["members"][0]["carryover"][year.to_string()] = serde_json::json!({
-            "holiday_hours": 24.6, "overtime_hours": -5.5, "is_user_defined": true
-        });
-    });
-    book[1].insert(year, Noted::TypedInHours(24.6, -5.5));
-}
-
 /// What "Recalculate All" removes, and what goes with a start day after 1 January.
-fn forget_imported(book: &mut BTreeMap<i32, Noted>, is_gone: impl Fn(i32) -> bool) {
-    book.retain(|&year, noted| !(matches!(noted, Noted::Imported(..)) && is_gone(year)));
+fn forget_imported(page: &mut Page, is_gone: impl Fn(i32) -> bool) {
+    page.figures
+        .retain(|&year, noted| !(matches!(noted, Noted::Imported(..)) && is_gone(year)));
 }
 
-/// v1.13.0 chooses the vacation tasks.
-fn toggle_tasks_in_v1_13_0(dir: &Path, who: Person) {
-    let toggle = |person: &mut serde_json::Value| {
-        let tasks = serde_json::from_value::<Vec<i64>>(person["holiday_task_ids"].take());
-        person["holiday_task_ids"] = toggled_tasks(&tasks.unwrap()).into();
+/// The user of a v1.13.0 that is still open changes everything it knows of `who`, also what holds no
+/// fact any more, and it saves both files as it has them in memory. The start day is lost or another
+/// one.
+fn change_in_v1_13_0(old: &mut OldVersion, who: Person, year: i32) {
+    let person = match who {
+        Person::Own => &mut old.settings,
+        Person::Member(_) => &mut old.members[0],
     };
-    match who {
-        Person::Own => edit_file(dir, "settings.json", toggle),
-        Person::Member(_) => edit_file(dir, "team_settings.json", |team| {
-            toggle(&mut team["members"][0]);
-        }),
-    }
+    let tasks = serde_json::from_value::<Vec<i64>>(person["holiday_task_ids"].take());
+    person["holiday_task_ids"] = toggled_tasks(&tasks.unwrap()).into();
+    person["work_percentage"] = 0.3.into();
+    person["total_holiday_days_per_year"] = 11.into();
+    person["first_work_day"] = if year % 2 == 0 {
+        serde_json::Value::Null
+    } else {
+        format!("{year}-05-01").into()
+    };
+    person["carryover"] = serde_json::json!({ year.to_string(): typed(24.6, -5.5) });
+    old.save_settings();
+    old.save_team();
 }
 
 /// 1 January 2021 or 1 March 2022, as the form and the card set it.
-fn toggle_first_work_day(app: &mut EasyHarvest, who: Person, book: &mut Book) -> Task<Message> {
-    let first = d(2021, 1, 1);
+fn toggle_first_work_day(
+    (app, dir): (&mut EasyHarvest, &Path),
+    who: Person,
+    book: &mut Book,
+) -> Task<Message> {
+    let [first, march] = [d(2021, 1, 1), d(2022, 3, 1)];
     let is_first = app.first_work_day(who) == Some(first);
-    if is_first {
+    let other = if is_first { march } else { first };
+    if other == march && start_in_file(dir, who) != march {
         forget_imported(&mut book[place(who)], |year| year == 2022);
     }
-    let other = if is_first { d(2022, 3, 1) } else { first }.swiss();
+    book[place(who)].first_work_day = other.to_string();
+    let other = other.swiss();
     match who {
         Person::Own => {
             app.fill_profile_form();
@@ -247,19 +397,56 @@ struct Chamber<'a> {
     url: &'a str,
     late: &'a Late,
     apps: [EasyHarvest; 2],
+    /// Open on a third computer.
+    old: OldVersion,
     waiting: Waiting,
     book: Book,
     steps: i32,
 }
 
+/// Deletes one entry of the extra days. Another computer can have deleted it.
+fn take_back((app, dir): (&mut EasyHarvest, &Path), who: Person, dice: &mut Dice, book: &mut Book) {
+    let lists = app.facts_of(who).unwrap().extra_vacation.years.clone();
+    let ids: Vec<_> = lists.values().flatten().map(|entry| entry.id).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let id = ids[dice.roll(ids.len())];
+    forget_extra(&mut book[place(who)], dir, who, id);
+    change(app, who, |person| {
+        person.extra_vacation.remove(id);
+    });
+}
+
+/// "Recalculate All".
+fn recalculate((app, dir): (&mut EasyHarvest, &Path), who: Person, book: &mut Book) {
+    let first = start_in_file(dir, who).year();
+    let page = &mut book[place(who)];
+    forget_imported(page, |year| year != first);
+    page.days = page.days_now();
+    page.days_from.clear();
+    app.on_carryover_reset(who);
+}
+
+/// A figure as v1.13.0 left it.
+fn in_hours(dice: &mut Dice, overtime: f64) -> Noted {
+    let vacation = Vacation::Hours([16.4, 4.1][dice.roll(2)]);
+    if dice.roll(2) == 0 {
+        Noted::Typed(vacation, overtime)
+    } else {
+        Noted::Imported(vacation, overtime)
+    }
+}
+
 /// One change, look or answer on one of the two computers, or a change that only arrives in its
-/// file. Whoever changes a figure has opened the settings, which looks at the files.
+/// file.
 async fn one_step(dice: &mut Dice, chamber: &mut Chamber<'_>) -> String {
     let Chamber {
         dir,
         url,
         late,
         apps,
+        old,
         waiting,
         book,
         steps,
@@ -268,23 +455,21 @@ async fn one_step(dice: &mut Dice, chamber: &mut Chamber<'_>) -> String {
     let dir: &Path = dir;
     let (at, who) = (dice.roll(2), BOTH[dice.roll(2)]);
     let year = 2021 + i32::try_from(dice.roll(5)).unwrap();
-    let step = dice.roll(28);
+    let step = dice.roll(36);
     let app = &mut apps[at];
-    if matches!(step, 11..=13 | 15 | 17) {
-        drop(app.follow_other_computers_on_page());
-    }
     let mut task = Task::none();
     match step {
-        0 | 1 => give(app, who, year, 5.0),
-        2 => {
-            let lists = app.person_pensum(who).unwrap().extra_vacation.years.clone();
-            let ids: Vec<_> = lists.values().flatten().map(|entry| entry.id).collect();
-            if !ids.is_empty() {
-                let id = ids[dice.roll(ids.len())];
-                change(app, who, |person| assert!(person.extra_vacation.remove(id)));
-            }
+        0 | 1 => {
+            *book[place(who)].extra.entry(year).or_default() += 1;
+            give(app, who, year, 5.0);
         }
-        3 => change(app, who, |person| toggle_pensum(person, year)),
+        2 => take_back((app, dir), who, dice, book),
+        3 => {
+            change(app, who, |person| {
+                book[place(who)].toggle_pensum(person, year);
+                toggle_pensum(person, year);
+            });
+        }
         4 | 5 => toggle_adjustment(app, dir, who, year),
         6 => {
             let tasks = match who {
@@ -295,26 +480,24 @@ async fn one_step(dice: &mut Dice, chamber: &mut Chamber<'_>) -> String {
             set_tasks(app, who, &tasks);
         }
         7 => {
-            let mut history = easy_harvest_store::pensum_history::load(dir).0;
-            toggle_pensum(entry_mut(&mut history, who).unwrap(), year);
-            history.save(dir).unwrap();
+            let mut facts = easy_harvest_store::employment::load(dir).0;
+            let known = entry_mut(&mut facts, who).unwrap();
+            book[place(who)].toggle_pensum(known, year);
+            toggle_pensum(known, year);
+            facts.save(dir).unwrap();
         }
-        8 => toggle_tasks_in_v1_13_0(dir, who),
+        // v1.13.0 reads the files only when it starts.
+        8 => *old = OldVersion::start(dir),
         9 | 10 => task = app.follow_other_computers_on_page(),
-        11 | 12 => delete_figure(app, who, dice.roll(5), book),
+        11 | 12 => delete_figure((app, dir), who, dice.roll(5), book),
         13 => {
             let days = [1.0, 2.5, 4.0][dice.roll(3)];
             type_figure(app, year, days, [9.0, -3.25][dice.roll(2)], book);
         }
-        14 if who == SAM => type_for_sam_in_v1_13_0(dir, year, book),
-        14 => type_hours_in_v1_13_0(dir, book),
-        15 => task = toggle_first_work_day(app, who, book),
+        14 => change_in_v1_13_0(old, who, year),
+        15 => task = toggle_first_work_day((app, dir), who, book),
         16 => task = toggle_weekly_hours(app),
-        17 => {
-            let first = app.first_work_day(who).unwrap().year();
-            forget_imported(&mut book[place(who)], |year| year != first);
-            app.on_carryover_reset(who);
-        }
+        17 => recalculate((app, dir), who, book),
         // Booked late in Harvest, and both computers read the year again.
         18 | 20 => {
             let hours = &mut *late.lock().unwrap();
@@ -332,6 +515,17 @@ async fn one_step(dice: &mut Dice, chamber: &mut Chamber<'_>) -> String {
             waiting.retain(|(of, _)| *of != at);
             *app = started(dir, url, d(2025, 1, 15)).await;
         }
+        24 => {
+            let noted = Noted::Typed(Vacation::Days(2.0), f64::from(300 + *steps));
+            put_figure(app, (SAM, year), noted, book);
+        }
+        25 => {
+            let noted = in_hours(dice, f64::from(400 + *steps));
+            put_figure(app, (who, year), noted, book);
+        }
+        26 | 27 => task = toggle_days(app, who, book),
+        28 => remove_and_add(app, book),
+        29 => without_the_file(apps, dir, year % 2 == 0),
         _ if waiting.is_empty() => {}
         _ => {
             let (at, answer) = waiting.remove(dice.roll(waiting.len()));
@@ -376,81 +570,102 @@ fn number(value: &serde_json::Value) -> f64 {
     value.as_f64().unwrap()
 }
 
-/// The figures of `who` as the files have them, read without the app: the typed ones of the settings
-/// with their days in the history, and those that only the history has.
-fn in_the_files(dir: &Path, who: Person) -> BTreeMap<i32, Noted> {
-    let read = |name: &str| -> serde_json::Value {
-        serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap()
-    };
-    let history = read("pensum_history.json");
-    let (old, person) = match who {
-        Person::Own => (read("settings.json"), &history["own"]),
-        Person::Member(_) => (
-            read("team_settings.json")["members"][0].clone(),
-            &history["members"]["9"],
-        ),
-    };
-    let years = |of: &serde_json::Value| -> Vec<(i32, serde_json::Value)> {
-        let years = of.as_object().into_iter().flatten();
-        years
-            .map(|(year, entry)| (year.parse().unwrap(), entry.clone()))
-            .collect()
-    };
-    let mut found = BTreeMap::new();
-    for (year, entry) in years(&person["carryover"]) {
-        assert_eq!(entry["adopted"], true, "a stored result: {entry}");
-        let days = number(&entry["vacation_days"]);
-        let hours = number(&entry["overtime_hours"]);
-        found.insert(year, Noted::Imported(days, hours));
-    }
-    for (year, entry) in years(&old["carryover"]) {
-        if entry["is_user_defined"] != true {
-            continue;
+/// One of the entries with extra days goes, unless another computer has deleted it already.
+fn forget_extra(page: &mut Page, dir: &Path, who: Person, id: u64) {
+    let person = raw(dir, who);
+    let years = person["extra_vacation"]["years"].as_object();
+    for (year, list) in years.into_iter().flatten() {
+        let mut list = list.as_array().unwrap().iter();
+        if list.any(|entry| entry["id"] == id) {
+            *page.extra.get_mut(&year.parse().unwrap()).unwrap() -= 1;
         }
-        let (vacation, hours) = (
-            number(&entry["holiday_hours"]),
-            number(&entry["overtime_hours"]),
-        );
-        let days = &person["typed_vacation"][year.to_string()];
-        let is_of_entry = days["holiday_hours"] == entry["holiday_hours"];
-        let typed = if is_of_entry {
-            Noted::Typed(number(&days["vacation_days"]), hours)
-        } else {
-            Noted::TypedInHours(vacation, hours)
-        };
-        found.insert(year, typed);
     }
-    for (year, days) in years(&person["typed_vacation"]) {
-        let hours = days["overtime_hours"].as_f64().unwrap_or(f64::NAN);
-        let left = Noted::Typed(number(&days["vacation_days"]), hours);
-        found.entry(year).or_insert(left);
-    }
-    found
+    page.extra.retain(|_, entries| *entries > 0);
 }
 
-/// `app` shows the figures of the `book`.
+/// `who` in `employment.json`, read without the app.
+fn raw(dir: &Path, who: Person) -> serde_json::Value {
+    let file = std::fs::read(dir.join("employment.json")).unwrap();
+    let mut facts: serde_json::Value = serde_json::from_slice(&file).unwrap();
+    match who {
+        Person::Own => facts["own"].take(),
+        Person::Member(id) => facts["members"][id.to_string()].take(),
+    }
+}
+
+fn noted(figure: &serde_json::Value) -> Noted {
+    let vacation = match (figure.get("vacation_days"), figure.get("vacation_hours")) {
+        // Hours of an older version stay as unrounded days when their days are typed as shown.
+        (Some(days), None) => Vacation::Days((number(days) * 1e6).round() / 1e6),
+        (None, Some(hours)) => Vacation::Hours(number(hours)),
+        _ => panic!("{figure}"),
+    };
+    let overtime = number(&figure["overtime_hours"]);
+    match figure["origin"].as_str() {
+        Some("typed") => Noted::Typed(vacation, overtime),
+        Some("imported") => Noted::Imported(vacation, overtime),
+        _ => panic!("{figure}"),
+    }
+}
+
+/// `values` by year, none when the field is left out.
+fn by_years<T>(
+    values: &serde_json::Value,
+    read: impl Fn(&serde_json::Value) -> T,
+) -> BTreeMap<i32, T> {
+    let values = values.as_object().into_iter().flatten();
+    let values = values.map(|(year, value)| (year.parse().unwrap(), read(value)));
+    values.collect()
+}
+
+fn percent_in(value: &serde_json::Value) -> f64 {
+    (number(value) * 100.0).round()
+}
+
+fn in_the_file(dir: &Path, who: Person) -> Page {
+    let person = raw(dir, who);
+    let (pensum, days) = (&person["pensum"], &person["vacation_days_per_year"]);
+    let changes = pensum["changes"].as_object().unwrap().iter();
+    let changes = changes.map(|(day, change)| (day.clone(), percent_in(&change["percentage"])));
+    let mut extra = by_years(&person["extra_vacation"]["years"], |list| {
+        let list = list.as_array().unwrap();
+        assert!(list.iter().all(|entry| entry["days"] == 5.0), "{list:?}");
+        list.len()
+    });
+    extra.retain(|_, entries| *entries > 0);
+    Page {
+        first_work_day: person["first_work_day"].as_str().unwrap().into(),
+        initial: percent_in(&pensum["initial"]),
+        changes: changes.collect(),
+        days: days["initial"].as_u64().unwrap(),
+        days_from: by_years(&days["changes"], |change| change["days"].as_u64().unwrap()),
+        extra,
+        figures: by_years(&person["figures"], noted),
+    }
+}
+
+/// `app` shows the figures of the `book`. What days those in hours are is for the tests of the
+/// calculation.
 fn assert_noted(app: &EasyHarvest, book: &Book, what: &str) {
     for who in BOTH {
-        for (&year, &noted) in &book[place(who)] {
-            let (days, hours) = match noted {
-                Noted::Typed(days, hours) | Noted::Imported(days, hours) => (days, hours),
-                Noted::TypedInHours(vacation, hours) => {
-                    let daily = app.work_hours(who).daily_hours(d(year, 1, 1));
-                    (vacation / daily, hours)
-                }
-            };
+        for (&year, &noted) in &book[place(who)].figures {
+            let (Noted::Typed(vacation, overtime) | Noted::Imported(vacation, overtime)) = noted;
             let found = into(app, who, year);
-            let is_right = is_same(found.0, days) && is_same(found.1, hours);
+            let is_right = is_same(found.1, overtime)
+                && match vacation {
+                    Vacation::Days(days) => is_same(found.0, days),
+                    Vacation::Hours(_) => true,
+                };
             assert!(is_right, "{who:?} {year}: {found:?}, not {noted:?}, {what}");
         }
     }
 }
 
 /// Any numbers do: each is a sequence of its own.
-const CHAMBERS: [u64; 6] = [4, 17, 19, 32, 290, 595];
+const CHAMBERS: [u64; 7] = [4, 17, 19, 32, 290, 595, 1093];
 
 /// Whatever the order, both computers show what the files give once each has looked at them, the
-/// files have the figures that were typed, taken over and not deleted, and neither computer writes
+/// files have the facts that the steps have entered and nothing else, and neither computer writes
 /// any more. The numbers of the test chambers are the seeds.
 #[tokio::test]
 async fn in_any_order_both_show_what_the_files_give() {
@@ -471,16 +686,15 @@ async fn in_any_order_both_show_what_the_files_give() {
 /// of three.
 async fn chamber_of<'a>(seed: u64, dir: &'a Path, url: &'a str, late: &'a Late) -> Chamber<'a> {
     late.lock().unwrap().clear();
-    let mut book = Book::default();
-    // As the first start of both leaves it.
-    easy_harvest_store::schema::write(dir).unwrap();
     let mut apps = two_computers(dir, url).await;
+    let mut book = BOTH.map(|who| in_the_file(dir, who));
     if !seed.is_multiple_of(3) {
         for (who, into) in [(Person::Own, [2022, 2024]), (SAM, [2023, 2024])] {
             let figures = into.map(|year| (year, (4.0, f64::from(year - 1980))));
             take_over(&mut apps[0], who, &figures);
             for (year, (days, hours)) in figures {
-                book[place(who)].insert(year, Noted::Imported(days, hours));
+                let noted = Noted::Imported(Vacation::Days(days), hours);
+                book[place(who)].figures.insert(year, noted);
             }
         }
     }
@@ -489,6 +703,7 @@ async fn chamber_of<'a>(seed: u64, dir: &'a Path, url: &'a str, late: &'a Late) 
         url,
         late,
         apps,
+        old: OldVersion::start(dir),
         waiting: Waiting::new(),
         book,
         steps: 0,
@@ -519,7 +734,7 @@ async fn run_chamber(seed: u64, url: &str, late: &Late) {
     let settled = files(dir.path());
     let what = format!("chamber {seed}: {log:?}");
     for who in BOTH {
-        let found = in_the_files(dir.path(), who);
+        let found = in_the_file(dir.path(), who);
         assert_eq!(found, chamber.book[place(who)], "{who:?}, {what}");
     }
     let right = from_the_files(&chamber).await;

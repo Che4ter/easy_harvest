@@ -151,8 +151,7 @@ pub fn save(settings: &Settings) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use easy_harvest_core::holidays::{YearCarryover, effective_holiday_days};
-    use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
+    use easy_harvest_core::holidays::YearCarryover;
 
     #[test]
     fn defaults_use_the_default_data_folder() {
@@ -241,28 +240,17 @@ mod tests {
             account_id: "12345".into(),
             data_dir: dir.path().to_path_buf(),
             total_weekly_hours: 41.0,
-            work_percentage: 0.8,
-            carryover,
+            old_work_percentage: 0.8,
+            old_carryover: carryover,
             ..Default::default()
         };
         save(&settings).expect("save failed");
 
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.account_id, "12345");
-        assert_eq!(loaded.work_percentage, 0.8);
-        assert_eq!(loaded.carryover[&2026].overtime_hours, 5.5);
-        let hours = WorkHours {
-            weekly: loaded.total_weekly_hours,
-            pensum: Pensum::constant(Percentage::new(loaded.work_percentage).unwrap()),
-        };
-        let carried = loaded.carryover[&2026].vacation_days(2026, &hours);
-        let days = effective_holiday_days(
-            loaded.total_holiday_days_per_year,
-            loaded.first_work_day,
-            carried,
-            2026,
-        );
-        assert!((days - 27.0).abs() < 1e-9);
+        assert_eq!(loaded.old_work_percentage, 0.8);
+        assert_eq!(loaded.old_carryover[&2026].overtime_hours, 5.5);
+        assert_eq!(loaded.old_carryover[&2026].holiday_hours, 13.12);
         assert_eq!(loaded.data_dir, dir.path());
     }
 
@@ -281,7 +269,7 @@ mod tests {
         let loaded = load(dir.path()).0;
         assert_eq!(loaded.account_id, "999");
         assert_eq!(loaded.total_weekly_hours, 41.0);
-        assert_eq!(loaded.work_percentage, 1.0);
-        assert!(loaded.carryover.is_empty());
+        assert_eq!(loaded.old_work_percentage, 1.0);
+        assert!(loaded.old_carryover.is_empty());
     }
 }

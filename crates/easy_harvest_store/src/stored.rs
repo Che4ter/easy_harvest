@@ -327,11 +327,11 @@ mod tests {
             ts.members.push(TeamMember {
                 harvest_user_id: 42,
                 display_name: "Gian Luca's Report".into(),
-                work_percentage: 1.0,
-                total_holiday_days_per_year: 25,
+                old_work_percentage: 1.0,
+                old_vacation_days_per_year: 25,
                 holiday_task_ids: vec![],
-                first_work_day: None,
-                carryover,
+                old_first_work_day: None,
+                old_carryover: carryover,
                 overtime_adjustments: OvertimeAdjustmentStore::default(),
             });
             Tracked::from(ts).save(dir.path()).unwrap();
@@ -343,7 +343,7 @@ mod tests {
                 "Gian Luca's Report"
             );
             assert_eq!(
-                loaded.member(42).unwrap().carryover[&2026].overtime_hours,
+                loaded.member(42).unwrap().old_carryover[&2026].overtime_hours,
                 3.5
             );
         }

@@ -453,7 +453,7 @@ async fn each_day_of_a_range_has_the_hours_of_its_pensum() {
     let (mut app, log) = form_2026(dir.path(), "30.06.2026", "01.07.2026", &[]);
     let from = d("2026-07-01");
     let percentage = Percentage::new(0.8).unwrap();
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let own = history.own.as_mut().unwrap();
         own.pensum.changes.insert(from, PensumChange { percentage });
     })
@@ -466,7 +466,7 @@ async fn each_day_of_a_range_has_the_hours_of_its_pensum() {
 async fn days_before_the_first_work_day_are_not_booked() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log) = form_2026(dir.path(), "23.12.2026", "28.12.2026", &[]);
-    app.settings.first_work_day = Some(d("2026-12-24"));
+    app.own_mut().first_work_day = Some(d("2026-12-24"));
     run(&mut app, submit()).await;
     assert_booked(&log, &[("2026-12-24", 4.1), ("2026-12-28", 8.2)]);
 }
@@ -487,7 +487,7 @@ async fn a_booked_half_holiday_is_full_with_half_a_day() {
 async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balance() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log) = form_2026(dir.path(), "23.12.2026", "28.12.2026", &[]);
-    app.settings.first_work_day = Some(d("2026-12-23"));
+    app.own_mut().first_work_day = Some(d("2026-12-23"));
     run(&mut app, submit()).await;
     let booked = posted(&log);
     let entries: Vec<TimeEntry> = booked
@@ -591,7 +591,7 @@ fn the_buttons_show_the_hours_of_a_single_booked_date() {
     // A Sunday, a holiday and a day before the first work day book nothing.
     assert_eq!(labels(&mut app, "27.12.2026", ""), without_hours());
     assert_eq!(labels(&mut app, "25.12.2026", ""), without_hours());
-    app.settings.first_work_day = Some(d("2026-06-02"));
+    app.own_mut().first_work_day = Some(d("2026-06-02"));
     assert_eq!(labels(&mut app, "01.06.2026", ""), without_hours());
     assert_eq!(labels(&mut app, "", ""), without_hours());
 }
@@ -601,7 +601,7 @@ fn the_buttons_of_a_range_show_no_hours() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = form_2026(dir.path(), "", "", &[]);
     let percentage = Percentage::new(0.8).unwrap();
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let own = history.own.as_mut().unwrap();
         let change = PensumChange { percentage };
         own.pensum.changes.insert(d("2026-06-01"), change);
@@ -627,7 +627,7 @@ fn the_buttons_of_a_range_show_no_hours() {
 fn a_range_before_the_first_work_day_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log) = form_2026(dir.path(), "01.06.2026", "03.06.2026", &[]);
-    app.settings.first_work_day = Some(d("2026-06-04"));
+    app.own_mut().first_work_day = Some(d("2026-06-04"));
     drop(app.update(submit()));
     assert_eq!(
         app.vacation.form.as_ref().unwrap().error.as_deref(),

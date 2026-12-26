@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::{Clock, Message, NavMsg, WorkDayMsg};
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::work_day::{DayEnd, WorkDay};
 use easy_harvest_core::time::{Time, Timestamp, UtcOffset};
 use std::path::Path;
@@ -184,6 +185,7 @@ fn a_month_of_the_folder_before_is_not_missing_in_the_new_one() {
     let mut of_december = WorkDayStore::empty(2024, 12);
     of_december.set(ended(december, 8, 17));
     of_december.save(new.path()).unwrap();
+    easy_harvest_store::settings::save(&Settings::new(new.path().to_path_buf())).unwrap();
     app.settings_form.data_dir_input = new.path().display().to_string();
     let pointer = old.path().join("bootstrap.json");
     assert!(app.change_data_folder_now(&pointer).is_some());

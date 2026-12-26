@@ -3,12 +3,13 @@
 
 use crate::app::Notices;
 use crate::app::Topic;
-use crate::app::pensum::Changer;
+use crate::app::pensum::{Beside, BesideProblem, Changer};
 use std::path::Path;
 
 use super::profile::field_text;
 use super::schema::{FolderProblem, begin_folder};
 use super::setup::{self, FolderState, SetupStart};
+use super::stores::problems_beside;
 use super::{
     BootstrapConfig, Favorites, OvertimeAdjustmentStore, PensumState, ProjectTrackingPageState,
     SettingsFormState, SettingsWrites, Templates, WorkDayStore, midnight,
@@ -121,9 +122,9 @@ pub(super) fn load_start(
     (stores, start)
 }
 
-/// Give the bootstrap's data directory its number, load every start-up store below it, record
-/// today as the first day of splitting, then run the midnight split on the
-/// loaded work days at `now` in `zone`. The first day of splitting is saved
+/// Give the bootstrap's data directory the number of this version in place of a lower one, load every
+/// start-up store below it, record today as the first day of splitting, then run the midnight split
+/// on the loaded work days at `now` in `zone`. The first day of splitting is saved
 /// only when `settings.json` was read; a missing file gets it with the
 /// setup's save, and an unreadable or corrupt file is never written here.
 /// `bootstrap_problem` is the problem of the bootstrap load, which happens
@@ -149,11 +150,14 @@ pub(super) fn load_startup_stores(
     } else {
         easy_harvest_store::settings::seen(&settings)
     };
-    match file {
-        SettingsFile::Found | SettingsFile::Missing => {}
-        SettingsFile::Corrupt(corrupt) => problems.push(corrupt.into()),
-        SettingsFile::Unreadable(e) => {
-            notices.add(Topic::SettingsRead, format!("Failed to read settings: {e}"));
+    let mut beside = Vec::new();
+    if let Some(why) = settings_problem(file) {
+        beside.push(BesideProblem::new(Beside::Settings, &why));
+        match why {
+            LoadProblem::Unreadable(e) => {
+                notices.add(Topic::SettingsRead, format!("Failed to read settings: {e}"));
+            }
+            corrupt @ LoadProblem::Corrupt(_) => problems.push(corrupt),
         }
     }
     if settings.mark_split_since(today)
@@ -180,10 +184,12 @@ pub(super) fn load_startup_stores(
     problems.extend(problem);
     let (overtime_adjustments, problem) =
         Tracked::<OvertimeAdjustmentStore>::load(&settings.data_dir);
+    let (team_settings, team_problem) = Tracked::<TeamSettings>::load(&settings.data_dir);
+    beside.extend(problems_beside(problem.as_ref(), team_problem.as_ref()));
     problems.extend(problem);
-    let (team_settings, problem) = Tracked::<TeamSettings>::load(&settings.data_dir);
-    problems.extend(problem);
-    let pensum = PensumState::load(&settings, found);
+    problems.extend(team_problem);
+    let mut pensum = PensumState::load(&settings, &team_settings, found);
+    pensum.beside = beside;
     let (split, midnight) = midnight::split_at_startup(
         &settings,
         &mut work_day_store,
@@ -210,6 +216,14 @@ pub(super) fn load_startup_stores(
         pensum,
         midnight,
         notices: all,
+    }
+}
+
+fn settings_problem(file: SettingsFile) -> Option<LoadProblem> {
+    match file {
+        SettingsFile::Found | SettingsFile::Missing => None,
+        SettingsFile::Corrupt(corrupt) => Some(LoadProblem::Corrupt(corrupt)),
+        SettingsFile::Unreadable(e) => Some(LoadProblem::Unreadable(e)),
     }
 }
 
@@ -314,7 +328,7 @@ pub(super) fn join_notices(mut notices: Notices, logging_notice: Option<&str>) -
     notices
 }
 
-/// Settings-page inputs prefilled from the loaded settings.
+/// Settings-page inputs prefilled from the loaded settings. The profile follows with the facts.
 pub(super) fn initial_settings_form(
     settings: &Settings,
     today: Date,
@@ -322,15 +336,9 @@ pub(super) fn initial_settings_form(
 ) -> SettingsFormState {
     let init_data_dir = settings.data_dir.display().to_string();
     let init_weekly = field_text(settings.total_weekly_hours);
-    let init_holidays = settings.total_holiday_days_per_year.to_string();
-    let init_first_work_day = settings
-        .first_work_day
-        .map_or_default(easy_harvest_core::time::Date::swiss);
     let init_web_address = settings.harvest_web_address.clone().unwrap_or_default();
     SettingsFormState {
         weekly_hours_input: init_weekly,
-        holidays_input: init_holidays,
-        first_work_day_input: init_first_work_day,
         holiday_view_year: today.year(),
         data_dir_input: init_data_dir,
         web_address_input: init_web_address,

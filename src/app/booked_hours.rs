@@ -223,6 +223,7 @@ impl EasyHarvest {
             _ if self.harvest_user_id.is_none() => Task::none(),
             Page::Stats if self.stats.stale => self.load_stats(),
             Page::Team if self.team.stale => self.on_team_refresh(),
+            Page::Team => self.load_failed_cards(),
             _ => Task::none(),
         }
     }

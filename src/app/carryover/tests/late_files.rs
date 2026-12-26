@@ -9,7 +9,7 @@ use easy_harvest_store::Tracked;
 const SETTINGS: &str = "settings.json";
 const TEAM: &str = "team_settings.json";
 const ADJUSTMENTS: &str = "overtime_adjustments.json";
-const HISTORY: &str = "pensum_history.json";
+const FACTS: &str = "employment.json";
 
 /// The app as a real start on `date` leaves it, with the past years loaded.
 pub(super) async fn started(dir: &Path, url: &str, date: Date) -> EasyHarvest {
@@ -30,7 +30,7 @@ pub(super) async fn started(dir: &Path, url: &str, date: Date) -> EasyHarvest {
     app.team_settings = stores.team_settings;
     app.overtime_adjustments = stores.overtime_adjustments;
     app.pensum = stores.pensum;
-    app.start_with_loaded_history();
+    app.start_with_loaded_facts();
     load_years(&mut app).await;
     app
 }
@@ -63,16 +63,17 @@ pub(super) fn old_folder(url: &str) -> tempfile::TempDir {
         ..Default::default()
     };
     let carryover: BTreeMap<_, _> = years.map(|year| (year, kept(year))).collect();
-    app.settings.carryover = carryover.clone();
-    app.settings.work_percentage = 0.8;
+    app.settings.old_first_work_day = d(2021, 1, 1).into();
+    app.settings.old_carryover = carryover.clone();
+    app.settings.old_work_percentage = 0.8;
     let sam = &mut app.team_settings.members[0];
-    sam.carryover = carryover;
-    sam.work_percentage = 0.8;
+    sam.old_carryover = carryover;
+    sam.old_work_percentage = 0.8;
     for who in BOTH {
         push_adjustment(&mut app, dir.path(), who, 2021);
     }
     easy_harvest_store::settings::save(&app.settings).unwrap();
-    assert!(!dir.path().join(HISTORY).exists());
+    assert!(!dir.path().join(FACTS).exists());
     dir
 }
 
@@ -187,7 +188,7 @@ async fn calculated(dir: tempfile::TempDir, url: &str) -> (tempfile::TempDir, Fi
 async fn figures_of_this_version_come_back_in_whatever_order_its_files_arrive() {
     let url = harvest();
     let folder = async || calculated(old_folder(&url), &url).await;
-    let files = [SETTINGS, TEAM, ADJUSTMENTS, HISTORY];
+    let files = [SETTINGS, TEAM, ADJUSTMENTS, FACTS];
     Box::pin(in_every_order(folder, &files, 1, &url)).await;
 }
 
@@ -196,7 +197,7 @@ async fn figures_of_this_version_come_back_in_whatever_order_its_files_arrive() 
 async fn figures_of_this_version_come_back_when_the_settings_come_first() {
     let url = harvest();
     let folder = async || calculated(old_folder(&url), &url).await;
-    let files = [TEAM, ADJUSTMENTS, HISTORY];
+    let files = [TEAM, ADJUSTMENTS, FACTS];
     Box::pin(in_every_order(folder, &files, 4, &url)).await;
 }
 
@@ -204,6 +205,6 @@ async fn figures_of_this_version_come_back_when_the_settings_come_first() {
 async fn figures_of_this_version_come_back_for_a_member_without_own_tasks() {
     let url = harvest();
     let folder = async || calculated(old_folder_without_tasks_of_sam(&url), &url).await;
-    let files = [SETTINGS, TEAM, ADJUSTMENTS, HISTORY];
+    let files = [SETTINGS, TEAM, ADJUSTMENTS, FACTS];
     Box::pin(in_every_order(folder, &files, 1, &url)).await;
 }

@@ -4,6 +4,7 @@ use super::extra_vacation::give;
 use super::two_computers::two_computers;
 use super::typed::{delete, type_in_form};
 use super::*;
+use crate::app::pensum::tests::FACTS;
 
 fn file(dir: &Path, name: &str) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(dir.join(name)).unwrap()).unwrap()
@@ -35,47 +36,22 @@ fn assert_entitlement(app: &EasyHarvest, days: f64) {
     assert!((found - days).abs() < 1e-9, "{found} instead of {days}");
 }
 
-/// v1.13.0 types `hours` of vacation for `year`: it knows only the old field.
-fn type_in_v1_13_0(dir: &Path, year: &str, hours: f64) {
-    edit_file(dir, "settings.json", |settings| {
-        settings["carryover"][year]["holiday_hours"] = hours.into();
-        settings["carryover"][year]["is_user_defined"] = true.into();
-    });
-}
-
 fn look_at_files(app: &mut EasyHarvest) {
     drop(app.follow_other_computers_on_page());
 }
 
+/// Nothing is written for older versions: they go on with what their fields had.
 #[test]
-fn typed_days_are_kept_beside_the_hours_older_versions_read() {
+fn typed_days_are_in_the_file_of_the_facts_alone() {
     let dir = tempfile::tempdir().unwrap();
+    let before = chell(dir.path()).settings;
     let app = with_three_days(dir.path());
-    let entry = &file(dir.path(), "settings.json")["carryover"]["2026"];
-    let hours = entry["holiday_hours"].as_f64().unwrap();
-    assert!((hours - 15.12).abs() < 1e-9, "{hours}");
-    assert_eq!(entry["overtime_hours"], 12.5);
-    assert_eq!(entry["is_user_defined"], true);
-    assert_eq!(entry.as_object().unwrap().len(), 3, "no new field");
-    let history = file(dir.path(), "pensum_history.json");
-    assert_eq!(
-        history["own"]["typed_vacation"],
-        serde_json::json!({"2026": {"vacation_days": 3.0, "holiday_hours": hours, "overtime_hours": 12.5}})
-    );
+    let entry = &file(dir.path(), FACTS)["own"]["figures"]["2026"];
+    let expected =
+        serde_json::json!({ "origin": "typed", "vacation_days": 3.0, "overtime_hours": 12.5 });
+    assert_eq!(*entry, expected);
+    assert_eq!(app.settings.old_carryover, before.old_carryover);
     assert_entitlement(&app, 28.0);
-}
-
-#[test]
-fn an_older_version_keeps_the_days_until_it_types_other_hours() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = with_three_days(dir.path());
-    // It writes the same numbers, perhaps with fewer digits.
-    type_in_v1_13_0(dir.path(), "2026", 15.12);
-    look_at_files(&mut app);
-    assert_entitlement(&app, 28.0);
-    type_in_v1_13_0(dir.path(), "2026", 25.2);
-    look_at_files(&mut app);
-    assert_entitlement(&app, 30.0);
 }
 
 #[test]
@@ -83,7 +59,7 @@ fn typed_days_stay_when_the_pensum_the_week_and_all_years_are_corrected() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_three_days(dir.path());
     drop(set_in_force(&mut app, Person::Own, "100"));
-    assert_eq!(app.pensum_today(Person::Own), pct(100.0));
+    assert_eq!(app.known_pensum(Person::Own), pct(100.0));
     assert_entitlement(&app, 28.0);
     let listed = app.pensum_follow_up(Person::Own).unwrap().by_hand;
     let line = "Carryover 2025 \u{2192} 2026: 3.00d (25.20h) vacation, +12.50h overtime";
@@ -105,76 +81,46 @@ fn deleting_removes_the_days_and_the_hours() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_three_days(dir.path());
     delete(&mut app, Person::Own, 2026);
-    let own = &file(dir.path(), "pensum_history.json")["own"];
-    assert_eq!(own.get("typed_vacation"), None);
-    let carryover = &file(dir.path(), "settings.json")["carryover"];
-    assert_eq!(carryover.get("2026"), None);
+    let own = &file(dir.path(), FACTS)["own"];
+    assert_eq!(own["figures"], serde_json::json!({}));
     assert_entitlement(&app, 25.0);
 }
 
-/// A folder in place of the file: nothing can be saved there.
-fn block(dir: &Path, name: &str) -> Vec<u8> {
-    let before = std::fs::read(dir.join(name)).unwrap();
-    std::fs::remove_file(dir.join(name)).unwrap();
-    std::fs::create_dir(dir.join(name)).unwrap();
-    before
-}
-
-/// Types 4 days in the form, which cannot be saved.
-fn fail_to_type(app: &mut EasyHarvest) {
-    let form = &mut app.settings_form;
-    form.carryover_year_input = "2026".into();
-    form.carryover_holiday_input = "4".into();
-    form.carryover_overtime_input = "0".into();
-    form.carryover_overwrite_confirm = Some(2026);
-    drop(app.update(Message::Settings(SettingsMsg::CarryoverSave)));
-    let error = app.settings_form.carryover_error.as_ref().unwrap();
-    assert!(error.starts_with("Save failed: "), "{error}");
-    assert_eq!(app.settings_form.carryover_holiday_input, "4");
-}
-
+/// Something else has the file open: the form says so, and what is saved stays shown.
 #[test]
-fn a_history_that_cannot_be_saved_leaves_the_settings_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = chell(dir.path());
-    let settings = std::fs::read(dir.path().join("settings.json")).unwrap();
-    block(dir.path(), "pensum_history.json");
-    fail_to_type(&mut app);
-    assert_eq!(
-        std::fs::read(dir.path().join("settings.json")).unwrap(),
-        settings
-    );
-}
+fn a_locked_file_leaves_the_figures_of_the_file() {
+    for locked in [FACTS, "schema.json"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = with_three_days(dir.path());
+        let path = dir.path().join(locked);
+        let before = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let form = &mut app.settings_form;
+        form.carryover_year_input = "2026".into();
+        form.carryover_holiday_input = "4".into();
+        form.carryover_overtime_input = "0".into();
+        form.carryover_overwrite_confirm = Some(2026);
+        drop(app.update(Message::Settings(SettingsMsg::CarryoverSave)));
+        let error = app.settings_form.carryover_error.as_ref().unwrap();
+        assert!(error.starts_with("Save failed: "), "{error}");
+        assert_eq!(app.settings_form.carryover_holiday_input, "4");
+        assert_carried(&app, Person::Own, 2026, 3.0, 12.5);
 
-/// 3 days are typed at 60 % already, the pensum was corrected to 100 %, and now 4 days are typed.
-#[test]
-fn settings_that_cannot_be_saved_leave_every_figure_as_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = with_three_days(dir.path());
-    drop(set_in_force(&mut app, Person::Own, "100"));
-    let settings = block(dir.path(), "settings.json");
-    fail_to_type(&mut app);
-    assert_carried(&app, Person::Own, 2026, 3.0, 12.5);
-    // The next start reads the same.
-    std::fs::remove_dir(dir.path().join("settings.json")).unwrap();
-    std::fs::write(dir.path().join("settings.json"), settings).unwrap();
-    app.reload_history();
-    assert_carried(&app, Person::Own, 2026, 3.0, 12.5);
-}
+        delete(&mut app, Person::Own, 2026);
+        let told = app.notices.text().unwrap();
+        assert!(told.contains("Failed to save"), "{told}");
+        assert_carried(&app, Person::Own, 2026, 3.0, 12.5);
 
-/// The app closes before the settings can be saved, and the entry is still there at the next start.
-#[test]
-fn an_entry_that_could_not_be_deleted_keeps_its_days() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = with_three_days(dir.path());
-    drop(set_in_force(&mut app, Person::Own, "100"));
-    block(dir.path(), "settings.json");
-    delete(&mut app, Person::Own, 2026);
-    let banner = app.notices.text().unwrap();
-    assert!(banner.contains("Failed to save settings"), "{banner}");
-    assert_carried(&app, Person::Own, 2026, 3.0, 12.5);
-    app.reload_history();
-    assert_carried(&app, Person::Own, 2026, 3.0, 12.5);
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, before).unwrap();
+        for _ in 0..2 {
+            // The second press is the answer to the question about the year.
+            drop(app.update(Message::Settings(SettingsMsg::CarryoverSave)));
+        }
+        assert_eq!(app.settings_form.carryover_error, None);
+        assert_carried(&app, Person::Own, 2026, 4.0, 0.0);
+    }
 }
 
 /// The entitlement with its extra and its carried days, as the vacation page has them.
@@ -213,7 +159,6 @@ fn after(days: f64) -> [(f64, f64); 4] {
     [(0.0, 1.0), (days, 9.0), (days, 10.0), (days, 11.0)]
 }
 
-/// v1.13.0 keeps the file of the settings, and never the days.
 #[tokio::test]
 async fn the_years_after_typed_days_follow_on_both_computers() {
     let dir = tempfile::tempdir().unwrap();
@@ -224,19 +169,6 @@ async fn the_years_after_typed_days_follow_on_both_computers() {
         for app in &apps {
             assert_carried_into_all(app, Person::Own, after(days.parse().unwrap()));
         }
-    }
-    // The same hours, typed as other days at another pensum.
-    let mut there = easy_harvest_store::pensum_history::load(dir.path()).0;
-    let own = there.own.as_mut().unwrap();
-    own.typed_vacation.get_mut(&2023).unwrap().vacation_days = 6.0;
-    there.save(dir.path()).unwrap();
-    look(&mut apps[0]).await;
-    assert_carried_into_all(&apps[0], Person::Own, after(6.0));
-    // 16.4 h are 2 days.
-    type_in_v1_13_0(dir.path(), "2023", 16.4);
-    for app in &mut apps {
-        look(app).await;
-        assert_carried_into_all(app, Person::Own, after(2.0));
     }
 }
 
@@ -253,32 +185,10 @@ async fn a_corrected_pensum_changes_the_hours_and_not_the_days_of_the_years_afte
     load_years(&mut app).await;
     type_in_form(&mut app, 2023, "3", "9");
     drop(set_in_force(&mut app, Person::Own, "60"));
-    assert_eq!(app.work_hours(Person::Own).pensum, part_time);
+    assert_eq!(app.known_hours(Person::Own).pensum, part_time);
     assert_carried_into_all(&app, Person::Own, after(3.0));
     app.on_carryover_reset(Person::Own);
     assert_carried_into_all(&app, Person::Own, after(3.0));
-}
-
-/// An older version has typed other hours meanwhile, which only this computer has seen. What is
-/// changed here is something else, and the days typed there after that count.
-#[tokio::test]
-async fn days_typed_over_the_hours_of_an_older_version_stay() {
-    let dir = tempfile::tempdir().unwrap();
-    let [mut here, mut there] = two_computers(dir.path(), &one_hour_more(25).0).await;
-    type_in_form(&mut here, 2022, "1", "9");
-    type_in_v1_13_0(dir.path(), "2022", 20.0);
-    for app in [&mut here, &mut there] {
-        look_at_files(app);
-    }
-    type_in_form(&mut there, 2022, "1", "9");
-    give(&mut here, Person::Own, 2023, 5.0);
-    here.fill_profile_form();
-    here.settings_form.weekly_hours_input = "40".into();
-    drop(here.update(Message::Settings(SettingsMsg::SaveProfile)));
-    for app in [&mut here, &mut there] {
-        look_at_files(app);
-        assert_eq!(into(app, Person::Own, 2022), (1.0, 9.0));
-    }
 }
 
 /// Another week or another pensum entered here changes no figure, so it is no newer figure either.
@@ -299,7 +209,7 @@ async fn another_week_here_leaves_what_was_typed_or_deleted_there() {
         for app in [&mut here, &mut there] {
             look(app).await;
             assert!(is_same(app.settings.total_weekly_hours, 40.0));
-            let known = app.employment_of(Person::Own).unwrap();
+            let known = app.facts_of(Person::Own).unwrap().clone();
             assert_eq!(known.figures.contains_key(&2022), typed.is_some());
             if typed.is_some() {
                 assert_eq!(into(app, Person::Own, 2022), (1.0, 7.0));
@@ -311,23 +221,22 @@ async fn another_week_here_leaves_what_was_typed_or_deleted_there() {
 /// The screen still shows the 3 days of before, and the user enters them once more.
 #[tokio::test]
 async fn the_same_days_typed_again_replace_what_came_in_between() {
-    let other_days = |_: &Path, there: &mut EasyHarvest| type_in_form(there, 2023, "6", "9");
-    let other_hours = |dir: &Path, _: &mut EasyHarvest| type_in_v1_13_0(dir, "2023", 16.4);
-    let deleted = |_: &Path, there: &mut EasyHarvest| delete(there, Person::Own, 2023);
-    let changes: [fn(&Path, &mut EasyHarvest); 3] = [other_days, other_hours, deleted];
+    let other_days = |there: &mut EasyHarvest| type_in_form(there, 2023, "6", "9");
+    let deleted = |there: &mut EasyHarvest| delete(there, Person::Own, 2023);
+    let changes: [fn(&mut EasyHarvest); 2] = [other_days, deleted];
     for (n, change) in changes.into_iter().enumerate() {
         let dir = tempfile::tempdir().unwrap();
         let [mut here, mut there] = two_computers(dir.path(), &one_hour_more(25).0).await;
         type_in_form(&mut here, 2023, "3", "9");
         look(&mut there).await;
-        change(dir.path(), &mut there);
+        change(&mut there);
         type_in_form(&mut here, 2023, "3", "9");
         look(&mut there).await;
         for app in [&here, &there] {
             assert_carried_into_all(app, Person::Own, after(3.0));
         }
-        let history = file(dir.path(), "pensum_history.json");
-        let days = &history["own"]["typed_vacation"]["2023"]["vacation_days"];
+        let history = file(dir.path(), "employment.json");
+        let days = &history["own"]["figures"]["2023"]["vacation_days"];
         assert_eq!(days, 3.0, "{n}");
     }
 }
@@ -344,13 +253,15 @@ async fn another_figure_leaves_those_taken_over_after_it() {
             is_user_defined,
             ..Default::default()
         };
-        app.settings.carryover = BTreeMap::from([
+        app.settings.old_first_work_day = Date::new(2021, 1, 1);
+        app.settings.old_carryover = BTreeMap::from([
             (2022, into(0.0, 1.0, false)),
             (2023, into(3.0, 9.0, true)),
             (2024, into(7.0, 70.0, false)),
             (2025, into(8.0, 80.0, false)),
         ]);
-        app.change_history(|_| {}).unwrap();
+        app.import_again();
+        app.write_facts();
         app.save_settings().unwrap();
 
         drop(app.on_carryover_edit(2023));
@@ -363,8 +274,20 @@ async fn another_figure_leaves_those_taken_over_after_it() {
         assert_carried_into_all(&app, Person::Own, expected);
         let is_other = (days, hours) != ("3", "9");
         assert_eq!(app.notices.text().is_some(), is_other, "{days} {hours}");
-        let history = file(dir.path(), "pensum_history.json");
-        let kept = &history["own"]["typed_vacation"]["2023"]["vacation_days"];
-        assert_eq!(kept, typed.0, "kept in days now");
     }
+}
+
+/// v1.13.0 stored the hours that somebody typed: 13.12 are 2 days at 80 %.
+#[test]
+fn a_typed_figure_saved_untouched_keeps_its_hours() {
+    let dir = crate::app::pensum::tests::old_folder();
+    let mut app = crate::app::pensum::tests::started_on(dir.path(), d(2025, 1, 15));
+    let before = app.facts_of(Person::Own).unwrap().figures[&2024];
+    assert_eq!(before.vacation, CarriedVacation::Hours(13.12));
+    drop(app.on_carryover_edit(2024));
+    assert_eq!(app.settings_form.carryover_holiday_input, "2");
+    drop(app.update(Message::Settings(SettingsMsg::CarryoverSave)));
+    assert_eq!(app.settings_form.carryover_error, None);
+    assert_eq!(app.facts_of(Person::Own).unwrap().figures[&2024], before);
+    assert_eq!(app.notices.text(), None);
 }

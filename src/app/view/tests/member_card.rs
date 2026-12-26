@@ -10,8 +10,8 @@ use crate::app::{
     TeamMsg,
 };
 use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::state::employment::{CarriedVacation, Figure, FigureOrigin};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
 
 const THEIR_DAY: &str =
     "The day they started, or 1 January of the year from which the app shall count.";
@@ -23,6 +23,7 @@ pub(super) fn with_wheatley(dir: &std::path::Path) -> EasyHarvest {
     app.page = Page::Settings;
     app.settings.team_lead_mode = true;
     app.team_settings.members.push(team_member(9, "Wheatley"));
+    app.know_everybody();
     app
 }
 
@@ -47,13 +48,7 @@ async fn a_member_without_a_start_day_has_a_text_until_one_is_saved() {
     ))));
     assert_eq!(count(&shown(&app).await, NO_START), 1, "it is only typed");
     drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(9))));
-    assert!(
-        app.team_settings
-            .member(9)
-            .unwrap()
-            .first_work_day
-            .is_some()
-    );
+    assert!(app.first_work_day(Person::Member(9)).is_some());
     assert_eq!(count(&shown(&app).await, NO_START), 0);
 }
 
@@ -99,14 +94,14 @@ async fn the_text_is_only_there_while_nothing_is_carried_into_this_year() {
     let mut app = with_wheatley(dir.path());
     let this = app.now.date().year();
     for (into, days, times) in [(this - 1, 3.0, 1), (this, 0.0, 1), (this, 3.0, 0)] {
-        app.change_history(|history| {
+        app.write_facts_with(|history| {
             let wheatley = entry_mut(history, Person::Member(9)).unwrap();
-            let result = ComputedCarryover {
-                vacation_days: days,
+            let result = Figure {
+                origin: FigureOrigin::Imported,
+                vacation: CarriedVacation::Days(days),
                 overtime_hours: 0.0,
-                adopted: true,
             };
-            wheatley.carryover = [(into, result)].into();
+            wheatley.figures = [(into, result)].into();
         })
         .unwrap();
         let texts = shown(&app).await;
@@ -121,8 +116,8 @@ async fn the_start_day_is_explained_as_in_the_settings() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_wheatley(dir.path());
     let start = easy_harvest_core::time::Date::new(2025, 1, 1);
-    app.team_settings.member_mut(9).unwrap().first_work_day = start;
-    app.settings.first_work_day = start;
+    app.known_mut(Person::Member(9)).first_work_day = start;
+    app.own_mut().first_work_day = start;
     let own = "The day you started, or 1 January of the year from which the app shall count.";
     for width in [480.0, 520.0] {
         let texts = texts_in(app.view(iced::window::Id::unique()), width).await;
@@ -143,9 +138,8 @@ async fn overtime_has_two_decimals_on_every_page() {
         overtime_hours: 12.46,
         ..Default::default()
     };
-    app.settings.carryover.insert(2025, carryover.clone());
-    let wheatley = app.team_settings.member_mut(9).unwrap();
-    wheatley.carryover.insert(2025, carryover);
+    app.put_old_figure(Person::Own, 2025, carryover.clone());
+    app.put_old_figure(Person::Member(9), 2025, carryover);
     let texts = shown(&app).await;
     assert_eq!(count(&texts, "+12.46h"), 1, "{texts:?}");
     assert_eq!(count(&texts, "+12.46h OT"), 1, "{texts:?}");

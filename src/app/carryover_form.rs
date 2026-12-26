@@ -3,10 +3,11 @@
 
 use std::ops::RangeInclusive;
 
-use super::profile::{ProfileSaveError, field_text, field_value};
+use super::pensum::FactsSaveError;
+use super::profile::{field_text, field_value};
 use super::{EasyHarvest, Message, Person, Task};
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::state::employment::{CarriedVacation, Figure, FigureOrigin};
-use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::typed;
 
 #[cfg(test)]
@@ -232,14 +233,17 @@ impl EasyHarvest {
     ///
     /// # Errors
     ///
-    /// As [`Self::store_own_facts`]. Every figure stays as it was.
-    fn save_typed_carryover(&mut self, typed: &BroughtAlong) -> Result<(), ProfileSaveError> {
+    /// As [`Self::change_facts`]. Every figure stays as it was.
+    fn save_typed_carryover(&mut self, typed: &BroughtAlong) -> Result<(), FactsSaveError> {
         let year = typed.year;
+        // One that is saved as it was keeps the hours of an older version, which count with the
+        // pensum.
         let is_change = self.typed_before(year) != Some(typed.carried());
-        let known = self.employment_of(Person::Own);
-        let mut known = known.ok_or_else(|| self.without_facts())?;
-        known.figures.insert(year, typed.figure());
-        self.store_own_facts(&known, |_| {})?;
+        self.change_facts(Person::Own, |known| {
+            if is_change {
+                known.figures.insert(year, typed.figure());
+            }
+        })?;
         if is_change {
             self.note_not_counted(Person::Own, year..=year);
         }

@@ -34,6 +34,7 @@ pub(crate) fn view<'a>(
         Load::Loading => loading("Loading overtime…"),
         Load::LoadingYears => loading(LOADING_YEARS),
         Load::NotLoaded => figures_of(note, empty_card(muted("Not loaded.").into()), None),
+        Load::NoEntry(why) => figures_of(note, empty_card(muted(why).into()), None),
         Load::YearsMissing => {
             let refresh = Message::Stats(StatsMsg::Refresh);
             figures_of(note, empty_card(years_missing(refresh, Ground::Card)), None)

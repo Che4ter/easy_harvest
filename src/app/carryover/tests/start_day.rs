@@ -7,10 +7,10 @@ use super::typed::type_in_form;
 use super::*;
 use crate::app::drawn::{shown, texts_of};
 
-const JULY: &str = "2021-07-01";
+pub(super) const JULY: &str = "2021-07-01";
 
 /// Everyone began in July 2021, works one hour too much a year and takes no vacation.
-fn harvest() -> String {
+pub(super) fn harvest() -> String {
     let full_time = Pensum::constant(pct(100.0));
     let of_year = move |year: i32| {
         let mut list = worked(&full_time, year, 0.0, 0);
@@ -26,18 +26,20 @@ fn harvest() -> String {
     stub(move |request, _| by_year(request, &of_year)).0
 }
 
-/// Another program writes `day` as the start day of everyone.
-fn write_start_day(dir: &Path, day: Option<&str>) {
+/// v1.13.0 saves the files with `day` as the start day of everyone and without the mark.
+pub(super) fn write_start_day(dir: &Path, day: Option<&str>) {
     edit_file(dir, "settings.json", |settings| {
         settings["first_work_day"] = day.into();
+        settings["employment_since"].take();
     });
     edit_file(dir, "team_settings.json", |team| {
         team["members"][0]["first_work_day"] = day.into();
+        team["employment_since"].take();
     });
 }
 
 /// 25 days a year, and in the first one 184 of 365 of them.
-const SINCE_JULY: [(f64, f64); 4] = [
+pub(super) const SINCE_JULY: [(f64, f64); 4] = [
     (12.60274, 1.0),
     (37.60274, 2.0),
     (62.60274, 3.0),
@@ -45,7 +47,7 @@ const SINCE_JULY: [(f64, f64); 4] = [
 ];
 
 #[track_caller]
-fn assert_figures(app: &EasyHarvest, who: Person, expected: [(f64, f64); 4]) {
+pub(super) fn assert_figures(app: &EasyHarvest, who: Person, expected: [(f64, f64); 4]) {
     let found = carried(app, who);
     let is_near = |a: f64, b: f64| (a - b).abs() < 1e-4;
     let mut pairs = found.iter().zip(&expected);
@@ -54,11 +56,11 @@ fn assert_figures(app: &EasyHarvest, who: Person, expected: [(f64, f64); 4]) {
 }
 
 /// Everyone since July 2021, saved.
-async fn since_july(dir: &Path) -> EasyHarvest {
+pub(super) async fn since_july(dir: &Path) -> EasyHarvest {
     let mut app = app(dir, &harvest(), 2021);
-    app.settings.first_work_day = Date::parse_iso(JULY);
-    app.team_settings.members[0].first_work_day = Date::parse_iso(JULY);
-    app.change_history(|_| {}).unwrap();
+    app.own_mut().first_work_day = Date::parse_iso(JULY);
+    app.member_facts(0).first_work_day = Date::parse_iso(JULY);
+    app.write_facts();
     assert!(app.save_team_or_warn() && app.save_settings_or_warn());
     load_years(&mut app).await;
     app
@@ -92,10 +94,10 @@ async fn that_of_a_member_cannot_be_emptied() {
     assert!(texts.iter().any(|text| text == error), "{texts:?}");
 }
 
-/// What v1.13.0 had calculated or its user had corrected stays without the start day, and also when
-/// the same one is there again.
+/// What v1.13.0 had calculated or its user had corrected stays, and so does the start day, which only
+/// the old fields lose.
 #[tokio::test]
-async fn figures_taken_over_stay_when_it_is_lost_and_comes_back() {
+async fn figures_taken_over_stay_when_an_older_version_drops_it() {
     let url = super::late_files::harvest();
     for start in ["2021-01-01", JULY, "2022-07-01"] {
         let dir = old_folder(&url);
@@ -105,7 +107,9 @@ async fn figures_taken_over_stay_when_it_is_lost_and_comes_back() {
         for day in [None, Some(start)] {
             write_start_day(dir.path(), day);
             look(&mut app).await;
-            assert_eq!(app.first_work_day(SAM).is_some(), day.is_some());
+            for who in BOTH {
+                assert_eq!(app.first_work_day(who), Date::parse_iso(start));
+            }
             assert_eq!(figures(&app), before, "{start}, now {day:?}");
             app = started(dir.path(), &url, d(2025, 1, 3)).await;
             look(&mut app).await;
@@ -128,8 +132,7 @@ async fn the_card_says_that_a_year_after_a_figure_waits_for_it() {
     let mut app = since_july(dir.path()).await;
     let into_all = [2022, 2023, 2024, 2025].map(|year| (year, (1.0, 2.0)));
     take_over(&mut app, SAM, &into_all);
-    write_start_day(dir.path(), None);
-    look(&mut app).await;
+    change(&mut app, SAM, |sam| sam.first_work_day = None);
     let nothing: [&str; 0] = [];
     assert_eq!(waiting_on_the_card(&mut app).await, nothing);
 
@@ -152,14 +155,16 @@ async fn lose_both(app: &mut EasyHarvest, dir: &Path) {
         settings["carryover"] = serde_json::json!({});
     });
     look(app).await;
-    assert_eq!(app.settings.first_work_day, None);
+    assert_eq!(app.first_work_day(SAM), Date::parse_iso(JULY));
 }
 
-/// The user typed 2 days and 77 hours into 2024, which only the history has any more.
-async fn only_in_the_history(dir: &Path) -> EasyHarvest {
+/// The user typed 2 days and 77 hours into 2024, and an older version knows neither them nor the
+/// start day.
+async fn typed_and_lost(dir: &Path) -> EasyHarvest {
     let mut app = since_july(dir).await;
     type_in_form(&mut app, 2024, "2", "77");
     lose_both(&mut app, dir).await;
+    assert_eq!(app.first_work_day(Person::Own), Date::parse_iso(JULY));
     assert_carried(&app, Person::Own, 2024, 2.0, 77.0);
     app
 }
@@ -174,7 +179,7 @@ fn enter_own(app: &mut EasyHarvest, day: &str) {
 /// Whatever changes meanwhile, and whichever day is entered then, the figure stays until its delete
 /// button is pressed.
 #[tokio::test]
-async fn a_typed_figure_stays_when_an_older_version_writes_back_settings_without_it() {
+async fn a_typed_figure_stays_whatever_changes_while_the_start_day_is_lost() {
     type Change = (&'static str, fn(&mut EasyHarvest));
     let changes: [Change; 5] = [
         ("nothing", |_| {}),
@@ -190,7 +195,7 @@ async fn a_typed_figure_stays_when_an_older_version_writes_back_settings_without
     for (what, make) in changes {
         for day in ["01.07.2021", "01.07.2023", "01.01.2024"] {
             let dir = tempfile::tempdir().unwrap();
-            let mut app = only_in_the_history(dir.path()).await;
+            let mut app = typed_and_lost(dir.path()).await;
             make(&mut app);
             assert_carried(&app, Person::Own, 2024, 2.0, 77.0);
             enter_own(&mut app, day);
@@ -212,9 +217,9 @@ async fn a_typed_figure_stays_when_an_older_version_writes_back_settings_without
 
 /// Why "Recalculate All" leaves the row as it is.
 #[tokio::test]
-async fn the_row_of_a_figure_that_only_the_history_has_says_that_it_is_typed() {
+async fn the_row_of_a_typed_figure_says_so() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = only_in_the_history(dir.path()).await;
+    let mut app = typed_and_lost(dir.path()).await;
     app.page = Page::Settings;
     let count = async |app: &EasyHarvest| {
         let texts = texts_of(app, 480.0).await;

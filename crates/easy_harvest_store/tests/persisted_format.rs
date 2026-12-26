@@ -6,7 +6,7 @@
 //! files sync over OneDrive between machines on different app versions.
 //! `work_days/2026-10.json` (a split day, a split break, offsets across the October DST night)
 //! was written once by `generate_split_fixture` in the commit that added it, and
-//! `pensum_history.json` by `generate_pensum_history_fixture`.
+//! `employment.json` by `generate_employment_fixture`.
 //!
 //! All values are synthetic. The API token lives in the OS keyring, never in a file, so no
 //! fixture holds one.
@@ -17,8 +17,6 @@
 //!   never written (`skip_serializing`); covered by `legacy_holiday_days_is_read_and_dropped`.
 //!   The fixtures carry `holiday_hours` instead.
 //! - `Settings::data_dir` and `Settings::autostart` are runtime-only (`serde(skip)`).
-//! - `store::settings::load` inserts a zeroed carryover entry for the year of `first_work_day` when
-//!   none exists; the fixture already holds one, so it is byte-stable.
 //! - Maps keyed by year (`carryover`, `years`) are `BTreeMap`s, so keys are written in
 //!   ascending order and a file with several keys is byte-stable. The fixtures hold two keys
 //!   per map.
@@ -35,9 +33,9 @@ use std::path::{Path, PathBuf};
 
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::cache::ProjectCache;
+use easy_harvest_core::state::employment::Employments;
 use easy_harvest_core::state::favorites::Favorites;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::{Settings, UpdateChannel};
@@ -47,7 +45,7 @@ use easy_harvest_core::state::work_day::DayEnd;
 use easy_harvest_core::time::{Date, Time, Zone};
 use easy_harvest_store::Tracked;
 use easy_harvest_store::bootstrap::BootstrapConfig;
-use easy_harvest_store::pensum_history::HistoryFile;
+use easy_harvest_store::employment::EmploymentFile;
 use easy_harvest_store::persistence::WorkDayStore;
 use serde::de::DeserializeOwned;
 
@@ -87,11 +85,11 @@ fn sample_settings(data_dir: &Path) -> Settings {
         account_id: "100001".to_owned(),
         data_dir: data_dir.to_path_buf(),
         total_weekly_hours: 41.0,
-        work_percentage: 0.8,
+        old_work_percentage: 0.8,
         default_break_minutes: 45,
-        total_holiday_days_per_year: 25,
+        old_vacation_days_per_year: 25,
         holiday_task_ids: vec![3001, 3002],
-        first_work_day: Some(first_work_day),
+        old_first_work_day: Some(first_work_day),
         team_lead_mode: true,
         admin_hint_dismissed: true,
         harvest_web_address: Some("https://example.harvestapp.com".to_owned()),
@@ -99,7 +97,7 @@ fn sample_settings(data_dir: &Path) -> Settings {
         midnight_split_since: None,
         ..Settings::default()
     };
-    settings.carryover.insert(
+    settings.old_carryover.insert(
         2025,
         YearCarryover {
             holiday_hours: 4.0,
@@ -108,7 +106,7 @@ fn sample_settings(data_dir: &Path) -> Settings {
             is_user_defined: false,
         },
     );
-    settings.carryover.insert(
+    settings.old_carryover.insert(
         2026,
         YearCarryover {
             holiday_hours: 16.5,
@@ -241,18 +239,31 @@ const TEAM: &str = r#"{
   ]
 }"#;
 
-const PENSUM_HISTORY: &str = r#"{
+/// Every field, a figure of each kind, and somebody of whom little is known.
+const EMPLOYMENT: &str = r#"{
   "own": {
-    "initial": 1.0,
-    "changes": { "2025-03-01": { "percentage": 0.9 }, "2026-07-01": { "percentage": 0.8 } },
-    "mirrored": 0.8,
-    "carryover": {
-      "2025": { "vacation_days": 2.5, "overtime_hours": -3.25, "adopted": true }
+    "first_work_day": "2024-03-01",
+    "pensum": {
+      "initial": 1.0,
+      "changes": { "2025-03-01": { "percentage": 0.9 }, "2026-07-01": { "percentage": 0.8 } }
     },
-    "vacation_days_per_year": { "initial": 25, "changes": { "2026": 27 } }
+    "vacation_days_per_year": { "initial": 25, "changes": { "2026": { "days": 27 } } },
+    "extra_vacation": {
+      "next_id": 2,
+      "years": { "2025": [ { "id": 1, "days": 5.0, "note": "Test Chamber 17" } ] }
+    },
+    "figures": {
+      "2024": { "origin": "typed", "vacation_days": 3.0, "overtime_hours": 12.5 },
+      "2025": { "origin": "typed", "vacation_hours": 16.4, "overtime_hours": 0.0 },
+      "2026": { "origin": "imported", "vacation_days": 2.5, "overtime_hours": -3.25 }
+    }
   },
   "members": {
-    "4001": { "initial": 0.6, "changes": {}, "mirrored": 0.6, "carryover": {} }
+    "4001": {
+      "pensum": { "initial": 0.6, "changes": {} },
+      "vacation_days_per_year": { "initial": 20, "changes": {} },
+      "figures": {}
+    }
   }
 }"#;
 
@@ -350,11 +361,15 @@ fn generate_split_fixture() {
 }
 
 #[test]
-#[ignore = "writes the pensum fixture; run once, never again (its bytes are the contract)"]
-fn generate_pensum_history_fixture() {
-    Tracked::from(from_json::<PensumHistory>(PENSUM_HISTORY))
-        .save(&fixture_dir())
+#[ignore = "writes the fixture of the facts; run once, never again (its bytes are the contract)"]
+fn generate_employment_fixture() {
+    // The number of the folder comes with it.
+    let dir = tempfile::tempdir().unwrap();
+    Tracked::from(from_json::<Employments>(EMPLOYMENT))
+        .save(dir.path())
         .unwrap();
+    let name = "employment.json";
+    fs::copy(dir.path().join(name), fixture_dir().join(name)).unwrap();
 }
 
 // ---------------------------------------------------------------------------
@@ -413,11 +428,11 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         note_corrupt("project_tracking_layout.json", backup.is_some(), &mut bad);
         Tracked::from((*layout).clone()).save(out).unwrap();
     }
-    if src.join("pensum_history.json").exists() {
-        let (history, file) = easy_harvest_store::pensum_history::load(src);
-        let found = matches!(file, HistoryFile::Found);
-        note_corrupt("pensum_history.json", !found, &mut bad);
-        Tracked::from((*history).clone()).save(out).unwrap();
+    if src.join("employment.json").exists() {
+        let (facts, file) = easy_harvest_store::employment::load(src);
+        let found = matches!(file, EmploymentFile::Found);
+        note_corrupt("employment.json", !found, &mut bad);
+        Tracked::from((*facts).clone()).save(out).unwrap();
     }
     if src.join("settings.json").exists() {
         let (mut settings, backup) = easy_harvest_store::settings::load(src);
@@ -451,7 +466,7 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
         "favorites.json",
         "templates.json",
         "overtime_adjustments.json",
-        "pensum_history.json",
+        "employment.json",
         "project_budgets.json",
         "project_tracking_layout.json",
         "team_settings.json",
@@ -498,11 +513,13 @@ fn persisted_files_round_trip_byte_identical() {
         covered,
         [
             "cache",
+            "employment.json",
             "favorites.json",
             "overtime_adjustments.json",
-            "pensum_history.json",
             "project_budgets.json",
             "project_tracking_layout.json",
+            // Not from a fixture: the facts bring the number of the folder.
+            "schema.json",
             "settings.json",
             "team_settings.json",
             "templates.json",
@@ -535,7 +552,7 @@ fn settings_written_by_this_version_loads_in_fixture_form() {
     assert_eq!(loaded.account_id, "100001");
     assert_eq!(loaded.default_break_minutes, 45);
     assert_eq!(
-        loaded.carryover[&2026].holiday_hours.to_bits(),
+        loaded.old_carryover[&2026].holiday_hours.to_bits(),
         16.5f64.to_bits()
     );
 }
@@ -587,7 +604,7 @@ fn legacy_holiday_days_is_read_and_dropped() {
     let (settings, backup) = easy_harvest_store::settings::load(dir.path());
     assert!(backup.is_none());
     assert_eq!(
-        settings.carryover[&2026].legacy_holiday_days.to_bits(),
+        settings.old_carryover[&2026].legacy_holiday_days.to_bits(),
         2.5f64.to_bits()
     );
     easy_harvest_store::settings::save(&settings).unwrap();
@@ -713,21 +730,21 @@ fn midnight_split_since_round_trips_and_is_absent_when_unset() {
 }
 
 #[test]
-fn pensum_history_since_round_trips_and_is_absent_when_unset() {
+fn employment_since_round_trips_and_is_absent_when_unset() {
     let dir = tempfile::tempdir().unwrap();
     let mut settings = sample_settings(dir.path());
-    settings.pensum_history_since = Date::new(2026, 12, 22);
+    settings.employment_since = Date::new(2026, 12, 22);
     easy_harvest_store::settings::save(&settings).unwrap();
     let text = fs::read_to_string(dir.path().join("settings.json")).unwrap();
     assert!(
-        text.contains(r#""pensum_history_since": "2026-12-22""#),
+        text.contains(r#""employment_since": "2026-12-22""#),
         "{text}"
     );
     let (loaded, problem) = easy_harvest_store::settings::load(dir.path());
     assert!(problem.is_none());
-    assert_eq!(loaded.pensum_history_since, Date::new(2026, 12, 22));
+    assert_eq!(loaded.employment_since, Date::new(2026, 12, 22));
 
-    settings.pensum_history_since = None;
+    settings.employment_since = None;
     easy_harvest_store::settings::save(&settings).unwrap();
     assert_eq!(
         fs::read(dir.path().join("settings.json")).unwrap(),
@@ -735,52 +752,14 @@ fn pensum_history_since_round_trips_and_is_absent_when_unset() {
     );
 }
 
-/// v1.13.0 reads settings with the marker and saves them: only the marker is gone.
-#[test]
-fn an_older_version_drops_only_pensum_history_since() {
-    /// The fields v1.13.0 writes, in its order.
-    #[derive(serde::Deserialize, serde::Serialize)]
-    struct OldSettings {
-        account_id: String,
-        total_weekly_hours: f64,
-        work_percentage: f64,
-        default_break_minutes: u32,
-        total_holiday_days_per_year: u32,
-        carryover: std::collections::BTreeMap<i32, YearCarryover>,
-        holiday_task_ids: Vec<i64>,
-        first_work_day: Option<Date>,
-        team_lead_mode: bool,
-        admin_hint_dismissed: bool,
-        harvest_web_address: Option<String>,
-        #[serde(default, skip_serializing_if = "UpdateChannel::is_stable")]
-        update_channel: UpdateChannel,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        midnight_split_since: Option<Date>,
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.json");
-    let mut settings = sample_settings(dir.path());
-    settings.update_channel = UpdateChannel::Test;
-    settings.midnight_split_since = Date::new(2026, 12, 17);
-    easy_harvest_store::settings::save(&settings).unwrap();
-    let without = fs::read_to_string(&path).unwrap();
-    settings.pensum_history_since = Date::new(2026, 12, 22);
-    easy_harvest_store::settings::save(&settings).unwrap();
-    let with = fs::read_to_string(&path).unwrap();
-    assert_ne!(with, without);
-
-    let old: OldSettings = from_json(&with);
-    assert_eq!(serde_json::to_string_pretty(&old).unwrap(), without);
-}
-
 #[test]
 fn settings_without_optional_fields_round_trip() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
     let mut settings = sample_settings(first.path());
-    settings.first_work_day = None;
+    settings.old_first_work_day = None;
     settings.harvest_web_address = None;
-    settings.carryover.clear();
+    settings.old_carryover.clear();
     easy_harvest_store::settings::save(&settings).unwrap();
     let written = fs::read_to_string(first.path().join("settings.json")).unwrap();
     let json: serde_json::Value = serde_json::from_str(&written).unwrap();
@@ -789,7 +768,7 @@ fn settings_without_optional_fields_round_trip() {
 
     let (mut loaded, backup) = easy_harvest_store::settings::load(first.path());
     assert!(backup.is_none());
-    assert_eq!(loaded.first_work_day, None);
+    assert_eq!(loaded.old_first_work_day, None);
     assert_eq!(loaded.harvest_web_address, None);
     loaded.data_dir = second.path().to_path_buf();
     easy_harvest_store::settings::save(&loaded).unwrap();

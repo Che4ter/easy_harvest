@@ -19,7 +19,7 @@ fn opened(dir: &std::path::Path, page: Page, messages: Vec<Message>) -> EasyHarv
     app.settings.team_lead_mode = true;
     app.settings.holiday_task_ids = vec![1];
     app.team_settings.members = vec![team_member(7, "Wheatley")];
-    app.reload_history();
+    app.reload_facts();
     // Without the load a change of the page starts: the pages would say "Loading…".
     app.page = page;
     app.vacation.is_loaded = true;

@@ -4,7 +4,6 @@
 use super::pensum::Changer;
 use super::{EasyHarvest, Topic};
 use easy_harvest_core::state::settings::Settings;
-use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::settings::SettingsFile;
@@ -47,18 +46,6 @@ pub(super) enum SettingsSaveError {
     Store(#[from] StoreError),
 }
 
-/// The values the profile form shows and the balances are computed from.
-type Profile = (u64, u64, u32, Option<Date>);
-
-fn profile_of(settings: &Settings) -> Profile {
-    (
-        settings.total_weekly_hours.to_bits(),
-        settings.work_percentage.to_bits(),
-        settings.total_holiday_days_per_year,
-        settings.first_work_day,
-    )
-}
-
 impl EasyHarvest {
     /// [`Self::change_store`] for the settings: the `change`, whose it is, is made on a copy, which is saved and only
     /// then takes the place of the ones in memory.
@@ -86,7 +73,7 @@ impl EasyHarvest {
             self.settings = next;
             return Ok(());
         }
-        let (profile, was_lead) = (profile_of(&next), next.team_lead_mode);
+        let (week, was_lead) = (next.total_weekly_hours, next.team_lead_mode);
         let address = next.harvest_web_address.clone();
         let mut seen = self.settings_seen.clone();
         let was_typed = self.typed_fields();
@@ -96,9 +83,8 @@ impl EasyHarvest {
         self.settings_seen = seen;
         self.notices.remove(Topic::SettingsSave);
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
-        self.reread_history_if_changed_outside();
         self.follow_web_address(address.as_deref());
-        self.follow_other_settings(profile, was_lead, was_typed);
+        self.follow_other_settings(week, was_lead, was_typed);
         Ok(())
     }
 
@@ -110,7 +96,10 @@ impl EasyHarvest {
         if self.settings_writes == SettingsWrites::Blocked || self.is_setup_open() {
             return false;
         }
-        let (profile, was_lead) = (profile_of(&self.settings), self.settings.team_lead_mode);
+        let (week, was_lead) = (
+            self.settings.total_weekly_hours,
+            self.settings.team_lead_mode,
+        );
         let address = self.settings.harvest_web_address.clone();
         let was_typed = self.typed_fields();
         let read =
@@ -119,18 +108,18 @@ impl EasyHarvest {
             tracing::warn!(error = %e, "could not read the settings again");
         }
         self.follow_web_address(address.as_deref());
-        self.follow_other_settings(profile, was_lead, was_typed);
+        self.follow_other_settings(week, was_lead, was_typed);
         read.is_ok()
     }
 
-    /// Shows and uses what another computer changed in the settings: the profile, which was
+    /// Shows and uses what another computer changed in the settings: the full-time week, which was
     /// `before`, and team lead mode, which counts other people on the Projects page. A field of the
     /// profile that `was_typed` stays.
-    fn follow_other_settings(&mut self, before: Profile, was_lead: bool, was_typed: [bool; 3]) {
+    fn follow_other_settings(&mut self, before: f64, was_lead: bool, was_typed: [bool; 3]) {
         if self.settings.team_lead_mode != was_lead {
             self.drop_entries_of_old_team();
         }
-        if profile_of(&self.settings) != before {
+        if self.settings.total_weekly_hours.to_bits() != before.to_bits() {
             self.follow_profile(was_typed);
             self.recompute_expected_hours();
             self.drop_outdated_follow_ups();

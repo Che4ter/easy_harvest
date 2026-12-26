@@ -65,7 +65,7 @@ fn tick_after(app: &mut EasyHarvest, minutes: u32) {
 /// The app at noon of 26 December 2026, connected to `url`; the user began on `start`.
 fn app_since(dir: &Path, url: &str, start: impl Into<Option<Date>>) -> EasyHarvest {
     let mut app = connected(dir, url);
-    app.settings.first_work_day = start.into();
+    app.own_mut().first_work_day = start.into();
     tick_after(&mut app, 0);
     app
 }
@@ -74,11 +74,11 @@ fn member(id: i64, name: &str, start: impl Into<Option<Date>>) -> TeamMember {
     TeamMember {
         harvest_user_id: id,
         display_name: name.into(),
-        work_percentage: 1.0,
-        total_holiday_days_per_year: 25,
+        old_work_percentage: 1.0,
+        old_vacation_days_per_year: 25,
         holiday_task_ids: vec![],
-        first_work_day: start.into(),
-        carryover: BTreeMap::new(),
+        old_first_work_day: start.into(),
+        old_carryover: BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     }
 }
@@ -88,6 +88,7 @@ fn lead(app: &mut EasyHarvest, members: Vec<TeamMember>) {
     app.settings.team_lead_mode = true;
     app.team_settings.members = members;
     assert!(app.save_team_or_warn());
+    app.write_facts();
 }
 
 /// The user changes to the data folder `dir`, which has settings.
@@ -231,24 +232,24 @@ async fn nothing_is_asked_before_the_user_is_known_and_during_the_setup() {
 
 /// Nothing can be calculated from them then. They are asked for once it can be used again.
 #[tokio::test]
-async fn nothing_is_asked_while_the_history_cannot_be_used() {
+async fn nothing_is_asked_while_the_facts_cannot_be_used() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = stub(|_, _| no_entries());
     let mut app = app_since(dir.path(), &url, d(2024, 3, 1));
     lead(&mut app, vec![member(9, "Wheatley", d(2024, 3, 1))]);
     assert!(app.save_settings_or_warn());
-    let file = dir.path().join("pensum_history.json");
+    let file = dir.path().join("employment.json");
     let away = dir.path().join("away.json");
     std::fs::rename(&file, &away).unwrap();
     let mut app = started_on(dir.path(), d(2026, 12, 26));
     app.client = Some(client(&url));
-    assert!(!app.has_usable_history());
+    assert!(!app.has_usable_facts());
     load(&mut app).await;
     assert_eq!(asked(&log), []);
 
     std::fs::rename(&away, &file).unwrap();
     send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Stats)));
-    assert!(app.has_usable_history());
+    assert!(app.has_usable_facts());
     load(&mut app).await;
     load(&mut app).await;
     let years = |user| span(user, "2024-01-01", "2025-12-31");
@@ -260,14 +261,12 @@ async fn an_earlier_start_day_from_the_other_computer_loads_the_years_before() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = stub(|_, _| no_entries());
     let mut app = app_since(dir.path(), &url, d(2022, 3, 1));
-    assert!(app.save_settings_or_warn());
+    app.write_facts();
     load(&mut app).await;
 
-    let file = dir.path().join("settings.json");
-    let mut settings: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    settings["first_work_day"] = "2020-05-01".into();
-    std::fs::write(&file, settings.to_string()).unwrap();
+    let mut there = easy_harvest_store::employment::load(dir.path()).0;
+    there.own.as_mut().unwrap().first_work_day = Some(d(2020, 5, 1));
+    there.save(dir.path()).unwrap();
     send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Settings)));
     load(&mut app).await;
     let expected = [

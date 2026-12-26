@@ -119,7 +119,7 @@ fn form_card(form: &ExtraVacationForm) -> Element<'_, Message> {
 }
 
 /// The part of a member's card: the entries of every year, the newest first. `None` while the
-/// history cannot be used; the card says so above.
+/// facts cannot be used; the card says so above.
 pub(super) fn member_section(state: &EasyHarvest, id: i64) -> Option<Element<'_, Message>> {
     let who = Person::Member(id);
     let years = state.extra_vacation(who)?.years.iter().rev();

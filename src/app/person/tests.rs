@@ -15,13 +15,14 @@ fn app(dir: &std::path::Path) -> EasyHarvest {
     app.team_settings.members.push(TeamMember {
         harvest_user_id: 9,
         display_name: "Sam".into(),
-        work_percentage: 0.5,
-        total_holiday_days_per_year: 20,
+        old_work_percentage: 0.5,
+        old_vacation_days_per_year: 20,
         holiday_task_ids: vec![99],
-        first_work_day: None,
-        carryover: BTreeMap::new(),
+        old_first_work_day: None,
+        old_carryover: BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     });
+    app.know_everybody();
     app
 }
 
@@ -35,7 +36,7 @@ fn adjustment(hours: f64) -> OvertimeAdjustment {
 }
 
 fn assert_target(app: &EasyHarvest, hours: f64) {
-    let shown = app.cached_expected_hours;
+    let shown = app.target();
     assert!((shown - hours).abs() < 1e-9, "{shown} != {hours}");
 }
 
@@ -71,10 +72,11 @@ fn an_old_percentage_that_is_no_pensum_counts_as_full_time() {
     let mut app = app(dir.path());
     let today = app.now.date();
     for percentage in [0.0, -0.5, 1.5, f64::NAN] {
-        app.settings.work_percentage = percentage;
-        app.team_settings.members[0].work_percentage = percentage;
+        app.settings.old_work_percentage = percentage;
+        app.team_settings.members[0].old_work_percentage = percentage;
+        app.import_again();
         for who in [Person::Own, Person::Member(9)] {
-            let daily = app.work_hours(who).daily_hours(today);
+            let daily = app.known_hours(who).daily_hours(today);
             assert!((daily - 8.2).abs() < 1e-9, "{percentage} {who:?}: {daily}");
         }
     }
@@ -84,7 +86,8 @@ fn an_old_percentage_that_is_no_pensum_counts_as_full_time() {
 fn the_year_inputs_are_those_of_the_person() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
-    app.team_settings.members[0].carryover.insert(
+    app.put_old_figure(
+        Person::Member(9),
         2025,
         YearCarryover {
             holiday_hours: 8.2,
@@ -165,7 +168,7 @@ async fn a_team_card_shows_the_members_balance() {
     let mut app = app(dir.path());
     app.client = Some(client(&url));
     app.harvest_user_id = Some(1);
-    app.team_settings.members[0].first_work_day = Date::new(2025, 1, 15);
+    app.member_facts(0).first_work_day = Date::new(2025, 1, 15);
     run(&mut app, Message::Team(TeamMsg::Refresh)).await;
 
     let requests: Vec<String> = log.all().into_iter().map(|r| r.path).collect();
@@ -181,7 +184,7 @@ async fn a_team_card_shows_the_members_balance() {
 }
 
 fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let person = match who {
             Person::Own => history.own.as_mut(),
             Person::Member(id) => history.members.get_mut(&id),
@@ -197,7 +200,7 @@ fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
 fn extra_days_count_whole_and_only_from_the_first_work_year_on() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
-    app.settings.first_work_day = Date::new(2025, 7, 1);
+    app.own_mut().first_work_day = Date::new(2025, 7, 1);
     app.vacation.is_loaded = true;
     for (year, total, extra) in [
         (2024, 0.0, 0.0),

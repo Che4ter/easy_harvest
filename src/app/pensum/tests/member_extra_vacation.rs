@@ -48,12 +48,12 @@ fn a_year_in_which_the_days_would_not_count_is_refused() {
         let dir = old_folder();
         let mut app = card(dir.path());
         if !has_first {
-            app.team_settings.member_mut(9).unwrap().first_work_day = None;
+            app.known_mut(Person::Member(9)).first_work_day = None;
         }
-        let before = read(dir.path(), HISTORY);
+        let before = read(dir.path(), FACTS);
         enter(&mut app, year, "5", "cake");
         assert_eq!(error(&app, SAM).as_deref(), Some(text));
-        assert_eq!(read(dir.path(), HISTORY), before, "{year}");
+        assert_eq!(read(dir.path(), FACTS), before, "{year}");
         drop(act(&mut app, ExtraVacationMsg::YearChanged("2025".into())));
         assert_eq!(error(&app, SAM), None, "{year}");
     }
@@ -128,7 +128,7 @@ async fn the_form_starts_with_this_year_and_shows_its_error() {
 
 /// "No extra vacation days" would be wrong: nobody knows.
 #[tokio::test]
-async fn while_the_history_cannot_be_used_no_list_is_called_empty() {
+async fn while_the_facts_cannot_be_used_no_list_is_called_empty() {
     let dir = super::unusable::folder("damaged");
     let app = card(dir.path());
     let texts = shown(&app).await;
@@ -142,7 +142,7 @@ fn the_list_goes_with_the_member() {
     let mut app = card(dir.path());
     enter(&mut app, "2027", "5", "gift");
     send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
-    let history = json(dir.path(), HISTORY);
+    let history = json(dir.path(), FACTS);
     assert_eq!(history["members"], serde_json::json!({}));
     for msg in [
         TeamMsg::NameChanged("Sam".into()),

@@ -109,9 +109,9 @@ impl EasyHarvest {
 
     /// Keeps the loaded bookings. After a failure those of the last answer stay.
     fn on_stats_loaded(&mut self, result: Result<YearBookings, String>) -> Task<Message> {
-        // Without the history they are of no use, and the page has an empty banner.
-        if let Some(notice) = self.history_notice() {
-            self.notices.add(Topic::History, notice);
+        // Without the facts they are of no use, and the page has an empty banner.
+        if let Some(notice) = self.facts_notice() {
+            self.notices.add(Topic::Facts, notice);
         } else {
             self.note_outcome(Topic::Overtime, "Could not load the overtime", &result);
         }

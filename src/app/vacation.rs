@@ -1,5 +1,6 @@
 use super::account::Wait;
 use super::entry_save::QuickChange;
+use super::pensum::FactsSaveError;
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{
     AccountRequest, EasyHarvest, ListEntry, Load, Message, Page, Person, SaveError, Task,
@@ -281,19 +282,24 @@ impl EasyHarvest {
     /// Validates the dates and vacation task, then creates the vacation entries in Harvest.
     fn on_vacation_form_submit(&mut self) -> Task<Message> {
         let work_hours = self.work_hours(Person::Own);
-        let history_notice = self.history_notice();
+        let first_work_day = self.first_work_day(Person::Own);
+        let facts_notice = self.facts_notice_of(Person::Own);
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
         if form.submitting {
             return Task::none();
         }
-        if let Some(notice) = history_notice {
+        if let Some(notice) = facts_notice {
             form.error = Some(notice.to_owned());
             return Task::none();
         }
+        let Some(work_hours) = work_hours else {
+            form.error = Some(FactsSaveError::NobodyKnown.to_string());
+            return Task::none();
+        };
         if let Some((from, to)) = form.range() {
-            let rule = DayRule::new(&self.settings, &work_hours, form.full_day);
+            let rule = DayRule::new(first_work_day, &work_hours, form.full_day);
             // find project_id + task_id from assignments
             let Some(task_id) = form.selected_task_id else {
                 form.error = Some("Please select a vacation task.".into());

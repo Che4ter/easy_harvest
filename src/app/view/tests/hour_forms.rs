@@ -4,6 +4,7 @@ use crate::app::budget_form::BudgetForm;
 use crate::app::carryover_form::typed_overtime;
 use crate::app::entries::entry_hours;
 use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::setup::WorkFields;
 use crate::app::{ExtraVacationMsg, Message, OvertimeAdjustmentForm, Person, SettingsFormState};
 use easy_harvest_core::time::Date;
 
@@ -57,7 +58,7 @@ fn overtime_field(text: &str) -> Option<f64> {
 fn setup_week_field(text: &str) -> Option<f64> {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    app.setup.is_changing = true;
+    app.setup.work_fields = WorkFields::Open;
     app.setup.week_input = text.into();
     app.setup.pensum_input = "100".into();
     app.setup.days_input = "25".into();
@@ -163,7 +164,7 @@ fn days_are_taken_with_spaces_and_from_excel() {
 
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    app.settings.first_work_day = Date::new(2025, 1, 1);
+    app.own_mut().first_work_day = Date::new(2025, 1, 1);
     for (typed, saved) in [("\u{2212}2,5", Some(-2.5)), ("1'000", None)] {
         for msg in [
             ExtraVacationMsg::Open(Person::Own),

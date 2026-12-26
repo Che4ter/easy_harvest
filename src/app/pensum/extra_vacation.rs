@@ -3,7 +3,7 @@
 
 use super::super::profile::PLAUSIBLE_YEARS;
 use super::form::{ListEntry, PensumEdit, PensumSaveError};
-use super::{EasyHarvest, Message, Person, Task, entry_mut, is_same};
+use super::{Changer, EasyHarvest, Message, Person, Task, is_same};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
@@ -131,9 +131,9 @@ impl ExtraVacationForm {
 }
 
 impl EasyHarvest {
-    /// The list of `who`; `None` while the history cannot be used or has no entry of them.
+    /// The list of `who`; `None` while nothing is known of them.
     pub(crate) fn extra_vacation(&self, who: Person) -> Option<&ExtraVacationDays> {
-        self.person_pensum(who).map(|person| &person.extra_vacation)
+        self.facts_of(who).map(|known| &known.extra_vacation)
     }
 
     /// The open form of `who`.
@@ -210,18 +210,13 @@ impl EasyHarvest {
         if !self.is_still_in_team_or_warn(who) {
             return Ok(());
         }
+        // Another computer can have entered the start day meanwhile.
+        self.facts_before_save(Changer::User)?;
         let first_work_day = self.first_work_day(who);
         let ValidExtraVacation { year, days, note } =
             form.validate(first_work_day, self.now.date().year())?;
-        self.by_user().change_history(|history| {
-            if let Some(person) = entry_mut(history, who) {
-                person.extra_vacation.add(year, days, note);
-            }
-        })?;
-        if self.person_pensum(who).is_none() {
-            return Err(PensumSaveError::NoProfile);
-        }
-        self.follow_changed_extra_vacation(who, year);
+        self.change_facts(who, |known| known.extra_vacation.add(year, days, note))?;
+        self.note_not_counted_from_start(who, year);
         Ok(())
     }
 
@@ -234,21 +229,12 @@ impl EasyHarvest {
         let Some(year) = self.extra_vacation(who).and_then(|list| list.year_of(id)) else {
             return;
         };
-        let is_deleted = self.by_user().change_history_or_warn(|history| {
-            if let Some(person) = entry_mut(history, who) {
-                person.extra_vacation.remove(id);
-            }
+        let is_deleted = self.change_facts_or_warn(who, |known| {
+            known.extra_vacation.remove(id);
         });
         if is_deleted {
-            self.follow_changed_extra_vacation(who, year);
+            self.note_not_counted_from_start(who, year);
         }
-    }
-
-    /// After a saved change of the days of `who` in `year`: the banner says which figure does not
-    /// count it.
-    fn follow_changed_extra_vacation(&mut self, who: Person, year: i32) {
-        self.copy_pensum_to_old_fields();
-        self.note_not_counted_from_start(who, year);
     }
 }
 

@@ -1,7 +1,8 @@
 //! The manual overtime adjustments of the user, on the Overtime page, and of the members of the
 //! team, on their cards: the form for a new one, saving it, and deleting one.
 
-use super::pensum::Changer;
+use super::pensum::{Beside, Changer};
+use super::stores::note_not_taken_over;
 use super::{EasyHarvest, ListEntry, OvertimeAdjustmentStore, Person, Topic};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::time::Date;
@@ -177,9 +178,15 @@ impl EasyHarvest {
     ) -> bool {
         match who {
             Person::Own => {
-                // What is lost with its file must not come back with this save.
-                self.take_over_own_adjustments();
                 let line = (Topic::Adjustments, "Failed to save adjustments");
+                if let Some(why) = self.pensum.problem_of(Beside::Adjustments) {
+                    // They would take the place of those that cannot be read.
+                    let result: Result<(), _> = Err(why);
+                    self.note_outcome(line.0, line.1, &result);
+                    return false;
+                }
+                // What is lost with its file must not come back with this save.
+                note_not_taken_over(self.take_over_own_adjustments());
                 self.change_store(
                     Changer::User,
                     |app| &mut app.overtime_adjustments,

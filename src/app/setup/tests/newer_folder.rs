@@ -1,7 +1,7 @@
 //! A data folder whose files a newer version has changed: at the start, on the first page of the
 //! setup, and once the app was updated. And the number that every folder in use gets.
 
-use super::second_computer::{HISTORY, first_computer};
+use super::second_computer::{FACTS, first_computer};
 use super::*;
 use crate::app::{SchemaMsg, UpdateSchedule};
 
@@ -75,9 +75,9 @@ async fn after_the_update_the_same_folder_opens_as_before() {
     press(&mut app, SchemaMsg::TryAgain).await;
     assert_not_shown(&app, TITLE).await;
     assert_tabs(&app, true).await;
-    assert_eq!(app.settings.first_work_day, Some(d(2020, 7, 1)));
-    assert_eq!(app.pensum_today(Person::Own).share(), 0.6);
-    for name in [NUMBER, HISTORY] {
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2020, 7, 1)));
+    assert_eq!(app.known_pensum(Person::Own).share(), 0.6);
+    for name in [NUMBER, FACTS] {
         assert_eq!(files(first.path())[name], before[name]);
     }
 }
@@ -133,7 +133,7 @@ async fn an_app_in_use_can_go_on_in_another_folder() {
     press(&mut app, SchemaMsg::ChooseFolder).await;
     choose(&mut app, first.path()).await;
     assert_eq!(app.settings.data_dir, first.path());
-    assert_eq!(app.settings.first_work_day, Some(d(2020, 7, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2020, 7, 1)));
     assert_eq!(app.setup.schema.problem(), None);
     assert_eq!(files(used.path()), before);
 }
@@ -180,7 +180,7 @@ async fn a_number_that_cannot_be_read_at_the_start_can_be_tried_again() {
     std::fs::remove_dir(&number).unwrap();
     press(&mut app, SchemaMsg::TryAgain).await;
     assert_tabs(&app, true).await;
-    assert_eq!(app.settings.first_work_day, Some(d(2020, 7, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2020, 7, 1)));
 }
 
 /// A folder that is only looked at gets nothing, one that is set up its number at the end.
@@ -190,25 +190,19 @@ async fn the_setup_writes_the_number_with_its_last_button() {
     let dir = computer.root.path().join("Portal");
     let mut app = computer.at_work(&dir).await;
     assert_eq!(files(&dir), BTreeMap::new());
-    // Before anything else.
-    assert_eq!(app.begin_in_folder(true), Some(true));
-    assert_eq!(files(&dir).into_keys().collect::<Vec<_>>(), [NUMBER]);
-    std::fs::remove_file(dir.join(NUMBER)).unwrap();
     finish_from(&mut app, "01.07.2026").await;
     assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
     assert!(files(&dir).contains_key(NUMBER));
 }
 
 #[tokio::test]
-async fn a_start_gives_a_folder_without_a_number_one() {
+async fn a_folder_with_facts_and_without_a_number_is_only_read() {
     let first = first_computer().await;
     std::fs::remove_file(first.path().join(NUMBER)).unwrap();
     let before = files(first.path());
     let app = Computer::new().connected().begin(first.path(), true);
     assert_eq!(app.notices.text(), None);
-    let mut after = files(first.path());
-    assert!(after.remove(NUMBER).is_some());
-    assert_eq!(after, before);
+    assert_eq!(files(first.path()), before);
 }
 
 const DAMAGED: &str =
@@ -265,7 +259,7 @@ async fn a_folder_with_a_damaged_number_can_be_chosen_after_a_question() {
 
     send(&mut app, SetupMsg::Next).await;
     assert_eq!((app.setup.step, app.setup.error.clone()), (None, None));
-    assert_eq!(app.settings.first_work_day, Some(d(2020, 7, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2020, 7, 1)));
     assert_eq!(app.notices.text(), None);
     let after = files(first.path());
     assert_eq!(after["schema.json.corrupt"], "");
@@ -345,19 +339,25 @@ async fn another_folder_with_a_damaged_number_is_asked_about_again() {
     }
 }
 
-/// The folder is used all the same. A link that leads nowhere is no number, and nothing can be
-/// written there.
+/// Nobody is taken over then, so the next start does it. A link that leads nowhere is no number, and
+/// nothing can be written there.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_start_that_cannot_write_the_number_says_so() {
     let first = first_computer().await;
     let number = first.path().join(NUMBER);
     std::fs::remove_file(&number).unwrap();
+    std::fs::remove_file(first.path().join("employment.json")).unwrap();
+    let mut settings = settings_file::load(first.path()).0;
+    settings.employment_since = None;
+    settings_file::save(&settings).unwrap();
     std::os::unix::fs::symlink("/portal/schema.json", &number).unwrap();
     let app = Computer::new().connected().begin(first.path(), true);
     let told = app.notices.text().unwrap_or_default();
-    assert!(told.starts_with("Failed to save schema.json: "), "{told}");
+    assert!(told.starts_with("Failed to save "), "{told}");
     assert_eq!(told.lines().count(), 1, "{told}");
+    assert!(!first.path().join("employment.json").exists());
+    assert_eq!(settings_file::load(first.path()).0.employment_since, None);
     assert_tabs(&app, true).await;
 }
 

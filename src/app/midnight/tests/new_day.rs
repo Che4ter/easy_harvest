@@ -63,16 +63,16 @@ async fn open_on(dir: &Path, harvest: &Harvest, page: Page, day: u32) -> EasyHar
     app.client = Some(client(&harvest.url));
     app.settings.total_weekly_hours = 41.0;
     app.settings.holiday_task_ids = vec![99];
-    app.settings.first_work_day = Some(d(2025, 12, 1));
+    app.own_mut().first_work_day = Some(d(2025, 12, 1));
     app.settings.team_lead_mode = true;
     app.team_settings.members = vec![TeamMember {
         harvest_user_id: WHEATLEY,
         display_name: "Wheatley".into(),
-        work_percentage: 1.0,
-        total_holiday_days_per_year: 25,
+        old_work_percentage: 1.0,
+        old_vacation_days_per_year: 25,
         holiday_task_ids: vec![99],
-        first_work_day: Some(d(2025, 12, 1)),
-        carryover: std::collections::BTreeMap::new(),
+        old_first_work_day: Some(d(2025, 12, 1)),
+        old_carryover: std::collections::BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     }];
     assert!(app.save_settings_or_warn() && app.save_team_or_warn());

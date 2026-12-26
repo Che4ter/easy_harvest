@@ -5,7 +5,7 @@ use crate::app::drawn::shown;
 use crate::app::harvest_stub::{Request, card_arrives, overtime_answer, run, shown_year};
 use crate::app::pensum::entry_mut;
 use crate::app::pensum::tests::save_change;
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
+use easy_harvest_core::state::employment::{CarriedVacation, Figure, FigureOrigin};
 
 const LOADING: &str = "Loading earlier years…";
 const MISSING: &str = "Earlier years are missing";
@@ -58,7 +58,7 @@ async fn the_vacation_page_counts_the_days_of_the_years_before() {
     let (url, _) = stub(last_days);
     let mut app = app_since(dir.path(), &url, d(2025, 1, 1));
     app.settings.total_weekly_hours = 50.0;
-    app.settings.total_holiday_days_per_year = 25;
+    app.set_days(Person::Own, 25);
     app.settings.holiday_task_ids = vec![1];
     let texts = open(&mut app, Page::Vacation).await;
     let left = "+ 22.00d (220.00h) carried over from 2025";
@@ -157,14 +157,14 @@ async fn the_cards_in_the_settings_show_the_figures_at_once() {
         let own_start = (who == OWN).then(|| d(2024, 1, 1));
         let mut app = app_since(dir.path(), &url, own_start);
         lead(&mut app, vec![member(9, "Wheatley", d(2024, 1, 1))]);
-        app.change_history(|history| {
-            let taken_over = ComputedCarryover {
-                vacation_days: 3.0,
+        app.write_facts_with(|history| {
+            let taken_over = Figure {
+                origin: FigureOrigin::Imported,
+                vacation: CarriedVacation::Days(3.0),
                 overtime_hours: 12.5,
-                adopted: true,
             };
             let person = entry_mut(history, who).unwrap();
-            person.carryover.insert(2025, taken_over);
+            person.figures.insert(2025, taken_over);
         })
         .unwrap();
         let figure = match who {

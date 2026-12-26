@@ -98,7 +98,7 @@ fn is_same(a: f64, b: f64) -> bool {
 fn part(app: &EasyHarvest, day: &str, full_day: bool) -> f64 {
     let day = Date::parse_iso(day).unwrap();
     let holidays = swiss_public_holidays(day.year());
-    let hours = app.work_hours(OWN);
+    let hours = app.known_hours(OWN);
     hours.vacation_hours(day, full_day, &holidays)
 }
 
@@ -216,7 +216,7 @@ impl Sequence {
         let percent = self.rng.one_of(&PERCENT);
         self.story.push(format!("{percent} % from {date}"));
         let day = d(2025, month, 1);
-        let changes = &self.app.work_hours(OWN).pensum.changes;
+        let changes = &self.app.known_hours(OWN).pensum.changes;
         if changes.contains_key(&day) {
             edited(&mut self.app, OWN, day, percent).await;
         } else {

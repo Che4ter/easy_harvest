@@ -50,7 +50,7 @@ Where the folder is if you did not choose one, and where the app keeps the rest:
 
 ### The folder has no settings
 
-If the first page of the setup says that there are files of Easy Harvest in the folder but no settings, OneDrive may still be loading. Wait. The page looks again by itself.
+If the first page of the setup says that there are files of Easy Harvest in the folder but no settings, OneDrive may still be loading. Wait. The page looks again by itself. **Settings → Data Folder** does not change to such a folder either: try again later, or choose an empty folder if the settings are really gone.
 
 **Set up anew** is only for settings that are really gone. Your pensum stays, and the old history is kept as `pensum_history.json.before-setup`.
 

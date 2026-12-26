@@ -100,7 +100,7 @@ pub(super) fn carryover_list<'a>(
     show: impl Fn(&CarryoverRow) -> Element<'a, Message>,
 ) -> Element<'a, Message> {
     let Some(rows) = state.carryover_rows(who) else {
-        return caption(state.history_notice().unwrap_or_default()).into();
+        return caption(state.facts_notice_of(who).unwrap_or_default()).into();
     };
     if rows.is_empty() {
         return caption("No carryover entries yet.").into();
@@ -120,7 +120,7 @@ pub(super) fn carried_texts(
     let start = match &row.start {
         Load::Loaded(start) => start,
         Load::Loading | Load::LoadingYears => return without("…"),
-        Load::NotLoaded | Load::YearsMissing => return without("not loaded"),
+        Load::NotLoaded | Load::YearsMissing | Load::NoEntry(_) => return without("not loaded"),
     };
     let vacation_color = if is_negative(start.vacation_days, Decimals::Two) {
         DANGER

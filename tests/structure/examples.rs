@@ -278,6 +278,37 @@ fn a_measure_without_a_line_and_a_line_without_a_measure_fail() {
 }
 
 #[test]
+fn a_field_of_an_older_version_counts_outside_of_the_import() {
+    let settings = "pub struct Settings { pub account: String, pub old_share: f64 }
+        impl Settings { fn new() -> Self { Self { account: String::new(), old_share: 1.0 } } }";
+    let member = "pub struct TeamMember { pub old_share: f64 }";
+    let other = "struct Folder { old_dir: PathBuf } fn a(x: &Folder) { x.old_dir.exists(); }";
+    let reads = "fn a(s: &Settings, m: &TeamMember) { s.old_share; m.old_share; s.account; }";
+    let state = "crates/easy_harvest_core/src/state";
+    let [settings_file, member_file, import] =
+        ["settings.rs", "team.rs", "employment/import.rs"].map(|file| format!("{state}/{file}"));
+    let count = |path: &str| {
+        let files = [
+            (&*settings_file, settings),
+            (&*member_file, member),
+            ("src/app/folder.rs", other),
+            (path, reads),
+        ];
+        places("old-fields", &files).len()
+    };
+    assert_eq!(count(&import), 0);
+    assert_eq!(count("src/app/person.rs"), 2);
+
+    // Whoever makes a person of the import from them reads them too.
+    let calls = "use easy_harvest_core::state::employment::OldPerson;
+        fn a(s: &Settings, m: &TeamMember) { OldPerson::user(s); OldPerson::member(m, 41.0); }";
+    let count = |path: &str| places("old-fields", &[(path, calls)]).len();
+    assert_eq!(count(&import), 0);
+    assert_eq!(count("src/app/pensum/import.rs"), 0);
+    assert_eq!(count("src/app/person.rs"), 2);
+}
+
+#[test]
 fn a_write_in_the_store_counts_without_a_look_at_the_number() {
     let count = |path: &str, text: &str| count("unchecked-writes", path, text);
     let store = "crates/easy_harvest_store/src/cake.rs";
@@ -295,6 +326,7 @@ fn a_write_in_the_store_counts_without_a_look_at_the_number() {
         "std::os::unix::fs::symlink(a, b)",
         "io::atomic_write_if(path, data, hook)",
         "io::create(path, data)",
+        "io::create_if(path, data, hook)",
         "taken_back::remove(path, ours)",
         "files.for_each(|file| { keep_copy(file); })",
     ] {

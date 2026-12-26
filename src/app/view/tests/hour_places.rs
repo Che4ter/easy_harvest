@@ -23,7 +23,7 @@ use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::templates::EntryTemplate;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
-use settings::{settings_page, settings_without_history};
+use settings::settings_page;
 
 /// 7:45, or 7.75 in decimals.
 const BOOKED: f64 = 7.75;
@@ -415,13 +415,13 @@ async fn overtime_page(dir: &std::path::Path) -> Vec<String> {
     app.overtime_adjustments.save(dir).unwrap();
     open(&mut app, Page::Stats);
     let day = app.now.date();
-    app.settings.first_work_day = Some(day);
+    app.own_mut().first_work_day = Some(day);
     let typed = YearCarryover {
         overtime_hours: 12.5,
         is_user_defined: true,
         ..Default::default()
     };
-    app.settings.carryover.insert(2025, typed);
+    app.put_old_figure(Person::Own, 2025, typed);
     overtime_arrives(&mut app, &[entry(1, &day.iso(), BOOKED, 1, false)]);
     differs(
         &app,
@@ -464,7 +464,7 @@ fn extra_days(who: Person, days: &str) -> [Message; 4] {
 fn vacation_app(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.settings.total_weekly_hours = 41.0;
-    app.settings.total_holiday_days_per_year = 25;
+    app.set_days(Person::Own, 25);
     app.settings.holiday_task_ids = vec![1];
     app
 }
@@ -512,8 +512,9 @@ async fn vacation_page_with_more(dir: &std::path::Path) -> Vec<String> {
         holiday_hours: 12.4,
         ..Default::default()
     };
-    app.settings.carryover.insert(2025, carryover);
-    app.reload_history();
+    app.put_old_figure(Person::Own, 2025, carryover);
+    app.write_facts();
+    app.reload_facts();
     send(&mut app, extra_days(Person::Own, "2"));
     open(&mut app, Page::Vacation);
     let entries = vec![
@@ -555,7 +556,7 @@ async fn team_page(dir: &std::path::Path) -> Vec<String> {
     app.team_settings.members.push(team_member(9, "Wheatley"));
     app.page = Page::Team;
     app.settings.holiday_task_ids = vec![1];
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     card_arrives(&mut app, 9, &[entry(1, "2025-01-13", 3.25 * 8.2, 1, false)]);
     let less = shown_card(&app, 9).unwrap().balance.total_balance;
     let day = app.now.date();
@@ -569,10 +570,10 @@ async fn team_page(dir: &std::path::Path) -> Vec<String> {
 fn setup_texts() -> Vec<String> {
     let work = Work {
         week: 41.0,
-        pensum: Percentage::new(0.75).unwrap(),
-        days: 25,
+        pensum: Percentage::new(0.75),
+        days: Some(25),
     };
-    let mut texts: Vec<String> = work.sentences().into();
+    let mut texts = work.sentences();
     texts.extend([work.line(), work.yes()]);
     let mut wrong = differences(
         "setup, values",
@@ -611,15 +612,16 @@ fn setup_texts() -> Vec<String> {
 async fn setup_fields(dir: &std::path::Path) -> Vec<String> {
     let mut app = connected(dir, NOBODY);
     app.settings.total_weekly_hours = 41.0;
-    app.settings.total_holiday_days_per_year = 25;
+    app.set_days(Person::Own, 25);
     let carryover = YearCarryover {
         holiday_hours: 12.4,
         overtime_hours: 12.5,
         is_user_defined: true,
         ..Default::default()
     };
-    app.settings.carryover.insert(2025, carryover);
-    app.reload_history();
+    app.put_old_figure(Person::Own, 2025, carryover);
+    app.write_facts();
+    app.reload_facts();
     send(&mut app, [Message::Setup(SetupMsg::AnswerStart)]);
     let since = Message::Setup(SetupMsg::Since(Since::Before));
     send(&mut app, [since]);
@@ -658,15 +660,16 @@ December 2024?",
 /// What the app says it counts from, with what was brought along.
 fn known_start(dir: &std::path::Path) -> Vec<String> {
     let mut app = connected(dir, NOBODY);
-    app.settings.first_work_day = Date::new(2025, 1, 1);
+    app.own_mut().first_work_day = Date::new(2025, 1, 1);
     let carryover = YearCarryover {
         holiday_hours: 12.4,
         overtime_hours: 12.5,
         is_user_defined: true,
         ..Default::default()
     };
-    app.settings.carryover.insert(2025, carryover);
-    app.reload_history();
+    app.put_old_figure(Person::Own, 2025, carryover);
+    app.write_facts();
+    app.reload_facts();
     let known = with_digits(app.known_start());
     differences(
         "start day, known",
@@ -707,7 +710,6 @@ async fn each_place_shows_hours_in_its_own_form() {
     wrong.extend(vacation_page(dir().path()).await);
     wrong.extend(vacation_page_with_more(dir().path()).await);
     wrong.extend(settings_page(dir().path()).await);
-    wrong.extend(settings_without_history(dir().path()).await);
     wrong.extend(team_page(dir().path()).await);
     wrong.extend(setup_texts());
     wrong.extend(setup_fields(dir().path()).await);

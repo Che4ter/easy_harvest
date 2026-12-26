@@ -1,6 +1,8 @@
 //! What happens after an error, and what ends the wait.
 
 use super::*;
+use crate::app::harvest_stub::{self, Request, run};
+use crate::app::tests::team_member;
 
 const NO_LINES: [&str; 0] = [];
 
@@ -148,7 +150,7 @@ async fn other_years_do_not_wait() {
     let mut app = app_since(dir.path(), &url, d(1990, 3, 1));
     load(&mut app).await;
     assert_eq!(lines(&app).len(), 1);
-    app.settings.first_work_day = Some(since_2022());
+    app.own_mut().first_work_day = Some(since_2022());
     load(&mut app).await;
     let last = asked(&log).pop();
     assert_eq!(last, Some(span(1, "2022-01-01", "2025-12-31")));
@@ -163,7 +165,7 @@ async fn the_line_goes_when_nothing_is_missing_any_more() {
     let mut app = app_since(dir.path(), &url, since_2022());
     load(&mut app).await;
     assert_eq!(lines(&app).len(), 1);
-    app.settings.first_work_day = Some(d(2026, 3, 1));
+    app.own_mut().first_work_day = Some(d(2026, 3, 1));
     load(&mut app).await;
     assert_eq!(lines(&app), NO_LINES);
 }
@@ -269,14 +271,52 @@ async fn an_error_from_the_day_before_starts_no_wait() {
 #[tokio::test]
 async fn another_folder_does_not_wait() {
     let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    assert!(app_since(other.path(), NOBODY, since_2022()).save_settings_or_warn());
+    let mut there = app_since(other.path(), NOBODY, since_2022());
+    assert!(there.save_settings_or_warn());
+    there.write_facts();
     let (url, log) = stub(|_, _| (500, String::new()));
     let mut app = app_since(dir.path(), &url, since_2022());
     assert!(app.save_settings_or_warn());
+    app.write_facts();
     load(&mut app).await;
     use_folder(&mut app, other.path());
     assert_eq!(lines(&app), NO_LINES);
     load(&mut app).await;
     assert_eq!(log.all().len(), 2);
     assert_eq!(lines(&app).len(), 1);
+}
+
+/// The card of one member could not be loaded: a click on the tray asks for that one alone.
+#[tokio::test]
+async fn only_a_card_that_failed_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = stub(|request, _| {
+        if request.path.contains("user_id=7") {
+            (500, String::new())
+        } else {
+            entry_list(&[])
+        }
+    });
+    let mut app = connected(dir.path(), &url);
+    app.settings.team_lead_mode = true;
+    app.team_settings.members = vec![team_member(7, "Wheatley"), team_member(9, "Sam")];
+    app.know_everybody();
+    run(&mut app, Message::Nav(NavMsg::PageChanged(Page::Team))).await;
+    let users = |from: usize| -> Vec<i64> {
+        let requests = log.all().split_off(from).into_iter();
+        let is_of_card = |request: &Request| {
+            ["user_id=", "from="]
+                .iter()
+                .all(|part| request.path.contains(part))
+        };
+        let of_cards = requests.filter(is_of_card);
+        let of_cards = of_cards.map(|request| harvest_stub::asked(&request).0);
+        of_cards.collect()
+    };
+    let mut both = users(0);
+    let before = log.all().len();
+    both.sort_unstable();
+    assert_eq!(both, [7, 9]);
+    run(&mut app, Message::TrayToggle).await;
+    assert_eq!(users(before), [7]);
 }

@@ -162,7 +162,7 @@ fn a_save_keeps_what_another_computer_saved() {
     // The session goes on with the saved values.
     assert_eq!(app.settings.total_weekly_hours, 40.0);
     assert_eq!(app.settings_form.weekly_hours_input, "40");
-    assert_eq!(app.cached_expected_hours, 8.0);
+    assert_eq!(app.target(), 8.0);
 }
 
 /// Every store that cannot be read is named at startup, and none is written.
@@ -215,6 +215,7 @@ fn a_profile_that_could_not_be_saved_is_reported_in_the_form() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.fill_profile_form();
+    app.settings_form.weekly_hours_input = "40".into();
     std::fs::create_dir(dir.path().join("settings.json")).unwrap();
     send(&mut app, SettingsMsg::SaveProfile);
     let error = app.settings_form.profile_error.unwrap_or_default();

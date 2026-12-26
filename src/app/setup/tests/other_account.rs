@@ -50,7 +50,8 @@ async fn another_account_than_that_of_the_folder_is_told_before_it_is_changed() 
     assert_eq!(app.page, Page::Day);
     let saved = settings_file::read(first.path()).unwrap();
     assert_eq!(saved.account_id, "10255");
-    assert_eq!(saved.first_work_day, Some(d(2020, 7, 1)));
+    let start = own_in(first.path()).first_work_day;
+    assert_eq!(start, Some(d(2020, 7, 1)));
 }
 
 /// The one in the list or on its way was chosen without knowing of the folder.
@@ -189,5 +190,5 @@ async fn files_that_arrive_before_a_failed_connection_are_not_used_quietly() {
     connect_with(&mut app).await;
     assert!(app.connect.error.is_some());
     assert_eq!(step(&app), (Some(SetupStep::Connect), SetupReason::First));
-    assert_eq!(app.settings.first_work_day, None);
+    assert_eq!(app.first_work_day(Person::Own), None);
 }

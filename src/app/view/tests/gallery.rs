@@ -70,6 +70,18 @@ async fn gallery_day() {
     let nav = |msg| Message::Nav(msg);
     save_after(&mut app, "day-picker", [nav(NavMsg::DatePickerToggle)]).await;
     drop(app.update(nav(NavMsg::DatePickerToggle)));
+    save(&without_pensum(app), "day-no-pensum").await;
+}
+
+/// The file with the facts is still on its way: there is only the number of the folder.
+fn without_pensum(mut app: EasyHarvest) -> EasyHarvest {
+    let dir = app.settings.data_dir.clone();
+    assert!(!dir.join("employment.json").exists());
+    std::fs::write(dir.join("schema.json"), r#"{"version":1}"#).unwrap();
+    app.notices.clear();
+    drop(app.update(Message::Pensum(PensumMsg::TryAgain)));
+    assert!(!app.has_usable_facts());
+    app
 }
 
 #[tokio::test]
@@ -209,6 +221,8 @@ async fn gallery_vacation() {
     )
     .await;
     save(&super::rows::vacation(dir.path()), "vacation-both-forms").await;
+    drop(app.update(Message::Vacation(VacationMsg::HideForm)));
+    save(&without_pensum(app), "vacation-no-pensum").await;
 }
 
 /// Two rows for the list of the year in which `who` is changed.

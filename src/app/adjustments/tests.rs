@@ -3,7 +3,7 @@
 use super::super::harvest_stub::{
     NOBODY, connected, numbers_of, show_overtime_of, type_adjustment,
 };
-use super::super::pensum::tests::{HISTORY, d, json, old_folder, read, started_on, state_of};
+use super::super::pensum::tests::{FACTS, d, json, old_folder, read, started_on, state_of};
 use super::super::setup::SetupReason;
 use super::super::tests::team_member;
 use super::super::{AccountRequest, Clock, Message, NavMsg, Page, PensumMsg, SetupStep};
@@ -51,7 +51,7 @@ fn both_with_cake(dir: &Path, year: i32) -> EasyHarvest {
     let mut team = json(dir, TEAM_FILE);
     team["members"][0]["overtime_adjustments"] = cake;
     std::fs::write(dir.join(TEAM_FILE), team.to_string()).unwrap();
-    // The first start brings the history up to date.
+    // The first start brings the facts up to date.
     drop(started_on(dir, d(2025, 1, 15)));
     let mut app = started_on(dir, d(2025, 1, 15));
     app.overtime_adjustments = easy_harvest_store::Tracked::load(dir).0;
@@ -113,13 +113,13 @@ enum Action {
     Delete,
 }
 
-/// The file of the person or the pensum history cannot be written: a folder has its name. For a
+/// The file of the person or the facts cannot be written: a folder has its name. For a
 /// member only an adjustment of this year can be saved.
 #[test]
 fn an_adjustment_is_saved_with_all_that_follows_or_nothing_is() {
     use Action::{Delete, Save};
     let cases = [
-        // With all files, without that of the person, without the history.
+        // With all files, without that of the person, without the facts.
         (Person::Own, Save, 2025, [DONE, NOT_OWN, DONE]),
         (Person::Own, Save, 2024, [DONE_BEFORE, NOT_OWN, DONE_BEFORE]),
         (Person::Own, Delete, 2025, [DONE, NOT_OWN, DONE]),
@@ -136,7 +136,7 @@ fn an_adjustment_is_saved_with_all_that_follows_or_nothing_is() {
     ];
     for (who, action, year, outcomes) in cases {
         let file = if who == SAM { TEAM_FILE } else { OWN_FILE };
-        for (locked, outcome) in [None, Some(file), Some(HISTORY)].into_iter().zip(outcomes) {
+        for (locked, outcome) in [None, Some(file), Some(FACTS)].into_iter().zip(outcomes) {
             let what = format!("{who:?} {action:?} {year}, locked: {locked:?}");
             assert_outcome((who, action, year), locked, outcome, &what);
         }
@@ -152,7 +152,7 @@ fn assert_outcome(
     let dir = old_folder();
     let dir = dir.path();
     let mut app = both_with_cake(dir, year);
-    let history = read(dir, HISTORY);
+    let history = read(dir, FACTS);
     let entry = ListEntry::Adjustment(cake_of(year));
     if action == Action::Delete {
         let ask = PensumMsg::DeleteAsk(who, entry);
@@ -203,7 +203,7 @@ fn assert_outcome(
         }
     }
 
-    assert_eq!(read(dir, HISTORY), history, "{what}");
+    assert_eq!(read(dir, FACTS), history, "{what}");
 
     for person in [Person::Own, SAM] {
         let closes = person == who && action == Action::Save && outcome.is_saved;
@@ -470,4 +470,90 @@ fn nobody_gets_an_adjustment_while_the_setup_is_open() {
         drop(app.update(delete(who, cake_of(2025))));
     }
     assert_eq!(state_of(dir), files);
+}
+
+/// The hours that the adjustments of 2025 add to the balance.
+fn counted(app: &EasyHarvest, who: Person) -> Option<f64> {
+    app.with_facts(who, |facts| {
+        facts.adjustments.get(&2025).copied().unwrap_or_default()
+    })
+}
+
+/// Something else has the file open. Save works as soon as it can be written, and only once.
+#[test]
+fn a_correction_that_is_not_saved_is_not_counted_and_not_doubled() {
+    for (who, file) in [(Person::Own, OWN_FILE), (SAM, TEAM_FILE)] {
+        let dir = old_folder();
+        let dir = dir.path();
+        let mut app = both_with_cake(dir, 2025);
+        assert_eq!(counted(&app, who), Some(2.0));
+        let contents = read(dir, file);
+        std::fs::remove_file(dir.join(file)).unwrap();
+        std::fs::create_dir(dir.join(file)).unwrap();
+        for _ in 0..2 {
+            drop(app.handle(save(who)));
+            assert_eq!(counted(&app, who), Some(2.0), "{who:?}");
+            assert_eq!(
+                app.adjustment_forms.get(&who).map(typed),
+                Some(new_in(2025))
+            );
+        }
+        std::fs::remove_dir(dir.join(file)).unwrap();
+        std::fs::write(dir.join(file), contents).unwrap();
+        drop(app.handle(save(who)));
+        assert_eq!(app.adjustment_forms.get(&who).map(typed), None);
+        assert_eq!(counted(&app, who), Some(5.0), "{who:?}");
+        let mut next = started_on(dir, d(2025, 1, 15));
+        next.overtime_adjustments = easy_harvest_store::Tracked::load(dir).0;
+        assert_eq!(counted(&next, who), Some(5.0), "{who:?}");
+    }
+}
+
+/// A balance without the corrections would look right. Most people have no such file.
+#[test]
+fn an_unreadable_corrections_file_gives_no_balance() {
+    for is_damaged in [true, false] {
+        let dir = old_folder();
+        let dir = dir.path();
+        drop(both_with_cake(dir, 2025));
+        let contents = read(dir, OWN_FILE);
+        let facts = read(dir, FACTS);
+        let file = dir.join(OWN_FILE);
+        std::fs::remove_file(&file).unwrap();
+        if is_damaged {
+            std::fs::write(&file, "{").unwrap();
+        } else {
+            std::fs::create_dir(&file).unwrap();
+        }
+        let mut app = started_on(dir, d(2025, 1, 15));
+        for who in [Person::Own, SAM] {
+            assert!(app.year_inputs(who, 2025).is_none(), "{who:?}");
+        }
+        let told = app.notices.text().unwrap();
+        assert!(told.contains(OWN_FILE), "{told}");
+        // Nothing is written over it.
+        show_overtime_of(&mut app, 2025);
+        type_adjustment(&mut app, Person::Own, new_in(2025));
+        drop(app.handle(save(Person::Own)));
+        assert_eq!(
+            app.adjustment_forms.get(&Person::Own).map(typed),
+            Some(new_in(2025))
+        );
+        assert_eq!(read(dir, FACTS), facts);
+        if is_damaged {
+            assert_eq!(read(dir, OWN_FILE), b"{");
+            std::fs::remove_file(&file).unwrap();
+        } else {
+            std::fs::remove_dir(&file).unwrap();
+        }
+        std::fs::write(&file, contents).unwrap();
+        drop(app.update(Message::Pensum(PensumMsg::TryAgain)));
+        for who in [Person::Own, SAM] {
+            assert_eq!(counted(&app, who), Some(2.0), "{who:?}");
+            assert!(app.year_inputs(who, 2025).is_some(), "{who:?}");
+        }
+    }
+    let dir = old_folder();
+    let app = started_on(dir.path(), d(2025, 1, 15));
+    assert_eq!(counted(&app, Person::Own), Some(0.0));
 }

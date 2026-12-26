@@ -44,7 +44,7 @@ fn settings_with_figures(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.settings.total_weekly_hours = 41.0;
     app.settings.team_lead_mode = true;
-    app.settings.total_holiday_days_per_year = 25;
+    app.set_days(Person::Own, 25);
     let mut member = team_member(9, "Wheatley");
     let carryover = YearCarryover {
         holiday_hours: 12.4,
@@ -52,15 +52,17 @@ fn settings_with_figures(dir: &std::path::Path) -> EasyHarvest {
         is_user_defined: true,
         ..Default::default()
     };
-    member.carryover.insert(2025, carryover.clone());
     let day = Date::new(2025, 1, 2).unwrap();
     member
         .overtime_adjustments
         .add(day, -3.25, "Cake break".into());
     app.team_settings.members.push(member);
-    app.settings.carryover.insert(2025, carryover);
+    for who in [Person::Own, Person::Member(9)] {
+        app.put_old_figure(who, 2025, carryover.clone());
+    }
+    app.write_facts();
     app.templates.entries = vec![template()];
-    app.reload_history();
+    app.reload_facts();
     open(&mut app, Page::Settings);
     app
 }
@@ -125,49 +127,6 @@ other days stay as they are.",
                 "field: 2025",
                 "field: 1.5122",
                 "field: 12.46",
-                "field: 100",
-            ],
-        ]
-        .concat(),
-    )
-    .await
-}
-
-/// While the history cannot be used only the hours of a carryover are known.
-pub(super) async fn settings_without_history(dir: &std::path::Path) -> Vec<String> {
-    std::fs::write(dir.join("pensum_history.json"), "cake").unwrap();
-    let app = settings_with_figures(dir);
-    differs(
-        &app,
-        "settings without history",
-        &[
-            &[
-                "1 active projects loaded.",
-                "h (100%)",
-                "days (100%)",
-                "The day you started, or 1 January of the year from which the app \
-shall count. 1 January keeps what is carried into that year. You can change or \
-delete it under Carryover below.",
-                "8:12/day · 41:00/week",
-                "2025",
-            ],
-            HOLIDAYS_2025,
-            &[
-                "Alpha › T1",
-                "1:30h",
-                "Wheatley  ·  #9",
-                "Manual overtime adjustments (2025)",
-                "02.01.2025",
-                "-3.25h",
-                "Connected · Account 1",
-                "1. Open the Harvest page and log in.",
-                "2. Create a personal access token there.",
-                "3. Copy it now. Harvest shows it only once.",
-                "4. Paste it here.",
-                "field: 41",
-                "field: 25",
-                "field: e.g. 3",
-                "field: e.g. 12.5 or -4.5",
                 "field: 100",
             ],
         ]

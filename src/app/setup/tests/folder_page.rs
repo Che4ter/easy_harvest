@@ -1,6 +1,6 @@
 //! The page with the folder: files without settings, a folder that is gone or does not answer.
 
-use super::second_computer::{HISTORY, SETTINGS, arrive, first_computer};
+use super::second_computer::{FACTS, SETTINGS, arrive, first_computer};
 use super::*;
 
 const LOADING: &str = "There are files of Easy Harvest in this folder, but no settings. OneDrive may still be loading: then wait, this page looks again by itself.";
@@ -9,7 +9,7 @@ const LOADING: &str = "There are files of Easy Harvest in this folder, but no se
 async fn without_settings(computer: &Computer) -> (tempfile::TempDir, std::path::PathBuf) {
     let first = first_computer().await;
     let dir = computer.root.path().join("Portal");
-    arrive(&first, &dir, &[HISTORY, "work_days/2026-11.json"]);
+    arrive(&first, &dir, &[FACTS, "work_days/2026-11.json"]);
     (first, dir)
 }
 
@@ -69,7 +69,7 @@ async fn a_folder_without_settings_is_waited_for() {
 
 /// Its pensum stays, and what a later first work day takes out of the file is in the copy.
 #[tokio::test]
-async fn whoever_sets_up_anew_keeps_the_history() {
+async fn whoever_sets_up_anew_keeps_the_facts() {
     let computer = Computer::new();
     let (first, dir) = without_settings(&computer).await;
     let before = files(&dir);
@@ -85,25 +85,24 @@ async fn whoever_sets_up_anew_keeps_the_history() {
     assert_eq!(files(&dir), before);
     finish_from(&mut app, "01.01.2026").await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    assert_eq!(settings_file::read(&dir).unwrap().work_percentage, 0.6);
+    assert_eq!(settings_file::read(&dir).unwrap().old_work_percentage, 0.6);
     let now = files(&dir);
-    let copy = "pensum_history.json.before-setup";
-    assert_eq!(now.get(copy), files(first.path()).get(HISTORY));
+    let copy = "employment.json.before-setup";
+    assert_eq!(now.get(copy), files(first.path()).get(FACTS));
     assert_eq!(now["work_days/2026-11.json"], "{}");
     let again = computer.begin(&dir, true);
     for app in [&app, &again] {
-        assert_eq!(app.pensum_changed_outside(Person::Own), None);
-        assert_eq!(app.pensum_today(Person::Own).share(), 0.6);
+        assert_eq!(app.known_pensum(Person::Own).share(), 0.6);
         assert_eq!(app.notices.text(), None);
     }
 }
 
 #[tokio::test]
-async fn without_a_copy_the_history_stays_as_it_is() {
+async fn without_a_copy_the_facts_stay_as_they_are() {
     let computer = Computer::new();
     let (_first, dir) = without_settings(&computer).await;
     for n in ["", "-2", "-3", "-4", "-5"] {
-        let taken = format!("pensum_history.json.before-setup{n}");
+        let taken = format!("employment.json.before-setup{n}");
         std::fs::create_dir(dir.join(taken)).unwrap();
     }
     let before = files(&dir);
@@ -117,24 +116,21 @@ async fn without_a_copy_the_history_stays_as_it_is() {
         "{error}"
     );
     assert_eq!(app.setup.step, Some(SetupStep::Check));
-    // The number stays: other computers can have used it with these files meanwhile.
-    let mut after = files(&dir);
-    assert!(after.remove("schema.json").is_some());
-    assert_eq!(after, before);
+    assert_eq!(files(&dir), before);
 }
 
 /// Whoever saw only work days does not know of it, and it is a sign that more is on its way.
 #[tokio::test]
-async fn a_history_that_arrives_after_set_up_anew_asks_again() {
+async fn facts_that_arrive_after_set_up_anew_ask_again() {
     let computer = Computer::new();
     let (first, dir) = without_settings(&computer).await;
-    std::fs::remove_file(dir.join(HISTORY)).unwrap();
+    std::fs::remove_file(dir.join(FACTS)).unwrap();
     let mut app = started(&computer).await;
     choose_anew(&mut app, &dir).await;
     connect(&mut app).await;
     run(&mut app, tick()).await;
     assert_eq!(app.setup.step, Some(SetupStep::Work));
-    arrive(&first, &dir, &[HISTORY]);
+    arrive(&first, &dir, &[FACTS]);
     send(&mut app, SetupMsg::FitsMe).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder));
     assert_shown(&app, LOADING).await;

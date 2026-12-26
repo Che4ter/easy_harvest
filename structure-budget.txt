@@ -7,19 +7,20 @@
 # Every place: cargo test --test structure -- --ignored --nocapture every_place
 root-fields 59 12
 second-names-of-the-root 0 0
-whole-app-in-views 106 0
+whole-app-in-views 105 0
 ui-in-logic 0 0
 open-modules 0 0
 errors-as-text 6 0
-bool-structs 6 1
-bool-functions 9 0
+bool-structs 4 1
+bool-functions 7 0
 many-arguments 8 0
 long-functions 2 0
 long-files 103 0  # took the place of file-size-budget.txt
 dates-as-text 13 0
 system-branches 12 10
-unused-public 10 0  # `Employments`: employment.json uses it
+unused-public 8 0
 empty-spaces 0 0
 sizes-in-pages 142 25  # the first count of a new limit
 looks-in-pages 53 5  # the first count of a new limit
+old-fields 0 0
 unchecked-writes 0 0

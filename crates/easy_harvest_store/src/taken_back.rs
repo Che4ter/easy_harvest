@@ -68,13 +68,13 @@ mod tests {
     #[test]
     fn a_file_that_is_put_back_replaces_no_newer_one() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("pensum_history.json");
-        let aside = dir.path().join("pensum_history.json.taken-back");
+        let file = dir.path().join("employment.json");
+        let aside = dir.path().join("employment.json.taken-back");
         std::fs::write(&file, "GLaDOS").unwrap();
         // The second one is no text.
         for (contents, name) in [
-            (&b"Wheatley"[..], "pensum_history.json.other-computer"),
-            (&[0xff, 0xfe], "pensum_history.json.other-computer-2"),
+            (&b"Wheatley"[..], "employment.json.other-computer"),
+            (&[0xff, 0xfe], "employment.json.other-computer-2"),
         ] {
             std::fs::write(&aside, contents).unwrap();
             put_back(&aside, &file).unwrap();
@@ -88,8 +88,8 @@ mod tests {
     #[test]
     fn a_file_that_cannot_be_read_is_not_left_aside() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("pensum_history.json");
-        let aside = dir.path().join("pensum_history.json.taken-back");
+        let file = dir.path().join("employment.json");
+        let aside = dir.path().join("employment.json.taken-back");
         std::fs::write(&aside, [0xff, 0xfe]).unwrap();
         remove_or_put_back(&aside, &file, "ours").unwrap_err();
         assert_eq!(std::fs::read(&file).unwrap(), [0xff, 0xfe]);

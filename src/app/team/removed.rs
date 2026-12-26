@@ -5,7 +5,9 @@ use super::{EasyHarvest, Message, Person, Task};
 use crate::app::AccountRequest;
 use crate::app::Topic;
 use crate::app::pensum::Changer;
+use crate::app::stores::note_not_taken_over;
 use easy_harvest_core::state::team::TeamSettings;
+use easy_harvest_store::NotTakenOver;
 
 fn member_names(team: &TeamSettings) -> Vec<(i64, String)> {
     let members = team.members.iter();
@@ -21,7 +23,7 @@ impl EasyHarvest {
         let Person::Member(id) = who else {
             return true;
         };
-        self.take_over_team();
+        note_not_taken_over(self.take_over_team());
         self.team_settings.member(id).is_some()
     }
 
@@ -45,21 +47,20 @@ impl EasyHarvest {
         self.notices.add(Topic::MemberRemoved, line);
     }
 
-    /// Takes over what other computers wrote into the team file. Returns whether it could be read.
-    pub(in crate::app) fn take_over_team(&mut self) -> bool {
+    /// Takes over what other computers wrote into the team file.
+    ///
+    /// # Errors
+    ///
+    /// The team stays as it is when the file is missing or cannot be used.
+    pub(in crate::app) fn take_over_team(&mut self) -> Result<(), NotTakenOver> {
         let before = member_names(&self.team_settings);
         let read = self.team_settings.take_over(&self.settings.data_dir);
-        if let Err(e) = &read {
-            // Without a team there is no file.
-            tracing::debug!(error = %e, "the team file was not taken over");
-        }
         self.follow_other_members(&before);
-        self.reread_history_if_changed_outside();
-        read.is_ok()
+        read
     }
 
     /// [`Self::change_store`] for the team, which also takes over what other computers wrote.
-    pub(super) fn change_team(
+    pub(in crate::app) fn change_team(
         &mut self,
         whose: Changer,
         line: (Topic, &str),
@@ -82,9 +83,8 @@ impl EasyHarvest {
     }
 
     /// Follows the team of another computer since it was `before`. Lets go of everyone who is not
-    /// in it any more, also in the history: this computer may have written their entry back. When
-    /// its file cannot be read now, the next look at the team does that. The entries of the
-    /// Projects page do not have the hours of someone who is new.
+    /// in it any more; their facts stay in the file and count nowhere. The entries of the Projects
+    /// page do not have the hours of someone who is new.
     fn follow_other_members(&mut self, before: &[(i64, String)]) {
         let was_there = |id| before.iter().any(|&(known, _)| known == id);
         if self
@@ -102,10 +102,6 @@ impl EasyHarvest {
             if self.forget_member(id) {
                 self.warn_member_removed(name);
             }
-            self.pensum.gone.insert(id);
-        }
-        if !self.pensum.gone.is_empty() && self.take_over_history().is_ok() {
-            self.remove_entries_of([]);
         }
     }
 

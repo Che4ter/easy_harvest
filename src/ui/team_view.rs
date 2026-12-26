@@ -69,7 +69,7 @@ fn member_card<'a>(state: &'a EasyHarvest, member: &'a TeamMember) -> Element<'a
     .align_y(Alignment::Center);
 
     let error = state.team.stats.get(&id).and_then(|s| s.error.as_deref());
-    let figures = member_figures(state.member_figures(id), error, state.history_notice());
+    let figures = member_figures(state.member_figures(id), error, state.facts_notice());
     kit::card(column![name_row, figures].spacing(ITEM_GAP)).into()
 }
 
@@ -77,7 +77,7 @@ fn member_card<'a>(state: &'a EasyHarvest, member: &'a TeamMember) -> Element<'a
 fn member_figures<'a>(
     figures: Load<MemberFigures>,
     error: Option<&'a str>,
-    history_notice: Option<&'static str>,
+    facts_notice: Option<&'static str>,
 ) -> Element<'a, Message> {
     let error = error.filter(|_| !matches!(figures, Load::Loading));
     if !matches!(figures, Load::Loaded(_))
@@ -85,13 +85,14 @@ fn member_figures<'a>(
     {
         return error_line(error).into();
     }
-    if let Some(notice) = history_notice {
+    if let Some(notice) = facts_notice {
         return caption(notice).into();
     }
     match figures {
         Load::Loading => caption("Loading…").into(),
         Load::NotLoaded => caption("Not loaded yet — press Refresh.").into(),
         Load::LoadingYears => caption(LOADING_YEARS).into(),
+        Load::NoEntry(why) => caption(why).into(),
         Load::YearsMissing => years_missing(Message::Team(TeamMsg::Refresh), Ground::Card),
         Load::Loaded(figures) => column![error.map(error_line), figure_row(&figures)]
             .spacing(ITEM_GAP)

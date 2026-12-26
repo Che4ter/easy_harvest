@@ -71,7 +71,7 @@ impl EasyHarvest {
     /// The first year of `who` to last year; `None` when no year is needed or the facts are not
     /// known.
     fn needed_years_of(&self, who: Person) -> Option<RangeInclusive<i32>> {
-        if !self.has_usable_history() {
+        if !self.has_usable_facts() {
             return None;
         }
         // Each message asks this for everybody, so it does not make the whole of the facts.

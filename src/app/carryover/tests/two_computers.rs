@@ -25,7 +25,7 @@ pub(super) async fn another(app: &EasyHarvest) -> EasyHarvest {
     other.settings = app.settings.clone();
     other.settings_seen = app.settings_seen.clone();
     other.clock = app.clock.clone();
-    other.reload_history();
+    other.reload_facts();
     load_years(&mut other).await;
     other
 }
@@ -33,7 +33,7 @@ pub(super) async fn another(app: &EasyHarvest) -> EasyHarvest {
 /// Two computers with the same folder. Everyone since 2021 with 25 days a year.
 pub(super) async fn two_computers(dir: &Path, url: &str) -> [EasyHarvest; 2] {
     let mut first = app(dir, url, 2021);
-    first.change_history(|_| {}).unwrap();
+    first.write_facts();
     assert!(first.save_team_or_warn() && first.save_settings_or_warn());
     load_years(&mut first).await;
     let second = another(&first).await;
@@ -41,7 +41,7 @@ pub(super) async fn two_computers(dir: &Path, url: &str) -> [EasyHarvest; 2] {
 }
 
 /// 80 % from July of `year` on.
-pub(super) fn reduce(person: &mut PersonPensum, year: i32) {
+pub(super) fn reduce(person: &mut Employment, year: i32) {
     let percentage = pct(80.0);
     let change = PensumChange { percentage };
     person.pensum.changes.insert(d(year, 7, 1), change);

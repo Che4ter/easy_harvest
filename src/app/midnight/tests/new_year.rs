@@ -20,7 +20,7 @@ fn on_dec31(dir: &Path, page: Page) -> EasyHarvest {
     app.harvest_user_id = Some(1);
     app.client = Some(client(NOBODY));
     app.settings.holiday_task_ids = vec![99];
-    app.settings.first_work_day = Some(d(2025, 1, 1));
+    app.own_mut().first_work_day = Some(d(2025, 1, 1));
     app.clock = at_utc(dec31, 23, 0);
     app.current_date = dec31;
     tick(&mut app);
@@ -110,7 +110,7 @@ async fn the_open_page_loads_the_new_year() {
         let mut app = on_dec31(dir.path(), page.clone());
         app.client = Some(client(&url));
         // No past years and no day page that would load something too.
-        app.settings.first_work_day = None;
+        app.own_mut().first_work_day = None;
         app.current_date = d(2025, 12, 1);
         app.vacation.entries = vec![entry(1, "2025-12-30", 8.0, 99, false)];
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
@@ -418,7 +418,7 @@ async fn billable_and_projects_load_the_new_year() {
         let (url, log) = stub(|_, _| entry_list(&[]));
         let mut app = on_dec31(dir.path(), page.clone());
         app.client = Some(client(&url));
-        app.settings.first_work_day = None;
+        app.own_mut().first_work_day = None;
         app.current_date = d(2025, 12, 1);
         let old = vec![entry(1, "2025-12-30", 8.0, 1, false)];
         app.billable.entries.clone_from(&old);

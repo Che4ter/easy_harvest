@@ -109,7 +109,7 @@ async fn vacation_with_the_old_hours_stays_listed_when_the_last_user_connects_ag
         app.client = app.hosts.harvest(&ApiToken::new("old"), used).ok();
         app.harvest_user_id = None;
         app.settings.total_weekly_hours = 40.0;
-        app.settings.first_work_day = Date::new(2024, 1, 1);
+        app.own_mut().first_work_day = Date::new(2024, 1, 1);
         let cache_of_last_user = |app: &EasyHarvest| {
             let account_id = account.to_owned();
             let owner = last.map(|user_id| CacheOwner {
@@ -373,8 +373,8 @@ async fn an_answer_to_the_old_account_changes_nothing_in_the_new_one() {
         assert_eq!(app.notices.text(), None, "log out: {is_logout}");
         assert_eq!(app.entries.len(), 1, "log out: {is_logout}");
         assert!(!app.entries[0].is_running, "log out: {is_logout}");
-        let member = app.team_settings.member(43).unwrap();
-        assert_eq!(member.first_work_day, None, "log out: {is_logout}");
+        let start = app.first_work_day(crate::app::Person::Member(43));
+        assert_eq!(start, None, "log out: {is_logout}");
         let cache = app.settings.data_dir.join("cache");
         let cache = cache.join("project_assignments.json");
         assert!(!cache.exists(), "log out: {is_logout}");

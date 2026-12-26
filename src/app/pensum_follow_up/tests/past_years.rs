@@ -3,7 +3,7 @@
 
 use super::interrupted::until_sent;
 use super::*;
-use crate::app::pensum::tests::{HISTORY, json};
+use crate::app::pensum::tests::{FACTS, json};
 
 /// The app with the past years loaded and a list of two bookings to correct.
 async fn listed(dir: &Path) -> (EasyHarvest, Log) {
@@ -74,16 +74,16 @@ async fn another_full_time_week_that_ends_a_correction_has_the_past_years_read_a
 async fn a_pensum_of_the_other_computer_that_ends_a_correction_has_the_past_years_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = half_way(dir.path()).await;
-    let mut history = json(dir.path(), HISTORY);
-    history["own"]["changes"]["2024-09-01"] = serde_json::json!({ "percentage": 0.5 });
-    std::fs::write(dir.path().join(HISTORY), history.to_string()).unwrap();
+    let mut history = json(dir.path(), FACTS);
+    history["own"]["pensum"]["changes"]["2024-09-01"] = serde_json::json!({ "percentage": 0.5 });
+    std::fs::write(dir.path().join(FACTS), history.to_string()).unwrap();
     drop(app.update(Message::TrayToggle));
     assert!(!app.is_correcting_bookings());
     assert!(asks(&mut app));
 }
 
 #[tokio::test]
-async fn a_history_that_is_read_again_during_a_correction_has_the_past_years_read_again() {
+async fn facts_that_are_read_again_during_a_correction_have_the_past_years_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = half_way(dir.path()).await;
     drop(app.update(Message::Pensum(PensumMsg::TryAgain)));
@@ -96,7 +96,7 @@ async fn a_history_that_is_read_again_during_a_correction_has_the_past_years_rea
 async fn a_new_list_in_the_place_of_a_correction_has_the_past_years_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = half_way(dir.path()).await;
-    let mut theirs = app.work_hours(OWN);
+    let mut theirs = app.known_hours(OWN);
     theirs.pensum = Pensum::constant(Percentage::new(0.5).unwrap());
     drop(app.start_follow_up(OWN, theirs));
     assert!(!app.is_correcting_bookings());

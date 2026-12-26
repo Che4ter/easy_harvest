@@ -177,11 +177,11 @@ async fn a_request_that_misses_a_needed_year_is_replaced_at_once() {
     let task = app.load_missing_years();
     let first = messages(task).await;
     // A later day needs nothing that is not on its way.
-    app.settings.first_work_day = Some(d(2023, 3, 1));
+    app.own_mut().first_work_day = Some(d(2023, 3, 1));
     load(&mut app).await;
     assert_eq!(log.all().len(), 1);
 
-    app.settings.first_work_day = Some(d(2020, 3, 1));
+    app.own_mut().first_work_day = Some(d(2020, 3, 1));
     let task = app.load_missing_years();
     let second = messages(task).await;
     arrive(&mut app, first);

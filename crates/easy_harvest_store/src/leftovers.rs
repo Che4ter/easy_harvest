@@ -114,7 +114,7 @@ mod tests {
         std::fs::create_dir(&months).unwrap();
         let temp = [
             dir.path().join("settings.0.tmp"),
-            dir.path().join("pensum_history.0.tmp"),
+            dir.path().join("employment.0.tmp"),
             months.join("2025-01.4711-3.tmp"),
             months.join("2025-01-PC2.4711-3.tmp"),
             months.join("2025-01.json.4711-3.tmp"),

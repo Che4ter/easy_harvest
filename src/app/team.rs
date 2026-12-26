@@ -1,12 +1,11 @@
 use super::account::Wait;
 use super::booked_hours::YearBookings;
-use super::pensum::PensumFormError;
+use super::pensum::{NewMember, PensumFormError};
 use super::profile::{parse_first_work_day, parse_percentage, parse_start_day, percentage_text};
 use super::settings::ProfileError;
 use super::tasks::calculate_year;
 use super::{
-    AccountRequest, EasyHarvest, ListEntry, Load, Message, OvertimeAdjustmentStore, Page, Person,
-    Task, YearBalance,
+    AccountRequest, EasyHarvest, ListEntry, Load, Message, Page, Person, Task, YearBalance,
 };
 use crate::app::Topic;
 use crate::app::pensum::Changer;
@@ -14,7 +13,8 @@ use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::team::{TeamMember, TeamSettings};
 use easy_harvest_core::stats::HolidayStats;
 use easy_harvest_core::time::Date;
-use std::collections::{BTreeMap, HashMap};
+use easy_harvest_store::NotTakenOver;
+use std::collections::HashMap;
 
 mod directory;
 mod removed;
@@ -27,7 +27,7 @@ pub(super) use directory::DirectoryUser;
 pub(crate) struct TeamMemberForm {
     pub name_input: String,
     pub id_input: String,
-    /// The pensum the member's history starts with.
+    /// The pensum the member's facts start with.
     pub percentage_input: String,
     pub error: Option<String>,
 }
@@ -77,7 +77,7 @@ pub(crate) struct TeamPageState {
     pub add_form: TeamMemberForm,
     pub stats: HashMap<i64, TeamMemberStats>,
     pub first_work_day_inputs: HashMap<i64, String>,
-    /// `stats` are of another day, or the last answer failed.
+    /// `stats` are of another day.
     pub stale: bool,
 
     /// The company's users; `None` until they are loaded.
@@ -146,22 +146,13 @@ impl std::fmt::Debug for TeamMsg {
 }
 
 impl EasyHarvest {
-    /// Saves what the app changed in the team in memory. Returns whether it was saved.
-    pub(super) fn save_team_or_warn(&mut self) -> bool {
-        self.change_team_settings(Changer::App, |_| {})
-    }
-
     fn change_team_settings(
         &mut self,
         whose: Changer,
         change: impl FnOnce(&mut TeamSettings),
     ) -> bool {
         let line = (Topic::TeamSettings, "Failed to save team settings");
-        let is_saved = self.change_team(whose, line, change);
-        if is_saved {
-            self.reread_history_if_changed_outside();
-        }
-        is_saved
+        self.change_team(whose, line, change)
     }
 
     pub(super) fn update_team(&mut self, msg: TeamMsg) -> Task<Message> {
@@ -264,6 +255,15 @@ impl EasyHarvest {
         Task::batch(cards.collect::<Vec<_>>())
     }
 
+    /// Asks again for the cards whose last answer was a failure.
+    pub(super) fn load_failed_cards(&mut self) -> Task<Message> {
+        let failed = self.team.stats.iter();
+        let failed = failed.filter(|(_, stats)| stats.error.is_some());
+        let failed: Vec<_> = failed.map(|(&id, _)| id).collect();
+        let cards = failed.into_iter().map(|id| self.load_team_member_stats(id));
+        Task::batch(cards.collect::<Vec<_>>())
+    }
+
     fn on_team_member_stats_loaded(&mut self, id: i64, result: Result<YearBookings, String>) {
         let stats = self.team.stats.entry(id).or_default();
         match result {
@@ -271,10 +271,7 @@ impl EasyHarvest {
                 stats.booked = Some(booked);
                 stats.error = None;
             }
-            Err(e) => {
-                stats.error = Some(e);
-                self.team.stale = true;
-            }
+            Err(e) => stats.error = Some(e),
         }
     }
 
@@ -314,6 +311,8 @@ impl EasyHarvest {
                 return Task::none();
             }
         };
+        // Another computer can have added them: their entry must not be replaced then.
+        let read = self.take_over_team();
         if self.team_settings.member(harvest_user_id).is_some() {
             self.team.add_form.error =
                 Some("A team member with this Harvest user ID already exists.".into());
@@ -323,22 +322,12 @@ impl EasyHarvest {
             self.team.add_form.error = Some(PensumFormError::Percentage.to_string());
             return Task::none();
         };
-        let Some(before) = self.add_member_pensum(harvest_user_id, start) else {
-            return Task::none();
-        };
-        let member = TeamMember {
-            harvest_user_id,
-            display_name: name,
-            work_percentage: start.share(),
-            total_holiday_days_per_year: self.settings.total_holiday_days_per_year,
-            holiday_task_ids: self.settings.holiday_task_ids.clone(),
-            first_work_day: None,
-            carryover: BTreeMap::new(),
-            overtime_adjustments: OvertimeAdjustmentStore::default(),
-        };
         let line = (Topic::TeamRoster, "Failed to save team roster");
-        if !self.change_team(Changer::User, line, |team| team.members.push(member)) {
-            self.take_back(before);
+        if let Err(NotTakenOver::Unreadable(_) | NotTakenOver::Damaged(_)) = &read {
+            self.note_outcome(line.0, line.1, &read);
+            return Task::none();
+        }
+        if !self.add_member((harvest_user_id, name), start, line) {
             return Task::none();
         }
         self.team.add_form = TeamMemberForm::default();
@@ -347,6 +336,53 @@ impl EasyHarvest {
             self.on_team_refresh(),
             self.detect_member_first_work_day(harvest_user_id),
         ])
+    }
+
+    /// Saves the facts of somebody new, who starts with the pensum `start`, and then the team with
+    /// them. Returns whether both worked; the next try saves what is left.
+    fn add_member(
+        &mut self,
+        (id, name): (i64, String),
+        start: Percentage,
+        line: (Topic, &str),
+    ) -> bool {
+        let (known, is_earlier) = match self.facts_of_new_member(id, start) {
+            Ok(NewMember::Fresh(known)) => (known, false),
+            Ok(NewMember::Earlier(known)) => (known, true),
+            Err(e) => {
+                self.warn_facts_not_saved(&Err(e), Changer::User);
+                return false;
+            }
+        };
+        if !is_earlier && !self.save_new_member(id, &known) {
+            return false;
+        }
+        let today = self.now.date();
+        let member = TeamMember::new(
+            (id, name.clone()),
+            self.settings.holiday_task_ids.clone(),
+            &known,
+            (today, self.settings.total_weekly_hours),
+        );
+        let is_saved = self.change_team(Changer::User, line, |team| {
+            if team.members.is_empty() {
+                team.employment_since = Some(today);
+            }
+            team.members.push(member);
+        });
+        if !is_saved {
+            return false;
+        }
+        self.end_adding(id);
+        let pensum = known.pensum.at(today);
+        if is_earlier && pensum != start {
+            let percent = percentage_text(pensum);
+            self.notices.tell(
+                Topic::EarlierEntries(id),
+                format!("The earlier entries of {name} count again, with a pensum of {percent} %. Change it on their card if that is wrong."),
+            );
+        }
+        true
     }
 
     /// Removes the member, and once that is saved everything of theirs; the view of them ends.
@@ -364,7 +400,6 @@ impl EasyHarvest {
         }
         // The whole team is in the file now.
         self.notices.remove(Topic::TeamSettings);
-        self.reread_history_if_changed_outside();
         self.forget_member(id);
         self.remove_entries_of([id]);
         self.leave_removed_member()
@@ -410,9 +445,8 @@ impl EasyHarvest {
     /// Keeps what is typed into "Counts from" of a member until it is what the field shows anyway.
     /// Another way to write the saved day stays: the field would change while it is typed in.
     fn on_team_first_work_day_typed(&mut self, id: i64, typed: String) {
-        let mut members = self.team_settings.members.iter();
-        let saved = members.find(|member| member.harvest_user_id == id);
-        let shown = saved.map(|member| member.first_work_day.map_or_default(Date::swiss));
+        let saved = self.facts_of(Person::Member(id));
+        let shown = saved.map(|known| known.first_work_day.map_or_default(Date::swiss));
         if shown.as_ref() == Some(&typed) {
             self.team.first_work_day_inputs.remove(&id);
         } else {
@@ -425,7 +459,7 @@ impl EasyHarvest {
         let typed = &self.team.first_work_day_inputs;
         self.team_settings.members.iter().any(|member| {
             let text = typed.get(&member.harvest_user_id);
-            let saved = member.first_work_day;
+            let saved = self.first_work_day(Person::Member(member.harvest_user_id));
             text.is_some_and(|text| parse_first_work_day(text).ok() != Some(saved))
         })
     }

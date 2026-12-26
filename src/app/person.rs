@@ -2,7 +2,7 @@
 
 use easy_harvest_core::show::{Decimals, unsigned};
 
-use super::pensum::old_percentage;
+use super::pensum::{Beside, entry};
 use super::{EasyHarvest, Load};
 use easy_harvest_core::carryover::{Facts, YearFacts, YearStarts, year_starts};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
@@ -30,12 +30,13 @@ pub(super) fn hours_at(weekly: f64, percentage: Percentage) -> WorkHours {
 }
 
 /// `days` of vacation, also in hours with the `daily_hours` of today, as on the vacation page.
-pub(super) fn vacation_text(days: f64, daily_hours: f64) -> String {
-    let (days, hours) = (
-        unsigned(days, Decimals::Two),
-        unsigned(days * daily_hours, Decimals::Two),
-    );
-    format!("{days}d ({hours}h)")
+pub(super) fn vacation_text(days: f64, daily_hours: Option<f64>) -> String {
+    let text = format!("{}d", unsigned(days, Decimals::Two));
+    let Some(daily_hours) = daily_hours else {
+        return text;
+    };
+    let hours = unsigned(days * daily_hours, Decimals::Two);
+    format!("{text} ({hours}h)")
 }
 
 /// The tasks that count as vacation of `who`: a member without own ones, added before the team
@@ -76,31 +77,24 @@ impl EasyHarvest {
             .map_or(Person::Own, |m| Person::Member(m.harvest_user_id))
     }
 
-    /// The full-time week of the settings with the person's pensum history.
-    ///
-    /// Without an entry there, or while it cannot be used, the percentage of the old field
-    /// holds for every date; a member who does not exist counts as 100 %.
-    pub(crate) fn work_hours(&self, who: Person) -> WorkHours {
-        let old_field = || {
-            let share = match who {
-                Person::Own => Some(self.settings.work_percentage),
-                Person::Member(id) => self.team_settings.member(id).map(|m| m.work_percentage),
-            };
-            Pensum::constant(share.map_or(Percentage::FULL, old_percentage))
-        };
-        WorkHours {
-            weekly: self.settings.total_weekly_hours,
-            pensum: self
-                .person_pensum(who)
-                .map_or_else(old_field, |person| person.pensum.clone()),
+    /// The full-time week of the settings with the pensum of the person; `None` while one of them is
+    /// not known. The corrections and the team say nothing about it.
+    pub(crate) fn work_hours(&self, who: Person) -> Option<WorkHours> {
+        if self.pensum.problem_of(Beside::Settings).is_some() {
+            return None;
         }
+        if let Person::Member(id) = who {
+            self.team_settings.member(id)?;
+        }
+        let known = entry(self.pensum.facts.as_ref().ok()?, who)?;
+        Some(WorkHours {
+            weekly: self.settings.total_weekly_hours,
+            pensum: known.pensum.clone(),
+        })
     }
 
-    pub(super) fn first_work_day(&self, who: Person) -> Option<Date> {
-        match who {
-            Person::Own => self.settings.first_work_day,
-            Person::Member(id) => self.team_settings.member(id)?.first_work_day,
-        }
+    pub(crate) fn first_work_day(&self, who: Person) -> Option<Date> {
+        self.facts_of(who)?.first_work_day
     }
 
     /// Calls `read` with the facts of `who`; `None` while they are not known.
@@ -110,7 +104,7 @@ impl EasyHarvest {
         read: impl FnOnce(&Facts<'_>) -> T,
     ) -> Option<T> {
         let entered = Entered {
-            employment: self.employment_of(who)?,
+            employment: self.facts_of(who)?.clone(),
             weekly_hours: self.settings.total_weekly_hours,
             vacation_tasks: self.vacation_tasks(who)?.to_vec(),
         };
@@ -165,8 +159,10 @@ impl EasyHarvest {
 
     /// What is shown in place of a figure of `who` that is not known.
     pub(super) fn without_years<T>(&self, who: Person) -> Load<T> {
-        if !self.has_usable_history() {
+        if !self.has_usable_facts() {
             Load::NotLoaded
+        } else if let Some(why) = self.facts_notice_of(who) {
+            Load::NoEntry(why)
         } else if self.are_years_coming(who) {
             Load::LoadingYears
         } else {
@@ -180,8 +176,10 @@ impl EasyHarvest {
         self.year_inputs(who, year).map(|inputs| inputs.entitlement)
     }
 
-    /// `days` of vacation, also in hours with those of a day of today.
+    /// `days` of vacation, also in hours with those of a day of today when they are known.
     pub(crate) fn vacation_text(&self, who: Person, days: f64) -> String {
-        vacation_text(days, self.work_hours(who).daily_hours(self.now.date()))
+        let hours = self.work_hours(who);
+        let daily_hours = hours.map(|hours| hours.daily_hours(self.now.date()));
+        vacation_text(days, daily_hours)
     }
 }

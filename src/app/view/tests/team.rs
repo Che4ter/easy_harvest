@@ -16,7 +16,7 @@ pub(super) fn team_page(dir: &std::path::Path, members: &[(&str, f64)]) -> EasyH
     for (id, &(name, _)) in members.clone() {
         app.team_settings.members.push(team_member(id, name));
     }
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     for (id, &(_, overtime)) in members {
         card_arrives(&mut app, id, &[]);
         let less = shown_card(&app, id).unwrap().balance.total_balance;

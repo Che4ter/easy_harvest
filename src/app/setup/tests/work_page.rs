@@ -44,11 +44,10 @@ async fn the_usual_values_are_sentences_and_the_button_names_them() {
     }
     finish_from(&mut app, "01.01.2026").await;
     let saved = saved(&computer);
-    assert_eq!(
-        (saved.total_weekly_hours, saved.work_percentage),
-        (41.0, 1.0)
-    );
-    assert_eq!(saved.total_holiday_days_per_year, 25);
+    assert_eq!(saved.total_weekly_hours, 41.0);
+    let known = app.facts_of(Person::Own).unwrap();
+    assert_eq!(known.pensum.initial.share(), 1.0);
+    assert_eq!(known.vacation_days_per_year.of_year(2026), 25);
     assert_eq!(saved.holiday_task_ids, [7]);
 }
 
@@ -119,10 +118,9 @@ async fn other_values_are_typed_and_the_button_follows() {
     assert_shown(&app, "Yes, 60 % and 25.2 h a week").await;
     finish_from(&mut app, "01.01.2026").await;
     let saved = saved(&computer);
-    assert_eq!(
-        (saved.total_weekly_hours, saved.work_percentage),
-        (42.0, 0.6)
-    );
+    assert_eq!(saved.total_weekly_hours, 42.0);
+    let known = app.facts_of(Person::Own).unwrap();
+    assert_eq!(known.pensum.initial.share(), 0.6);
 }
 
 #[tokio::test]
@@ -156,7 +154,7 @@ async fn a_value_that_cannot_be_right_is_refused() {
     finish_from(&mut app, "01.01.2026").await;
     assert_eq!(app.page, Page::Day);
     assert_eq!(saved(&computer).total_weekly_hours, 41.0);
-    assert!((app.pensum_today(Person::Own).share() - 0.333).abs() < 1e-9);
+    assert!((app.known_pensum(Person::Own).share() - 0.333).abs() < 1e-9);
 }
 
 #[tokio::test]
@@ -430,7 +428,7 @@ async fn the_buttons_of_the_page_are_in_one_line() {
         (41.25, 0.333, "Yes, 33.3 % and 13.74 h a week"),
     ] {
         app.settings.total_weekly_hours = week;
-        app.settings.work_percentage = share;
+        app.set_share(Person::Own, share);
         for width in [480.0, 520.0] {
             app.fill_work();
             app.preselect_task();
@@ -460,7 +458,7 @@ async fn a_long_main_button_stays_at_the_right() {
     let labels = ["Yes, 100 % and 41 h a week"];
     let usual = button_places(&app, 420.0, &labels).await[0];
     app.settings.total_weekly_hours = 41.25;
-    app.settings.work_percentage = 0.333;
+    app.set_share(Person::Own, 0.333);
     let labels = ["Yes, 33.3 % and 13.74 h a week", "No, change", "Back"];
     // Narrower than the window can be.
     let places = button_places(&app, 420.0, &labels).await;

@@ -1,12 +1,12 @@
 //! The end of the setup: a last look into the data folder, and the first write into it.
 
-use super::look::Anew;
-use super::{FiguresOf, Preview, SetupReason, SetupStep, TaskChoice};
+use super::{FiguresOf, Preview, SetupReason, SetupStep, TaskChoice, WorkFields};
+use crate::app::pensum::{Changer, FactsSaveError};
 use crate::app::profile::ProfileSaveError;
-use crate::app::{
-    EasyHarvest, Message, PensumState, Task, ValidatedProfile, report, without_full_stop,
-};
-use easy_harvest_store::{StoreError, schema};
+use crate::app::{EasyHarvest, Message, Task, ValidatedProfile, report, without_full_stop};
+use easy_harvest_core::state::employment::Employment;
+use easy_harvest_core::state::settings::Settings;
+use easy_harvest_store::{StoreError, employment, schema};
 
 /// Why nothing could be saved in the folder, and what to do. `step` is the page with the button.
 fn not_saved_text(e: &StoreError, step: Option<SetupStep>) -> String {
@@ -78,81 +78,51 @@ impl EasyHarvest {
             }
         };
         let is_setup = self.is_setup_open();
-        let Some(is_new) = self.begin_in_folder(is_setup) else {
+        if is_setup && !self.write_number_or_say() {
             return Task::none();
-        };
+        }
         let before = self.settings.clone();
+        let first = is_setup.then(|| self.first_facts(&profile));
         // From here on the folder is written.
         let step = self.setup.step.take();
-        let saved = if is_setup {
-            self.store_first_profile(&profile)
-        } else {
-            self.save_profile(&profile)
+        let saved = match first {
+            Some(Ok(known)) => self.store_first_profile(&profile, known),
+            Some(Err(e)) => Err(e.into()),
+            None => self.save_profile(&profile),
         };
-        match saved {
-            Ok(()) => {}
-            Err(e) => {
-                // The page goes on asking for what is not saved. Half of it stays nowhere.
-                if is_setup {
-                    self.settings = before;
-                }
-                let e = match e {
-                    ProfileSaveError::Half { source, before } => {
-                        if self.setup.knows_history() {
-                            self.take_back(before);
-                        } else {
-                            self.take_back_history(&profile);
-                        }
-                        source.into()
-                    }
-                    e => e,
-                };
-                self.take_back_number(is_new);
-                self.pensum.set_settings_known(!is_setup);
-                self.setup.step = step;
-                self.setup.error = Some(match e.in_folder() {
-                    Some(e) => not_saved_text(e, step),
-                    None => format!("Save failed: {e}"),
-                });
-                return Task::none();
+        if let Err(e) = saved {
+            // The page goes on asking for what is not saved.
+            if is_setup {
+                self.settings = before;
             }
+            self.setup.step = step;
+            self.setup.error = Some(match e.in_folder() {
+                Some(e) => not_saved_text(e, step),
+                None => format!("Save failed: {e}"),
+            });
+            return Task::none();
         }
         if is_setup {
             return self.start_with_folder();
         }
-        self.setup.is_changing = false;
+        self.setup.work_fields = WorkFields::Closed;
         // They have confirmed them.
         self.set_figures_of(FiguresOf::User);
         self.fill_profile_form();
         self.open_day_page()
     }
 
-    /// With `is_setup` the first write into the folder: its number, before anything else, and the
-    /// copy of a history that was found. Returns whether the folder had no number; `None` when one
-    /// of them could not be written, which the page says.
-    pub(super) fn begin_in_folder(&mut self, is_setup: bool) -> Option<bool> {
-        if !is_setup {
-            return Some(false);
-        }
-        let is_new = self.write_number_or_say()?;
-        if let Err(e) = self.keep_found_history() {
-            self.take_back_number(is_new);
-            self.say_not_saved(&e);
-            return None;
-        }
-        Some(is_new)
-    }
-
-    /// Gives the folder the number of this version, also in place of a damaged one when the user has
-    /// said so. Returns whether it had none; `None` when that failed, which the page says.
-    pub(super) fn write_number_or_say(&mut self) -> Option<bool> {
+    /// Gives the folder the number of this version in place of a lower one, also of a damaged one when
+    /// the user has said so. A folder without one gets it with the facts. Returns whether that went
+    /// well; else the page says why.
+    pub(super) fn write_number_or_say(&mut self) -> bool {
         let dir = &self.settings.data_dir;
         let written = if self.setup.number.is_to_replace(dir) {
             schema::replace_damaged(dir)
         } else {
-            schema::write(dir)
+            schema::raise(dir)
         };
-        written.inspect_err(|e| self.say_not_saved(e)).ok()
+        written.inspect_err(|e| self.say_not_saved(e)).is_ok()
     }
 
     fn say_not_saved(&mut self, e: &StoreError) {
@@ -160,49 +130,60 @@ impl EasyHarvest {
         self.setup.error = Some(not_saved_text(e, self.setup.step));
     }
 
-    /// Nothing was saved in the folder. The next look would take its number, if that `is_new`, for
-    /// the first file of another computer. Where it stays, as beside files of the user, at least this
-    /// run knows that nothing more is on its way.
-    fn take_back_number(&mut self, is_new: bool) {
-        if !is_new {
-            return;
-        }
-        let dir = &self.settings.data_dir;
-        let is_gone = schema::take_back(dir).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "the number of the folder was not removed again");
-            false
-        });
-        if !is_gone && self.setup.anew.is_none() {
-            self.setup.anew = Some(Anew::without_history(dir.clone()));
-        }
-    }
-
-    /// Writes the facts and the settings into the folder.
+    /// The facts of the first setup: what the folder has now, with `profile`.
     ///
     /// # Errors
     ///
-    /// As [`Self::save_own_facts`].
-    fn store_first_profile(&mut self, profile: &ValidatedProfile) -> Result<(), ProfileSaveError> {
-        let known = self.facts_with(profile);
-        let known = known.ok_or_else(|| self.without_facts())?;
-        self.save_own_facts(&known, |settings| profile.put_into(settings))
+    /// As `facts_before_save`.
+    fn first_facts(&mut self, profile: &ValidatedProfile) -> Result<Employment, FactsSaveError> {
+        self.facts_before_save(Changer::User)?;
+        // The line before has said why not, so somebody is known.
+        self.facts_with(profile).ok_or(FactsSaveError::NobodyKnown)
     }
 
-    /// After a save of `profile` into a folder without a history, which wrote the history but not
-    /// the settings: removes the file again. The next look, or the one after a restart, would take
-    /// it for the first file of another computer.
-    fn take_back_history(&mut self, profile: &ValidatedProfile) {
-        self.pensum = PensumState::before_setup();
-        self.pensum.set_settings_known(true);
-        let known = self.facts_with(profile);
-        let ours = known.and_then(|known| self.first_history(&known, profile.weekly_hours));
-        let dir = &self.settings.data_dir;
-        let is_gone = ours.map(|ours| easy_harvest_store::pensum_history::take_back(dir, &ours));
-        if let Some(Err(e)) = is_gone {
-            tracing::warn!(error = %e, "the pensum history was not removed again");
-            // At least this run knows that nothing more is on its way.
-            self.setup.anew = Some(Anew::with_history(dir.clone()));
+    /// Writes the facts, `known`, and the settings into the folder. In one without facts of the user
+    /// the settings are first: with them alone the next start imports the same person. Facts that
+    /// are there are replaced first, and a copy of them stays.
+    ///
+    /// # Errors
+    ///
+    /// What was saved before the error stays, and the next try saves everything again:
+    ///
+    /// - [`ProfileSaveError::Facts`] when the copy or the facts were not saved.
+    /// - [`ProfileSaveError::Settings`] when the settings were not saved.
+    fn store_first_profile(
+        &mut self,
+        profile: &ValidatedProfile,
+        known: Employment,
+    ) -> Result<(), ProfileSaveError> {
+        let today = self.now.date();
+        let old_fields = known.clone();
+        let into_settings = |settings: &mut Settings| {
+            profile.put_into(settings);
+            settings.fill_old_fields(&old_fields, today);
+        };
+        if self.has_no_own_pensum() {
+            self.change_settings(Changer::User, into_settings)?;
+            let saved = self.save_facts(Changer::User, |facts| facts.own = Some(known));
+            if saved.is_err() {
+                self.setup.half_saved = easy_harvest_store::settings::read(&self.settings.data_dir)
+                    .inspect_err(|e| tracing::warn!(error = %e, "the settings are gone again"))
+                    .ok();
+            }
+            return Ok(saved?);
         }
+        self.keep_facts_of_before().map_err(FactsSaveError::from)?;
+        self.save_facts(Changer::User, |facts| facts.own = Some(known))?;
+        self.change_settings(Changer::User, into_settings)?;
+        Ok(())
+    }
+
+    /// Makes a copy of the facts that are about to be replaced.
+    pub(in crate::app) fn keep_facts_of_before(&self) -> Result<(), StoreError> {
+        if let Some(copy) = employment::back_up(&self.settings.data_dir)? {
+            tracing::info!(copy = %copy.display(), "kept the facts of before");
+        }
+        Ok(())
     }
 
     /// The last button.
@@ -259,7 +240,7 @@ impl EasyHarvest {
         if self.setup.step != Some(SetupStep::Check) || self.is_second_computer() {
             return;
         }
-        if step == SetupStep::Work && !self.setup.is_changing {
+        if step == SetupStep::Work && !self.setup.is_changing() {
             self.open_work_fields();
         }
         self.setup.step = Some(step);
@@ -277,7 +258,7 @@ impl EasyHarvest {
             }
             Some(SetupStep::Work) if self.is_start_question() => {
                 // Without the values that were typed there.
-                self.setup.is_changing = false;
+                self.setup.work_fields = WorkFields::Closed;
                 self.setup.task = TaskChoice::Open;
                 SetupStep::Check
             }

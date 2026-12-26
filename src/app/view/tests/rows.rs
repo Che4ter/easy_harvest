@@ -79,7 +79,7 @@ pub(super) fn settings(dir: &std::path::Path) -> EasyHarvest {
 /// The card of a member with these forms open.
 fn member(dir: &std::path::Path, open: impl IntoIterator<Item = Message>) -> EasyHarvest {
     let mut app = with_wheatley(dir);
-    app.reload_history();
+    app.reload_facts();
     after(app, open)
 }
 

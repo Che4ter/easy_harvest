@@ -280,7 +280,7 @@ fn a_folder_without_permission_is_refused_at_the_first_start_too() {
     for dir in [&folders.new, &nothing_yet] {
         allow(dir, 0o755);
         start(&nothing_yet, dir).unwrap();
-        assert_eq!(number::data(dir), Vec::new());
+        assert_eq!(files(dir), Vec::new());
     }
     // A folder in use with data is only read.
     allow(&folders.old, 0o555);
@@ -367,8 +367,8 @@ fn the_app_goes_on_with_the_new_folder_child() {
     // Their computer used this version already, at 60 %.
     let mut they = EasyHarvest::test_instance(&theirs);
     they.settings = settings_file::load(&theirs).0;
-    they.settings.work_percentage = 0.6;
-    they.start_with_loaded_history();
+    they.set_share(Person::Own, 0.6);
+    they.write_facts();
     let mut app = EasyHarvest::test_instance(&old);
     app.settings = settings_file::load(&old).0;
     app.settings_seen = settings_file::seen(&app.settings);
@@ -394,14 +394,14 @@ fn the_app_goes_on_with_the_new_folder_child() {
     let before = files(&theirs);
     go(&mut app, &theirs, Message::Setup(SetupMsg::Next));
     assert_eq!(app.setup.step, Some(SetupStep::Work));
-    assert_eq!(number::data(&theirs), before);
+    assert_eq!(files(&theirs), before);
     assert_eq!(app.settings.account_id, "2");
     assert_eq!(app.settings.total_weekly_hours, 20.0);
     assert_eq!(app.settings_form.weekly_hours_input, "20");
     assert_eq!(app.connect.account_input, "2");
     assert_eq!(app.templates.entries[0].label, "theirs");
     assert_eq!(
-        app.work_hours(Person::Own).weekly_hours(app.now.date()),
+        app.known_hours(Person::Own).weekly_hours(app.now.date()),
         12.0
     );
     // The user of the other account is asked for again.
@@ -765,4 +765,33 @@ fn a_connection_the_new_folder_cannot_set_up_is_told() {
         "{notice}"
     );
     assert!(!notice.contains("cake"), "{notice}");
+}
+
+/// A newer version is at work with the copies when the pointer cannot be written.
+#[test]
+fn copies_that_stay_in_the_new_folder_are_told() {
+    let folders = folders();
+    let copy = || {
+        let copied = migrate::create_writable(&folders.new).unwrap();
+        copied.add_data_files(&folders.old, &folders.new).unwrap()
+    };
+    let failed = || {
+        FolderError::NotSaved(StoreError::Write {
+            path: "bootstrap.json".into(),
+            source: std::io::Error::other("why"),
+        })
+    };
+    let told = failed().after_undo(copy()).to_string();
+    assert_eq!(told, failed().to_string());
+    assert!(!folders.new.exists());
+
+    let copied = copy();
+    std::fs::write(folders.new.join("schema.json"), r#"{"version":2}"#).unwrap();
+    let told = failed().after_undo(copied).to_string();
+    let expected = format!(
+        "{} Some copied files are still in the new folder.",
+        failed()
+    );
+    assert_eq!(told, expected);
+    assert!(folders.new.join("settings.json").exists());
 }

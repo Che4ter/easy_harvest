@@ -75,6 +75,15 @@ async fn from_v1_12_0_in_january_the_year_with_the_figures_is_asked_for() {
     }
 }
 
+/// What v1.13.0 on another computer saves after it has read `text`: it knows no mark.
+fn save_old_settings(dir: &Path, text: &str) {
+    let mut settings: serde_json::Value = serde_json::from_str(text).unwrap();
+    let settings = settings.as_object_mut().unwrap();
+    settings.remove("employment_since");
+    let text = serde_json::to_string(settings).unwrap();
+    std::fs::write(dir.join("settings.json"), text).unwrap();
+}
+
 /// Opens the folder again, or lets the running app find what another computer wrote.
 async fn find(computer: &mut Computer, dir: &Path, app: EasyHarvest, runs: bool) -> EasyHarvest {
     let mut app = if runs {
@@ -82,7 +91,7 @@ async fn find(computer: &mut Computer, dir: &Path, app: EasyHarvest, runs: bool)
     } else {
         let day = app.now.date();
         drop(app);
-        on(computer, dir, (day.year(), day.month(), day.day())).await
+        start_on(computer, dir, (day.year(), day.month(), day.day())).await
     };
     // A page is opened: what other computers wrote is taken over.
     for page in [Page::Day, Page::Stats] {
@@ -104,7 +113,7 @@ async fn an_older_version_that_writes_its_settings_back_takes_no_figure_away() {
         std::fs::write(dir.join("overtime_adjustments.json"), payout).unwrap();
         let mut app = on(&mut computer, &dir, CHRISTMAS).await;
         let before = figures(&mut app, 2026).await;
-        let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+        let old_settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         if let Some([overtime, vacation]) = figures_typed {
             send(&mut app, SetupMsg::AnswerStart).await;
             say_before(&mut app, overtime, vacation).await;
@@ -116,84 +125,48 @@ async fn an_older_version_that_writes_its_settings_back_takes_no_figure_away() {
         assert_eq!(answered == before, figures_typed.is_none(), "{case}");
         let start = carried(&app);
 
-        std::fs::write(dir.join("settings.json"), &old_settings).unwrap();
+        save_old_settings(&dir, &old_settings);
         let mut app = find(&mut computer, &dir, app, runs).await;
-        assert_eq!(app.settings.first_work_day, None, "{case}");
+        assert_eq!(
+            app.first_work_day(Person::Own),
+            Some(d(2026, 1, 1)),
+            "{case}"
+        );
+        // Nobody is asked again, so nobody can answer 0 by mistake.
+        assert_not_shown(&app, BAR).await;
         assert_eq!(
             carried(&app).map(f64::to_bits),
             start.map(f64::to_bits),
             "{case}"
         );
-        assert_eq!(figures(&mut app, 2026).await[..4], answered[..4], "{case}");
-        // Also after the next start, and in January.
-        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-        assert_eq!(figures(&mut app, 2026).await[..4], answered[..4], "{case}");
-        open_fields(&mut app).await;
-        assert_shown(&app, USED).await;
-        send(&mut app, SetupMsg::Next).await;
-        finish_question(&mut app).await;
         assert_eq!(figures(&mut app, 2026).await, answered, "{case}");
+        // Also after the next start.
+        let mut app = start_on(&mut computer, &dir, CHRISTMAS).await;
+        assert_eq!(figures(&mut app, 2026).await, answered, "{case}");
+        assert_not_shown(&app, BAR).await;
     }
 }
 
-/// Then the years after the start day are not calculated until the same day is there again.
+/// The years after the start day are built on it.
 #[tokio::test]
-async fn the_same_first_day_brings_the_years_back_that_an_older_version_took_away() {
+async fn an_older_version_that_writes_its_settings_back_in_january_takes_no_figure_away() {
     let mut computer = computer_with_bookings();
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+    let old_settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
     answer(&mut app).await;
     finish_question(&mut app).await;
     let mut app = on(&mut computer, &dir, JANUARY).await;
     assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
-    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
-    let mut app = find(&mut computer, &dir, app, true).await;
-    assert_eq!(app.settings.first_work_day, None);
-    type_start(&mut app, "01.01.2026").await;
-    assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
-}
-
-/// What the older version took away is back, and then the first day is another one: a typed figure
-/// stays with every day.
-#[tokio::test]
-async fn a_figure_that_came_back_stays_with_another_first_day() {
-    for (day, is_in_settings, overtime, days_left) in [
-        ("01.07.2026", false, 17.6, 17.6),
-        ("01.05.2024", true, 18.97, 30.0),
-    ] {
-        for runs in [true, false] {
-            let case = format!("{day}, runs: {runs}");
-            let mut computer = computer_with_bookings();
-            let dir = computer.root.path().join("Portal");
-            write_old_folder(&dir, 0.8, CALCULATED);
-            let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-            let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
-            answer(&mut app).await;
-            finish_question(&mut app).await;
-            std::fs::write(dir.join("settings.json"), old_settings).unwrap();
-            let mut app = find(&mut computer, &dir, app, runs).await;
-            assert_eq!(carried(&app).map(f64::round), [18.0, 10.0], "{case}");
-            if is_in_settings {
-                type_start(&mut app, day).await;
-            } else {
-                for msg in [
-                    SetupMsg::AnswerStart,
-                    SetupMsg::Since(Since::ThisYear),
-                    SetupMsg::StartDayChanged(day.into()),
-                    SetupMsg::Next,
-                ] {
-                    send(&mut app, msg).await;
-                }
-                finish_question(&mut app).await;
-            }
-            let shown = on_the_pages(&mut app).await;
-            assert!((shown.0 - overtime).abs() < 0.01, "{case}: {shown:?}");
-            assert!((shown.1 - days_left).abs() < 0.05, "{case}: {shown:?}");
-            let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-            assert_eq!(on_the_pages(&mut app).await, shown, "{case}");
-        }
+    let starts = |app: &EasyHarvest| [2026, 2027].map(|year| app.start_into(Person::Own, year));
+    let before = starts(&app);
+    save_old_settings(&dir, &old_settings);
+    for runs in [true, false] {
+        app = find(&mut computer, &dir, app, runs).await;
+        assert_not_shown(&app, BAR).await;
+        assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
+        assert_eq!(starts(&app), before);
     }
 }
 
@@ -213,9 +186,8 @@ async fn another_week_that_comes_with_the_old_settings_is_noticed() {
     assert!((into_2027(&app) - 18.97).abs() < 0.01);
     let other_week = old_settings.replace("41.0", "40.0");
     assert_ne!(other_week, old_settings);
-    std::fs::write(dir.join("settings.json"), other_week).unwrap();
-    let mut app = find(&mut computer, &dir, app, true).await;
-    type_start(&mut app, "01.01.2026").await;
+    save_old_settings(&dir, &other_week);
+    let app = find(&mut computer, &dir, app, true).await;
     assert!(into_2027(&app) > 50.0, "{}", into_2027(&app));
 }
 
@@ -227,7 +199,7 @@ async fn a_figure_that_was_changed_or_deleted_does_not_come_back() {
         let dir = computer.root.path().join("Portal");
         write_old_folder(&dir, 0.8, CALCULATED);
         let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-        let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+        let old_settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
         answer(&mut app).await;
         finish_question(&mut app).await;
         let (messages, left) = if is_deleted {
@@ -245,10 +217,10 @@ async fn a_figure_that_was_changed_or_deleted_does_not_come_back() {
             run(&mut app, Message::Settings(msg)).await;
         }
         assert_eq!(carried(&app), left);
-        std::fs::write(dir.join("settings.json"), &old_settings).unwrap();
+        save_old_settings(&dir, &old_settings);
         for runs in [true, false] {
             app = find(&mut computer, &dir, app, runs).await;
-            assert_eq!(app.settings.first_work_day, None);
+            assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
             assert_eq!(carried(&app), left, "deleted: {is_deleted}, runs: {runs}");
         }
         // Also when it is deleted only now.
@@ -298,7 +270,7 @@ async fn the_first_of_january_typed_in_the_settings_keeps_what_was_carried() {
         let mut app = on(&mut computer, &dir, CHRISTMAS).await;
         let before = figures(&mut app, 2026).await;
         type_start(&mut app, "01.01.2026").await;
-        assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
+        assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
         assert_eq!(figures(&mut app, 2026).await, before, "{name}");
         let is_typed = app.typed_before(2026).is_some();
         assert_eq!(is_typed, !carryover.is_empty(), "{name}: it can be edited");
@@ -440,7 +412,7 @@ async fn the_bar_with_a_day_in_this_year_compares_hours_and_days() {
         "{balance}"
     );
     finish_question(&mut app).await;
-    assert_eq!(app.settings.first_work_day, Some(d(2026, 7, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 7, 1)));
     assert_eq!(carried(&app), [0.0, 0.0]);
     assert_not_shown(&app, BAR).await;
     let shown = on_the_pages(&mut app).await;
@@ -467,7 +439,7 @@ async fn an_answer_without_a_network_keeps_the_figures() {
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
     assert_eq!(figures(&mut app, 2026).await, before);
 }
 
@@ -479,7 +451,7 @@ async fn a_figure_typed_without_a_start_day_survives_an_older_version_too() {
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+    let old_settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
     for msg in [
         SettingsMsg::CarryoverYearChanged("2026".into()),
         SettingsMsg::CarryoverHolidayChanged("2".into()),
@@ -490,7 +462,7 @@ async fn a_figure_typed_without_a_start_day_survives_an_older_version_too() {
         run(&mut app, Message::Settings(msg)).await;
     }
     assert_eq!(carried(&app), [5.0, 2.0]);
-    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
+    save_old_settings(&dir, &old_settings);
     for runs in [true, false] {
         app = find(&mut computer, &dir, app, runs).await;
         assert!(app.typed_before(2026).is_some());
@@ -505,7 +477,7 @@ async fn a_figure_typed_for_a_later_year_survives_an_older_version_too() {
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+    let old_settings = std::fs::read_to_string(dir.join("settings.json")).unwrap();
     answer(&mut app).await;
     finish_question(&mut app).await;
     for msg in [
@@ -518,10 +490,10 @@ async fn a_figure_typed_for_a_later_year_survives_an_older_version_too() {
     }
     let mut app = on(&mut computer, &dir, JANUARY).await;
     assert_eq!(carried(&app), [7.0, 1.0]);
-    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
+    save_old_settings(&dir, &old_settings);
     for runs in [true, false] {
         app = find(&mut computer, &dir, app, runs).await;
-        assert_eq!(app.settings.first_work_day, None);
+        assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
         assert_eq!(carried(&app), [7.0, 1.0], "runs: {runs}");
     }
 }
@@ -541,43 +513,4 @@ async fn an_answer_takes_the_line_about_a_change_that_does_not_count_away() {
     .await;
     answer(&mut app).await;
     finish_question(&mut app).await;
-}
-
-/// The figure comes back while Harvest does not answer, and then the same first day is entered
-/// again: that is no other day, so the figure stays.
-#[tokio::test]
-async fn the_same_first_day_entered_again_keeps_a_figure_that_came_back() {
-    let mut computer = computer_with_bookings();
-    let dir = computer.root.path().join("Portal");
-    write_old_folder(&dir, 0.8, CALCULATED);
-    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
-    type_start(&mut app, "01.07.2026").await;
-    for msg in [
-        SettingsMsg::CarryoverYearChanged("2026".into()),
-        SettingsMsg::CarryoverHolidayChanged("2".into()),
-        SettingsMsg::CarryoverOvertimeChanged("5".into()),
-        SettingsMsg::CarryoverSave,
-        SettingsMsg::CarryoverSave,
-    ] {
-        run(&mut app, Message::Settings(msg)).await;
-    }
-    let into_2026 = |app: &EasyHarvest| {
-        let carried = app.year_inputs(Person::Own, 2026).unwrap().start;
-        [carried.overtime_hours, carried.vacation_days]
-    };
-    assert_eq!(into_2026(&app), [5.0, 2.0]);
-    let mut app = on(&mut computer, &dir, JANUARY).await;
-    let before = on_the_pages(&mut app).await;
-
-    app.client = Some(harvest_stub::client(harvest_stub::NOBODY));
-    std::fs::write(dir.join("settings.json"), old_settings).unwrap();
-    let mut app = find(&mut computer, &dir, app, true).await;
-    assert_eq!(app.settings.first_work_day, None);
-    type_start(&mut app, "01.07.2026").await;
-    assert_eq!(into_2026(&app), [5.0, 2.0]);
-    let mut app = on(&mut computer, &dir, JANUARY).await;
-    assert_eq!(into_2026(&app), [5.0, 2.0]);
-    let after = on_the_pages(&mut app).await;
-    assert_figures(after, before.0, before.1);
 }

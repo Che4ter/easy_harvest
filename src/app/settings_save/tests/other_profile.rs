@@ -1,7 +1,9 @@
 //! Another computer saves its profile while something is typed in the form of this one.
 
 use super::*;
+use crate::app::tests::known::own_in;
 use crate::app::{NavMsg, Page};
+use easy_harvest_core::state::employment::DaysPerYear;
 
 const START: &str = "01.02.2024";
 
@@ -9,10 +11,11 @@ const START: &str = "01.02.2024";
 fn opened(dir: &Path) -> EasyHarvest {
     let mut first = Settings::new(dir.to_path_buf());
     first.total_weekly_hours = 41.0;
-    first.total_holiday_days_per_year = 25;
-    first.first_work_day = Date::new(2024, 2, 1);
+    first.old_vacation_days_per_year = 25;
+    first.old_first_work_day = easy_harvest_core::time::Date::new(2024, 2, 1);
     easy_harvest_store::settings::save(&first).unwrap();
     let mut app = started(dir);
+    app.reload_facts();
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
     assert_eq!(fields(&app), ["41", "25", START]);
     app
@@ -33,6 +36,14 @@ fn elsewhere(dir: &Path, change: impl FnOnce(&mut Settings)) {
     easy_harvest_store::settings::save(&theirs).unwrap();
 }
 
+/// Another computer enters these vacation days per year.
+fn days_elsewhere(dir: &Path, days: u32) {
+    let mut theirs = easy_harvest_store::employment::load(dir).0;
+    let own = theirs.own.as_mut().unwrap();
+    own.vacation_days_per_year = DaysPerYear::constant(days);
+    theirs.save(dir).unwrap();
+}
+
 /// What makes this computer read the file while the page stays: a save, and a look at the folder.
 fn looks() -> [Message; 2] {
     [
@@ -44,7 +55,8 @@ fn looks() -> [Message; 2] {
 /// The hours and days that are saved in the end.
 fn saved(dir: &Path) -> (f64, u32) {
     let saved = easy_harvest_store::settings::load(dir).0;
-    (saved.total_weekly_hours, saved.total_holiday_days_per_year)
+    let days = own_in(dir).vacation_days_per_year.of_year(2025);
+    (saved.total_weekly_hours, days)
 }
 
 #[test]
@@ -54,10 +66,8 @@ fn a_typed_field_stays_and_the_others_follow() {
         let mut app = opened(dir.path());
         send(&mut app, SettingsMsg::HolidaysChanged("27".into()));
         for hours in [38.0, 36.0] {
-            elsewhere(dir.path(), |theirs| {
-                theirs.total_weekly_hours = hours;
-                theirs.total_holiday_days_per_year = 30;
-            });
+            elsewhere(dir.path(), |theirs| theirs.total_weekly_hours = hours);
+            days_elsewhere(dir.path(), 30);
             drop(app.update(look.clone()));
             let shown = hours.to_string();
             assert_eq!(fields(&app), [shown.as_str(), "27", START], "{look:?}");
@@ -117,8 +127,13 @@ fn a_field_that_nobody_else_changed_is_not_rewritten() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = opened(dir.path());
         send(&mut app, SettingsMsg::WeeklyHoursChanged("41.".into()));
-        elsewhere(dir.path(), |theirs| theirs.total_holiday_days_per_year = 30);
         drop(app.update(look));
-        assert_eq!(fields(&app), ["41.", "30", START]);
+        assert_eq!(fields(&app), ["41.", "25", START]);
     }
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path());
+    send(&mut app, SettingsMsg::WeeklyHoursChanged("41.".into()));
+    days_elsewhere(dir.path(), 30);
+    drop(app.update(Message::TrayToggle));
+    assert_eq!(fields(&app), ["41.", "30", START]);
 }

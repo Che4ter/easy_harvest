@@ -13,9 +13,9 @@ use crate::app::person::Entered;
 use crate::app::tasks::{calculate_year, load_bookings};
 use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, report, without_full_stop};
 use easy_harvest_core::booked::BookedHours;
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::carryover::{Facts, year_starts};
 use easy_harvest_core::show::{Decimals, is_negative, signed};
-use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::stats::{HolidayStats, YearBalance};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
@@ -190,12 +190,12 @@ fn figures(facts: &Facts<'_>, booked: &Booked, until: Date, this_year: i32) -> O
 
 impl EasyHarvest {
     /// What the pages are calculated from after the last button: what is saved, with what was typed.
-    /// `None` while an answer is missing, and while the history cannot be used.
+    /// `None` while an answer is missing, and while the facts cannot be used.
     fn draft_facts(&self) -> Option<Entered> {
         let saved_tasks = &self.settings.holiday_task_ids;
         if self.is_second_computer() {
             return Some(Entered {
-                employment: self.employment_of(Person::Own)?,
+                employment: self.own_or_imported()?,
                 weekly_hours: self.settings.total_weekly_hours,
                 vacation_tasks: saved_tasks.clone(),
             });

@@ -73,7 +73,12 @@ impl EasyHarvest {
             Notice::Errors => {
                 // Not the lines that the setup says itself at the moment.
                 let is_shown = self.shows_in_banner();
+                let is_older_version = self.notices.topics().contains(&Topic::OlderVersion)
+                    && is_shown(Topic::OlderVersion);
                 self.notices.close(is_shown);
+                if is_older_version {
+                    self.close_older_version();
+                }
             }
         }
     }

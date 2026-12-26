@@ -14,15 +14,20 @@ pub(crate) fn balance_color(value: f64, decimals: Decimals) -> Color {
     }
 }
 
-/// `days` in words, with their hours: "½ day  (4.10h)".
-pub(crate) fn days_with_hours(days: f64, hours: f64) -> String {
+/// `days` in words: "½ day".
+pub(crate) fn days_in_words(days: f64) -> String {
     if (days - 1.0).abs() < 0.02 {
-        format!("1 day  ({hours:.2}h)")
+        "1 day".to_owned()
     } else if (days - 0.5).abs() < 0.02 {
-        format!("½ day  ({hours:.2}h)")
+        "½ day".to_owned()
     } else {
-        format!("{days:.2} days  ({hours:.2}h)")
+        format!("{days:.2} days")
     }
+}
+
+/// [`days_in_words`] with their hours: "½ day  (4.10h)".
+pub(crate) fn days_with_hours(days: f64, hours: f64) -> String {
+    format!("{}  ({hours:.2}h)", days_in_words(days))
 }
 
 #[cfg(test)]

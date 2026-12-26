@@ -7,7 +7,7 @@ use super::*;
 pub(super) async fn all_days_taken(dir: &Path) -> EasyHarvest {
     let (url, _) = one_hour_more(25);
     let mut app = app(dir, &url, 2021);
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     load_years(&mut app).await;
     for who in BOTH {
         assert_days(&app, who, [0.0; 4], [25; 5]);
@@ -21,7 +21,9 @@ pub(super) fn raise(app: &mut EasyHarvest) {
     app.settings_form.holidays_input = "27".into();
     drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
     assert_eq!(app.settings_form.profile_error, None);
-    app.team_settings.members[0].total_holiday_days_per_year = 27;
+    change(app, SAM, |sam| {
+        sam.vacation_days_per_year.enter(2025, 27, Some(2021));
+    });
 }
 
 /// The days carried into 2022 to 2025, and the days per year that count for 2021 to 2025.
@@ -33,7 +35,7 @@ pub(super) fn assert_days(app: &EasyHarvest, who: Person, expected: [f64; 4], pe
         .zip(&expected)
         .all(|(a, b)| (a - b).abs() < 1e-6);
     assert!(is_right, "{who:?}: {found:?} instead of {expected:?}");
-    let known = app.employment_of(who).unwrap().vacation_days_per_year;
+    let known = app.facts_of(who).unwrap().clone().vacation_days_per_year;
     let days = [2021, 2022, 2023, 2024, 2025].map(|year| known.of_year(year));
     assert_eq!(days, per_year, "{who:?}");
 }
@@ -109,9 +111,11 @@ fn taken_over(dir: &Path, url: &str) -> EasyHarvest {
         ..Default::default()
     };
     let old = BTreeMap::from([(2024, into(0.0)), (2025, into(205.0))]);
-    app.settings.carryover = old.clone();
-    app.team_settings.members[0].carryover = old;
-    app.change_history(|_| {}).unwrap();
+    app.settings.old_first_work_day = Date::new(2024, 1, 1);
+    app.settings.old_carryover = old.clone();
+    app.team_settings.members[0].old_carryover = old;
+    app.import_again();
+    app.write_facts();
     app
 }
 
@@ -144,13 +148,12 @@ async fn a_person_who_arrives_later_is_taken_over_with_the_number_of_that_moment
     let mut app = taken_over(dir.path(), NOBODY);
     let mut kim = app.team_settings.members[0].clone();
     kim.harvest_user_id = 10;
-    kim.total_holiday_days_per_year = 30;
+    kim.old_vacation_days_per_year = 30;
     app.team_settings.members.push(kim);
-    app.change_history(|_| {}).unwrap();
-    app.team_settings
-        .member_mut(10)
-        .unwrap()
-        .total_holiday_days_per_year = 20;
+    app.write_facts();
+    let kim = app.team_settings.member_mut(10).unwrap();
+    kim.old_vacation_days_per_year = 20;
+    app.write_facts();
     let last_year = app.year_inputs(Person::Member(10), 2024).unwrap();
     assert_eq!(last_year.entitlement, 30.0);
 }

@@ -306,19 +306,18 @@ fn a_saved_work_day_keeps_the_line_of_another_day() {
     assert_eq!(app.notices.text(), Some(failed));
 }
 
-/// The history is one file: what could not be written is over once it is written.
+/// The facts are one file: what could not be written is over once it is written.
 #[test]
-fn a_save_of_the_pensum_history_that_works_takes_the_line_away() {
+fn a_save_of_the_facts_that_works_takes_the_line_away() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
-    let file = dir.path().join("pensum_history.json");
+    let file = dir.path().join("employment.json");
     if file.is_file() {
         std::fs::remove_file(&file).unwrap();
     }
     std::fs::create_dir(&file).unwrap();
     let change = |app: &mut EasyHarvest, month| {
-        app.change_history_or_warn(|history| {
-            let own = history.own.as_mut().unwrap();
+        app.change_facts_or_warn(crate::app::Person::Own, |own| {
             let percentage = Percentage::new(0.5).unwrap();
             let change = PensumChange { percentage };
             let day = Date::new(2025, month, 1).unwrap();
@@ -328,7 +327,7 @@ fn a_save_of_the_pensum_history_that_works_takes_the_line_away() {
     assert!(!change(&mut app, 2));
     let failed = app.notices.text().unwrap();
     assert!(
-        failed.starts_with("Failed to save the pensum history: "),
+        failed.starts_with("Failed to save employment.json: "),
         "{failed}"
     );
     std::fs::remove_dir(&file).unwrap();
@@ -450,7 +449,7 @@ async fn there_is_a_gap_between_the_lines() {
 async fn a_closed_line_does_not_come_back_with_the_clock() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log, _) = started_offline(dir.path()).await;
-    app.settings.first_work_day = Date::new(2025, 1, 1);
+    app.own_mut().first_work_day = Date::new(2025, 1, 1);
     let line = lines(&app)[0].clone();
     click(&mut app, "\u{d7}").await;
     assert_eq!(app.notices.text(), None);
@@ -480,7 +479,7 @@ async fn a_closed_line_comes_back_with_another_cause_or_after_a_success() {
     let dir = tempfile::tempdir().unwrap();
     for cause in &CAUSES[..2] {
         let mut app = connected(dir.path(), NOBODY);
-        app.settings.first_work_day = Date::new(2025, 1, 1);
+        app.own_mut().first_work_day = Date::new(2025, 1, 1);
         let line = |text: &str| format!("{}{text}", cause.0);
         answer(&mut app, cause, Err("The lift is stuck."));
         click(&mut app, "\u{d7}").await;
@@ -501,7 +500,7 @@ async fn another_failure_of_the_same_thing_shows_although_one_is_closed() {
     let dir = tempfile::tempdir().unwrap();
     for cause in &CAUSES[..2] {
         let mut app = connected(dir.path(), NOBODY);
-        app.settings.first_work_day = Date::new(2025, 1, 1);
+        app.own_mut().first_work_day = Date::new(2025, 1, 1);
         answer(&mut app, cause, Err("The lift is stuck."));
         click(&mut app, "\u{d7}").await;
         answer(&mut app, cause, Err("The cake is a lie."));
@@ -520,7 +519,7 @@ async fn a_closed_line_about_something_the_user_does_comes_back_each_time() {
     let dir = tempfile::tempdir().unwrap();
     for cause in &CAUSES[2..] {
         let mut app = connected(dir.path(), NOBODY);
-        app.settings.first_work_day = Date::new(2025, 1, 1);
+        app.own_mut().first_work_day = Date::new(2025, 1, 1);
         for _ in 0..2 {
             answer(&mut app, cause, Err("The lift is stuck."));
             assert_eq!(lines(&app), [format!("{}The lift is stuck.", cause.0)]);
@@ -603,16 +602,16 @@ async fn the_clock_asks_for_a_day_only_when_it_is_shown_and_missing() {
 
 /// The user and the app itself can fail at the same file.
 #[test]
-fn a_history_that_was_not_saved_twice_is_one_line() {
+fn facts_that_were_not_saved_twice_are_one_line() {
     let mut notices = Notices::default();
     let text = "The history was not saved: the disk is full.";
     for by_user in [true, false] {
-        notices.add(Topic::HistorySave { by_user }, text);
+        notices.add(Topic::FactsSave { by_user }, text);
     }
     notices.add(Topic::Files, "Something else is wrong.");
     let both = format!("{text}\nSomething else is wrong.");
     assert_eq!(notices.text(), Some(both.clone()));
-    notices.remove(Topic::HistorySave { by_user: true });
+    notices.remove(Topic::FactsSave { by_user: true });
     assert_eq!(notices.text(), Some(both), "the other one is still true");
 }
 

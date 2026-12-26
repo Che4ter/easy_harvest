@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use super::files::FILES;
 use super::io;
 use super::leftovers::is_temp_name;
-use super::schema::FolderSchema;
 use super::{StoreError, schema, taken_back, token};
 
 const WORK_DAYS: &str = "work_days";
@@ -52,22 +51,6 @@ pub fn was_used(dir: &Path) -> Result<bool, StoreError> {
         source,
     })?;
     Ok(names.iter().any(|name| is_own_name(name)))
-}
-
-/// Whether `dir` holds no file but the one with this `name`. What the system puts there, a
-/// temporary file and an empty folder do not count.
-///
-/// # Errors
-///
-/// - Returns [`StoreError::Read`] when that cannot be told because the folder cannot be read.
-pub(crate) fn holds_only(dir: &Path, name: &str) -> Result<bool, StoreError> {
-    let is_empty = |other: &String| names_in(&dir.join(other)).is_ok_and(|names| names.is_empty());
-    let mut names = names_in(dir).map_err(|source| StoreError::Read {
-        path: dir.to_path_buf(),
-        source,
-    })?;
-    names.retain(|other| other != name && !is_of_the_system(other) && !is_temp_name(other));
-    Ok(names.iter().all(is_empty))
 }
 
 /// The names of the files and folders in `dir`.
@@ -133,6 +116,7 @@ fn month_files(dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
 #[derive(Debug, Default)]
 #[must_use = "a move that fails later has to call `undo`"]
 pub struct Copied {
+    new_dir: Option<PathBuf>,
     files: Vec<PathBuf>,
     /// The number of the folder and its text, once it has its name.
     number: Option<(PathBuf, String)>,
@@ -156,23 +140,20 @@ impl Copied {
     /// copies would count as data of their own when the user tries again.
     ///
     /// Under another number than the copied one a newer version may be at work with them: then only
-    /// what has no name yet is removed.
-    pub fn undo(mut self) {
-        if let Some((path, ours)) = &self.number {
-            let is_gone = taken_back::remove(path, ours).unwrap_or_else(|e| {
-                tracing::warn!(path = %path.display(), error = %e, "could not remove a copied file");
-                // One that cannot be read can be another one.
-                !matches!(e, StoreError::Read { .. })
-            });
-            let is_unnamed = |name: &OsStr| is_temp_name(&name.to_string_lossy());
-            self.files
-                .retain(|file| is_gone || file.file_name().is_some_and(is_unnamed));
-        }
+    /// what has no name yet is removed. Returns whether no copy is left.
+    pub fn undo(mut self) -> bool {
+        let is_ours = self.is_number_ours();
+        let count = self.files.len();
+        let is_unnamed = |name: &OsStr| is_temp_name(&name.to_string_lossy());
+        self.files
+            .retain(|file| is_ours || file.file_name().is_some_and(is_unnamed));
+        let mut is_all_gone = self.files.len() == count;
         for file in self.files {
             if let Err(e) = std::fs::remove_file(&file)
                 && e.kind() != std::io::ErrorKind::NotFound
             {
                 tracing::warn!(path = %file.display(), error = %e, "could not remove a copied file");
+                is_all_gone = false;
             }
         }
         for folder in self.folders.iter().rev() {
@@ -180,6 +161,20 @@ impl Copied {
                 tracing::info!(path = %folder.display(), error = %e, "a new folder was kept");
             }
         }
+        is_all_gone
+    }
+
+    /// Whether the new folder has no other number than the copied one, which is removed then.
+    fn is_number_ours(&self) -> bool {
+        let Some((path, ours)) = &self.number else {
+            let new_dir = self.new_dir.as_deref();
+            return new_dir.is_none_or(|dir| schema::check(dir).is_ok());
+        };
+        taken_back::remove(path, ours).unwrap_or_else(|e| {
+            tracing::warn!(path = %path.display(), error = %e, "could not remove a copied file");
+            // One that cannot be read can be another one.
+            !matches!(e, StoreError::Read { .. })
+        })
     }
 }
 
@@ -228,6 +223,7 @@ impl Copied {
         old_dir: &Path,
         new_dir: &Path,
     ) -> Result<Self, Vec<StoreError>> {
+        self.new_dir = Some(new_dir.to_path_buf());
         let mut errors = Vec::new();
         let waiting = self.copy_all_aside(old_dir, new_dir, &mut errors);
         if errors.is_empty() {
@@ -251,12 +247,9 @@ impl Copied {
         errors: &mut Vec<StoreError>,
     ) -> Vec<Waiting> {
         let mut waiting = Vec::new();
-        match self.new_number(old_dir, new_dir) {
-            Ok(number) => waiting.extend(number),
-            Err(e) => {
-                errors.push(e);
-                return waiting;
-            }
+        if let Err(e) = schema::check(new_dir).and_then(|()| schema::check(old_dir)) {
+            errors.push(e);
+            return waiting;
         }
         for name in FILES {
             waiting.extend(self.copy_aside(
@@ -286,28 +279,6 @@ impl Copied {
             Err(e) => errors.push(e),
         }
         waiting
-    }
-
-    /// Checks that the files of `old_dir` may go to `new_dir`. If they have no number of their own,
-    /// `new_dir` gets that of this version with them.
-    fn new_number(
-        &mut self,
-        old_dir: &Path,
-        new_dir: &Path,
-    ) -> Result<Option<Waiting>, StoreError> {
-        schema::check(new_dir)?;
-        schema::check(old_dir)?;
-        let has_none = |dir| schema::read(dir).map(|found| found == FolderSchema::Missing);
-        if !has_none(old_dir)? || !has_none(new_dir)? {
-            return Ok(None);
-        }
-        let from = old_dir.join(schema::FILE_NAME);
-        let to = new_dir.join(schema::FILE_NAME);
-        let number = schema::of_this_version(&to)?;
-        let copy = io::write_beside(&to, number.as_bytes())
-            .map_err(|source| copy_error(&from, &to, source))?;
-        self.files.push(copy.clone());
-        Ok(Some(Waiting { from, copy, to }))
     }
 
     /// Copies one file to `new_dir` if it exists, for [`Self::name`]; a failure is added to `errors`.
@@ -386,11 +357,11 @@ mod tests {
     #[test]
     fn a_copy_of_the_history_is_a_file_of_the_app() {
         let tmp = tempfile::tempdir().unwrap();
-        let history = tmp.path().join("pensum_history.json");
-        write(&history, "{}");
-        let copy = crate::pensum_history::back_up(tmp.path()).unwrap();
+        let facts = tmp.path().join("employment.json");
+        write(&facts, "{}");
+        let copy = crate::employment::back_up(tmp.path()).unwrap();
         assert!(copy.is_some());
-        std::fs::remove_file(history).unwrap();
+        std::fs::remove_file(facts).unwrap();
         assert!(was_used(tmp.path()).unwrap());
         assert!(!is_used_otherwise(tmp.path()));
     }
@@ -444,17 +415,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
         write(&old.join("favorites.json"), "{}");
-        for has_number in [false, true] {
-            if has_number {
-                write(&old.join(schema::FILE_NAME), r#"{"version":1}"#);
-            }
-            let mut errors = Vec::new();
-            let mut copied = create_writable(&new).unwrap();
-            let waiting = copied.copy_all_aside(&old, &new, &mut errors);
-            assert!(errors.is_empty(), "{errors:?}");
-            assert!(!holds_data(&new).unwrap(), "{has_number}");
-            assert_eq!(waiting[0].to, new.join(schema::FILE_NAME));
-        }
+        write(&old.join(schema::FILE_NAME), r#"{"version":1}"#);
+        let mut errors = Vec::new();
+        let mut copied = create_writable(&new).unwrap();
+        let waiting = copied.copy_all_aside(&old, &new, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!holds_data(&new).unwrap());
+        assert_eq!(waiting[0].to, new.join(schema::FILE_NAME));
     }
 
     #[test]

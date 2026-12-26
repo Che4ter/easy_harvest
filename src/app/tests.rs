@@ -1,3 +1,5 @@
+pub(in crate::app) mod known;
+
 use super::account::Wait;
 use super::banner::Notice;
 use super::entry_save::{CreatedEntry, SaveRequest};
@@ -313,8 +315,8 @@ fn budget_form_validate_rejects_infinity() {
 fn effective_holiday_days_before_employment_returns_zero() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.total_holiday_days_per_year = 25;
-    app.settings.first_work_day = Date::new(2025, 6, 1);
+    app.set_days(Person::Own, 25);
+    app.own_mut().first_work_day = Date::new(2025, 6, 1);
     let entitlement = |year| app.vacation_entitlement(Person::Own, year).unwrap();
     // 2024 is entirely before employment started — must be 0.
     assert_eq!(
@@ -935,7 +937,7 @@ fn fill_remaining_targets_worked_time_not_expected_daily_hours() {
 
     // Default settings (41h/week, 100%) give an 8.2h expected daily target,
     // comfortably larger than the ~1h17m worked so far.
-    assert!((app.cached_expected_hours - 8.2).abs() < 1e-9);
+    assert!((app.target() - 8.2).abs() < 1e-9);
 
     // The test clock reads 12:00, so 77 minutes earlier is the same day.
     let now = app.now.time();
@@ -990,11 +992,11 @@ pub(super) fn team_member(id: i64, name: &str) -> TeamMember {
     TeamMember {
         harvest_user_id: id,
         display_name: name.into(),
-        work_percentage: 1.0,
-        total_holiday_days_per_year: 25,
+        old_work_percentage: 1.0,
+        old_vacation_days_per_year: 25,
         holiday_task_ids: vec![],
-        first_work_day: None,
-        carryover: std::collections::BTreeMap::new(),
+        old_first_work_day: None,
+        old_carryover: std::collections::BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     }
 }
@@ -1044,7 +1046,7 @@ fn add_member_succeeds_and_persists() {
     assert_eq!(app.team_settings.members[0].harvest_user_id, 555);
     assert_eq!(app.team_settings.members[0].display_name, "Alex");
     // The form proposes 100 %, whatever the team lead's own pensum is.
-    assert_eq!(app.team_settings.members[0].work_percentage, 1.0);
+    assert_eq!(app.known_pensum(Person::Member(555)).share(), 1.0);
 
     let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
     assert_eq!(reloaded.members.len(), 1, "AddMember must persist to disk");
@@ -1082,12 +1084,9 @@ fn first_work_day_detected_sets_member() {
 
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(Some(detected)))));
 
-    assert_eq!(
-        app.team_settings.member(7).unwrap().first_work_day,
-        Some(detected)
-    );
-    let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
-    assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
+    assert_eq!(app.first_work_day(Person::Member(7)), Some(detected));
+    let saved = known::facts_in(dir.path());
+    assert_eq!(saved.members[&7].first_work_day, Some(detected));
 }
 
 /// Typed while the detection was running, or from the data folder that was chosen meanwhile.
@@ -1102,9 +1101,9 @@ fn a_detected_first_work_day_does_not_replace_a_known_one() {
         drop(app.update_team(msg));
     }
     let known = Date::new(2024, 2, 1);
-    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, known);
-    let saved = Tracked::<TeamSettings>::load(dir.path()).0;
-    assert_eq!(saved.member(7).unwrap().first_work_day, known);
+    assert_eq!(app.first_work_day(Person::Member(7)), known);
+    let saved = known::facts_in(dir.path());
+    assert_eq!(saved.members[&7].first_work_day, known);
 }
 
 /// The day is stored, but what the user is typing is not taken from them.
@@ -1118,7 +1117,7 @@ fn a_detected_first_work_day_leaves_the_field_that_is_being_typed_in() {
     for msg in [typed, TeamMsg::FirstWorkDayDetected(7, Ok(day))] {
         drop(app.update_team(msg));
     }
-    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, day);
+    assert_eq!(app.first_work_day(Person::Member(7)), day);
     let field = app.team.first_work_day_inputs.get(&7);
     assert_eq!(field.map(String::as_str), Some("01.02.20"));
 }
@@ -1131,7 +1130,7 @@ fn first_work_day_detected_none_leaves_member_unset_without_error() {
 
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Ok(None))));
 
-    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
+    assert_eq!(app.first_work_day(Person::Member(7)), None);
     assert!(
         app.notices.text().is_none(),
         "no entries yet is expected, not an error"
@@ -1146,7 +1145,7 @@ fn first_work_day_detected_err_is_told() {
 
     drop(app.update_team(TeamMsg::FirstWorkDayDetected(7, Err("boom".into()))));
 
-    assert_eq!(app.team_settings.member(7).unwrap().first_work_day, None);
+    assert_eq!(app.first_work_day(Person::Member(7)), None);
     assert!(app.notices.text().is_some());
 }
 
@@ -1352,7 +1351,7 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
 fn an_impersonated_member_who_could_not_be_removed_is_still_shown() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    // A folder where the team file should be ⇒ its save fails, the pensum history's does not.
+    // A folder where the team file should be ⇒ its save fails, that of employment.json does not.
     std::fs::create_dir(dir.path().join("team_settings.json")).unwrap();
     app.team_settings.members.push(team_member(9, "Sam"));
     app.impersonating = Some(9);
@@ -1573,20 +1572,17 @@ fn entry_show_form_works_when_not_impersonating() {
 fn carryover_delete_removes_entry() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    let mut m = team_member(3, "Carry");
-    m.carryover
-        .insert(2026, easy_harvest_core::holidays::YearCarryover::default());
-    app.team_settings.members.push(m);
+    app.team_settings.members.push(team_member(3, "Carry"));
+    let carried = easy_harvest_core::holidays::YearCarryover {
+        overtime_hours: 2.0,
+        ..Default::default()
+    };
+    app.put_old_figure(Person::Member(3), 2026, carried);
+    assert_eq!(app.member_facts(0).figures.len(), 1);
 
     drop(app.update_team(TeamMsg::CarryoverDelete(3, 2026)));
 
-    assert!(
-        !app.team_settings
-            .member(3)
-            .unwrap()
-            .carryover
-            .contains_key(&2026)
-    );
+    assert!(app.member_facts(0).figures.is_empty());
 }
 
 #[test]
@@ -3002,7 +2998,7 @@ mod token_storage {
         let settings = Settings::new(connected.path().to_path_buf());
         easy_harvest_store::settings::save(&settings).unwrap();
         let empty = tempfile::tempdir().unwrap();
-        let (months, history) = (with("work_days/2026-01.json"), with("pensum_history.json"));
+        let (months, history) = (with("work_days/2026-01.json"), with("employment.json"));
         let still_syncing = tempfile::tempdir().unwrap();
         std::fs::create_dir(still_syncing.path().join("work_days")).unwrap();
         for (case, dir, problem) in [
@@ -4516,8 +4512,9 @@ async fn the_balance_holds_the_carryover_and_todays_entries() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     // Monday 13 January to today, Wednesday the 15th.
-    app.settings.first_work_day = Date::new(2025, 1, 13);
-    app.settings.carryover.insert(
+    app.own_mut().first_work_day = Date::new(2025, 1, 13);
+    app.put_old_figure(
+        Person::Own,
         2025,
         YearCarryover {
             overtime_hours: 12.0,
@@ -4546,9 +4543,10 @@ async fn viewing_a_member_loads_their_entries_with_their_pensum() {
     let monday = Timestamp::from_unix_seconds(1_736_769_600).unwrap();
     app.clock = super::Clock::Fixed(monday);
     let mut member = team_member(9, "Sam");
-    member.work_percentage = 0.5;
-    member.first_work_day = Date::new(2025, 1, 13);
+    member.old_work_percentage = 0.5;
+    member.old_first_work_day = Date::new(2025, 1, 13);
     app.team_settings.members.push(member);
+    app.know_everybody();
     app.impersonating = Some(9);
     run(&mut app, Message::Nav(NavMsg::DateToday)).await;
     run(&mut app, Message::Stats(StatsMsg::Refresh)).await;
@@ -4568,7 +4566,7 @@ async fn years_outside_the_employment_have_no_deficit_and_store_none() {
     use super::harvest_stub::entry_json;
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
-    app.settings.first_work_day = Date::new(2025, 1, 13);
+    app.own_mut().first_work_day = Date::new(2025, 1, 13);
     for year in [2024, 2026] {
         show_overtime_of(&mut app, year);
         let vacation = entry_json(1, &format!("{year}-07-01"), 8.2, 1, false);
@@ -4580,7 +4578,7 @@ async fn years_outside_the_employment_have_no_deficit_and_store_none() {
             "{year}: {shown:?}"
         );
     }
-    assert!(app.settings.carryover.is_empty());
+    assert!(app.own_mut().figures.is_empty());
 }
 
 #[tokio::test]
@@ -4589,12 +4587,12 @@ async fn a_past_year_counts_from_the_first_work_day_and_is_not_stored() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     show_overtime_of(&mut app, 2024);
-    app.settings.first_work_day = Date::new(2024, 12, 31);
+    app.own_mut().first_work_day = Date::new(2024, 12, 31);
     let entries = [entry_json(1, "2024-12-31", 8.2, 1, false)];
     let balance = shown_balance(&mut app, &entries).await;
     let is_right = (balance.total_balance - 4.1).abs() < 1e-9;
     assert!(is_right, "31 December is a half holiday: {balance:?}");
-    assert!(app.settings.carryover.is_empty());
+    assert!(app.own_mut().figures.is_empty());
 }
 
 #[test]
@@ -4609,7 +4607,7 @@ fn the_day_view_expects_half_a_day_on_a_half_holiday() {
     ] {
         app.current_date = Date::new(day.0, day.1, day.2).unwrap();
         app.recompute_expected_hours();
-        assert_eq!(app.cached_expected_hours, want, "{day:?}");
+        assert_eq!(app.target(), want, "{day:?}");
     }
 }
 
@@ -4735,12 +4733,12 @@ fn saving_the_profile_unchanged_keeps_the_exact_values() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.settings.total_weekly_hours = 41.0 / 0.9;
-    app.settings.work_percentage = 1.0 / 3.0;
+    app.set_share(Person::Own, 1.0 / 3.0);
     app.fill_profile_form();
     drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
     assert!(app.settings_form.saved.profile);
     assert_eq!(app.settings.total_weekly_hours, 41.0 / 0.9);
-    assert_eq!(app.settings.work_percentage, 1.0 / 3.0);
+    assert_eq!(app.known_pensum(Person::Own).share(), 1.0 / 3.0);
 }
 
 #[test]
@@ -4753,7 +4751,7 @@ fn a_two_digit_year_is_refused_everywhere() {
     app.settings_form.first_work_day_input = "1.5.25".into();
     drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
     assert_eq!(app.settings_form.profile_error.as_deref(), Some(text));
-    assert_eq!(app.settings.first_work_day, None);
+    assert_eq!(app.first_work_day(Person::Own), None);
     app.team
         .first_work_day_inputs
         .insert(9, "1.5.25".to_owned());

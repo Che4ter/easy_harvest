@@ -89,17 +89,6 @@ fn a_file_that_could_not_be_read_and_goes_away_is_waited_for() {
 }
 
 #[test]
-fn a_change_is_not_taken_back_into_a_file_that_is_away() {
-    let (dir, file, mut store) = folder();
-    add(&mut store, "Portal");
-    let (_, replaced) = store.save_for_now(dir.path()).unwrap();
-    std::fs::remove_file(&file).unwrap();
-    store.take_back(dir.path(), replaced).unwrap_err();
-    assert!(!file.exists());
-    assert_eq!(labels(&store), ["Cake", "Portal"]);
-}
-
-#[test]
 fn settings_that_are_away_are_waited_for_and_new_ones_are_not() {
     let dir = tempfile::tempdir().unwrap();
     let (mut new, file) = settings::load_checked(dir.path());

@@ -28,12 +28,12 @@ pub(super) fn error(app: &EasyHarvest, who: Person) -> Option<String> {
 
 /// The changes of `who` in the file as date and percentage.
 fn changes(dir: &Path, who: Person) -> Vec<(String, f64)> {
-    let history = json(dir, HISTORY);
+    let history = json(dir, FACTS);
     let person = match who {
         Person::Own => &history["own"],
         Person::Member(id) => &history["members"][id.to_string()],
     };
-    let changes = person["changes"].as_object().unwrap().iter();
+    let changes = person["pensum"]["changes"].as_object().unwrap().iter();
     let mut changes: Vec<_> = changes
         .map(|(date, change)| (date.clone(), change["percentage"].as_f64().unwrap()))
         .collect();
@@ -45,7 +45,7 @@ fn changes(dir: &Path, who: Person) -> Vec<(String, f64)> {
 // ── Saving ───────────────────────────────────────────────────────────────────
 
 #[test]
-fn a_new_change_is_saved_in_both_files() {
+fn a_change_is_in_the_file_and_on_the_page() {
     for who in [Person::Own, SAM] {
         let dir = old_folder();
         let mut app = started(dir.path());
@@ -55,17 +55,13 @@ fn a_new_change_is_saved_in_both_files() {
         let told = app.notices.text().unwrap();
         assert!(told.contains(" in 2024 is not in the carryover into 2025"));
         assert_eq!(changes(dir.path(), who), [("2024-08-01".into(), 0.625)]);
-        let old = match who {
-            Person::Own => json(dir.path(), "settings.json"),
-            Person::Member(_) => json(dir.path(), "team_settings.json")["members"][0].clone(),
-        };
-        assert_eq!(old["work_percentage"], 0.625);
+        assert_eq!(app.known_pensum(who), pct(62.5));
         app.impersonating = match who {
             Person::Own => None,
             Person::Member(id) => Some(id),
         };
         app.recompute_expected_hours();
-        assert!((app.cached_expected_hours - 5.125).abs() < 1e-9);
+        assert!((app.target() - 5.125).abs() < 1e-9);
     }
 }
 
@@ -75,7 +71,7 @@ fn the_day_target_and_the_vacation_follow_a_save() {
     let mut app = started(dir.path());
     app.vacation.entries = vec![entry(1, "2025-01-10", 4.1, 99, false)];
     add(&mut app, Person::Own, "02.01.2025", "50");
-    assert!((app.cached_expected_hours - 4.1).abs() < 1e-9);
+    assert!((app.target() - 4.1).abs() < 1e-9);
     let used = shown_vacation(&app).unwrap().used_days;
     assert!((used - 1.0).abs() < 1e-9, "{used}");
 }
@@ -100,7 +96,7 @@ fn moving_a_change_removes_the_old_date_and_adds_the_new_one() {
         changes(dir.path(), Person::Own),
         [("2025-02-01".into(), 0.6)]
     );
-    assert_eq!(app.pensum_today(Person::Own), pct(80.0));
+    assert_eq!(app.known_pensum(Person::Own), pct(80.0));
 }
 
 #[test]
@@ -111,8 +107,8 @@ fn the_start_is_edited_without_a_date() {
     act(&mut app, PensumMsg::EditOpen(SAM, Row::Start));
     act(&mut app, PensumMsg::PercentageChanged("100".into()));
     act(&mut app, PensumMsg::Save);
-    let sam = &json(dir.path(), HISTORY)["members"]["9"];
-    assert_eq!(sam["initial"], 1.0);
+    let sam = &json(dir.path(), FACTS)["members"]["9"];
+    assert_eq!(sam["pensum"]["initial"], 1.0);
     assert_eq!(changes(dir.path(), SAM), [("2024-09-01".into(), 0.6)]);
 }
 
@@ -147,7 +143,7 @@ fn a_change_is_deleted_after_a_question() {
 fn nothing_changed_closes_the_form_without_a_write() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let own = &mut history.own.as_mut().unwrap().pensum;
         own.initial = Percentage::new(1.0 / 3.0).unwrap();
     })
@@ -181,7 +177,7 @@ fn a_change_before_the_first_work_day_can_be_edited_but_not_moved_there() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2023, 6, 1), 60.0);
-    app.settings.first_work_day = Some(d(2024, 1, 1));
+    app.own_mut().first_work_day = Some(d(2024, 1, 1));
     let row = Row::From(d(2023, 6, 1));
     act(&mut app, PensumMsg::EditOpen(Person::Own, row));
     act(&mut app, PensumMsg::DateChanged("01.07.2023".into()));
@@ -196,13 +192,13 @@ fn a_change_before_the_first_work_day_can_be_edited_but_not_moved_there() {
 }
 
 #[test]
-fn a_failed_save_keeps_the_form_and_the_history() {
+fn a_failed_save_keeps_the_form_and_the_facts() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2024, 7, 1), 60.0);
-    let history = app.person_pensum(Person::Own).cloned();
-    std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
-    std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
+    let history = app.facts_of(Person::Own).cloned();
+    std::fs::remove_file(dir.path().join(FACTS)).unwrap();
+    std::fs::create_dir(dir.path().join(FACTS)).unwrap();
     let before = state_of(dir.path());
 
     add(&mut app, Person::Own, "01.08.2024", "70");
@@ -220,22 +216,21 @@ fn a_failed_save_keeps_the_form_and_the_history() {
         PensumMsg::DeleteAsk(Person::Own, ListEntry::PensumChange(date)),
     );
     act(&mut app, PensumMsg::Delete(Person::Own, date));
-    assert!(app.notices.text().unwrap().contains("pensum history"));
+    assert!(app.notices.text().unwrap().contains("employment.json"));
     assert_eq!(state_of(dir.path()), before);
-    assert_eq!(app.settings.work_percentage, 0.6);
-    let own = app.pensum.history.as_ref().unwrap().own.clone();
+    assert_eq!(app.known_pensum(Person::Own), pct(60.0));
+    let own = app.pensum.facts.as_ref().unwrap().own.clone();
     assert_eq!(own, history);
 }
 
 #[test]
 fn without_real_settings_the_form_asks_for_the_profile_first() {
     let dir = old_folder();
-    std::fs::write(dir.path().join("settings.json"), "{").unwrap();
+    std::fs::remove_file(dir.path().join("settings.json")).unwrap();
     let mut app = started(dir.path());
     for who in [Person::Own, SAM] {
-        act(&mut app, PensumMsg::EditOpen(who, Row::Start));
-        act(&mut app, PensumMsg::PercentageChanged("70".into()));
-        act(&mut app, PensumMsg::Save);
+        assert!(app.pensum_rows(who).is_empty());
+        add(&mut app, who, "10.01.2025", "70");
         let error = error(&app, who).unwrap();
         assert_eq!(error, "Save your work profile first.");
         assert_eq!(app.pensum_form(who).unwrap().percentage_input, "70");
@@ -356,9 +351,9 @@ fn leaving_closes_the_form() {
         (
             "the history is unusable",
             Box::new(|app| {
-                std::fs::write(app.settings.data_dir.join(HISTORY), "{").unwrap();
+                std::fs::write(app.settings.data_dir.join(FACTS), "{").unwrap();
                 send(app, Message::Pensum(PensumMsg::TryAgain));
-                assert!(!app.has_usable_history());
+                assert!(!app.has_usable_facts());
             }),
         ),
     ];
@@ -386,15 +381,15 @@ fn removing_a_member_keeps_the_form_of_somebody_else() {
 
 /// The settings stay open while a member is viewed; each list keeps to its person.
 #[test]
-fn a_change_made_while_viewing_a_member_never_reaches_the_other_history() {
+fn a_change_made_while_viewing_a_member_never_reaches_the_other_facts() {
     for (who, other) in [(Person::Own, SAM), (SAM, Person::Own)] {
         let dir = old_folder();
         let mut app = started(dir.path());
         send(&mut app, Message::Team(TeamMsg::ImpersonationStart(9)));
-        let untouched = app.person_pensum(other).cloned();
+        let untouched = app.facts_of(other).cloned();
         add(&mut app, who, "01.08.2024", "70");
         assert_eq!(changes(dir.path(), who), [("2024-08-01".into(), 0.7)]);
-        assert_eq!(app.person_pensum(other).cloned(), untouched, "{who:?}");
+        assert_eq!(app.facts_of(other).cloned(), untouched, "{who:?}");
     }
 }
 
@@ -409,7 +404,7 @@ fn saving_the_profile_leaves_the_pensum_alone() {
     app.settings_form.weekly_hours_input = "42".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     assert_eq!(app.settings_form.profile_error, None);
-    assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8);
+    assert_eq!(json(dir.path(), FACTS)["own"]["pensum"]["initial"], 0.8);
     assert_eq!(
         changes(dir.path(), Person::Own),
         [("2025-01-10".into(), 0.6)]
@@ -444,7 +439,7 @@ fn setup(app: &mut EasyHarvest, messages: impl IntoIterator<Item = SetupMsg>) {
 }
 
 #[test]
-fn the_page_sets_the_start_only_without_a_history() {
+fn the_page_sets_the_start_only_without_facts() {
     let fresh = tempfile::tempdir().unwrap();
     let mut app = after_a_log_in(fresh.path());
     open_work_fields(&mut app);
@@ -452,11 +447,8 @@ fn the_page_sets_the_start_only_without_a_history() {
     let typed = SetupMsg::PensumChanged("80".into());
     setup(&mut app, [typed, SetupMsg::FitsMe]);
     assert_eq!(app.setup.error, None);
-    let own = json(fresh.path(), HISTORY)["own"].clone();
-    assert_eq!(
-        (&own["initial"], &own["mirrored"]),
-        (&0.8.into(), &0.8.into())
-    );
+    let own = json(fresh.path(), FACTS)["own"].clone();
+    assert_eq!(own["pensum"]["initial"], 0.8);
     assert_eq!(app.settings.total_weekly_hours, 41.0);
 
     let dir = old_folder();
@@ -471,7 +463,7 @@ fn the_page_sets_the_start_only_without_a_history() {
     let typed = SetupMsg::PensumChanged("10".into());
     setup(&mut app, [typed, SetupMsg::FitsMe]);
     assert_eq!(app.setup.error, None);
-    assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8);
+    assert_eq!(json(dir.path(), FACTS)["own"]["pensum"]["initial"], 0.8);
     assert_eq!(changes(dir.path(), Person::Own), before);
     assert_eq!(app.settings.total_weekly_hours, 41.0);
     assert_eq!(app.settings_form.weekly_hours_input, "41");
@@ -495,21 +487,21 @@ fn the_page_refuses_a_pensum_out_of_range() {
 }
 
 #[test]
-fn the_page_goes_on_after_each_way_out_of_an_unusable_history() {
+fn the_page_goes_on_after_each_way_out_of_unusable_facts() {
     let dir = old_folder();
     drop(started(dir.path()));
-    let history = read(dir.path(), HISTORY);
+    let history = read(dir.path(), FACTS);
     let try_again = Message::Pensum(PensumMsg::TryAgain);
     let start_new = Message::Pensum(PensumMsg::StartNew);
     let open_page = Message::Nav(NavMsg::PageChanged(Page::Settings));
     for (way_out, is_repaired) in [(try_again, true), (start_new, false), (open_page, true)] {
-        std::fs::write(dir.path().join(HISTORY), "{").unwrap();
+        std::fs::write(dir.path().join(FACTS), "{").unwrap();
         let mut app = after_a_log_in(dir.path());
         setup(&mut app, [SetupMsg::Change]);
-        assert!(!app.has_usable_history() && !app.can_confirm_work());
+        assert!(!app.has_usable_facts() && !app.can_confirm_work());
         assert!(!app.asks_for_pensum(), "it is not known if there is one");
         if is_repaired {
-            std::fs::write(dir.path().join(HISTORY), &history).unwrap();
+            std::fs::write(dir.path().join(FACTS), &history).unwrap();
         }
         let name = format!("{way_out:?}");
         send(&mut app, way_out);

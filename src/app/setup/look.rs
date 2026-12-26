@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::app::FolderProblem;
-use crate::app::pensum::FoundHistory;
+use crate::app::pensum::{Beside, BesideProblem, FoundFacts};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::{NotTakenOver, Tracked, migrate, settings as settings_file};
@@ -74,12 +74,18 @@ impl Place {
             let is_fine = is_number_damaged && self.uses_anyway;
             state_of(&self.dir, problem.filter(|_| !is_fine))
         };
+        let mut adjustments = Tracked::<OvertimeAdjustmentStore>::default();
+        let problem = match adjustments.take_over(&self.dir) {
+            Ok(()) | Err(NotTakenOver::Missing) => None,
+            Err(why) => Some(BesideProblem::found(Beside::Adjustments, &why)),
+        };
         Look {
             state,
             is_number_damaged,
             settings,
-            history: FoundHistory::read(&self.dir),
-            adjustments: Tracked::load(&self.dir).0,
+            facts: FoundFacts::read(&self.dir),
+            adjustments,
+            adjustments_problem: problem,
             dir: self.dir,
         }
     }
@@ -93,9 +99,10 @@ pub(crate) struct Look {
     /// Also when the user uses the folder anyway.
     pub(super) is_number_damaged: bool,
     pub(super) settings: Option<Settings>,
-    pub(super) history: FoundHistory,
+    pub(super) facts: FoundFacts,
     /// None when the file is missing or cannot be used.
     pub(super) adjustments: Tracked<OvertimeAdjustmentStore>,
+    pub(super) adjustments_problem: Option<BesideProblem>,
 }
 
 impl Look {
@@ -105,8 +112,9 @@ impl Look {
             state: FolderState::Unreadable(why.to_string()),
             is_number_damaged: false,
             settings: None,
-            history: FoundHistory::missing(),
+            facts: FoundFacts::missing(),
             adjustments: Tracked::default(),
+            adjustments_problem: None,
             dir,
         }
     }
@@ -162,42 +170,21 @@ impl Looks {
 #[derive(Debug)]
 pub(super) struct Anew {
     dir: PathBuf,
-    /// It had a pensum history then.
-    has_history: bool,
+    /// It had an `employment.json` then.
+    has_facts: bool,
 }
 
 impl Anew {
     pub(super) fn of(look: &Look) -> Self {
         Self {
             dir: look.dir.clone(),
-            has_history: look.history.is_there(),
+            has_facts: look.facts.is_there(),
         }
     }
 
-    /// The app has written the first file in `dir` itself.
-    pub(super) const fn without_history(dir: PathBuf) -> Self {
-        Self {
-            dir,
-            has_history: false,
-        }
-    }
-
-    /// The history in `dir` is known.
-    pub(super) const fn with_history(dir: PathBuf) -> Self {
-        Self {
-            dir,
-            has_history: true,
-        }
-    }
-
-    /// Whether the folder had a pensum history the user knew of.
-    pub(super) const fn has_history(&self) -> bool {
-        self.has_history
-    }
-
-    /// Whether `look` found the same folder, and no history the user did not know of.
+    /// Whether `look` found the same folder, and no facts the user did not know of.
     pub(super) fn covers(&self, look: &Look) -> bool {
-        self.dir == look.dir && (self.has_history || !look.history.is_there())
+        self.dir == look.dir && (self.has_facts || !look.facts.is_there())
     }
 }
 

@@ -1,16 +1,16 @@
-//! `settings.json` is synced before `pensum_history.json`: the app reads the history as soon as it
+//! `settings.json` is synced before `employment.json`: the app reads the facts as soon as it
 //! is there, without a restart.
 
 use super::delete_question::assert_cancel_is_under_the_pointer;
-use super::unusable::{break_history, folder};
+use super::unusable::{break_facts, folder};
 use super::*;
 use crate::app::{AccountRequest, NavMsg};
 
-/// How the history is not there yet when the app starts.
+/// How the facts are not there yet when the app starts.
 const WAYS: [&str; 4] = ["missing", "half", "damaged", "unreadable"];
 
 /// What the user reads when they start the app on a second computer too early.
-const MISSING: &str = "Your pensum history is not in the data folder yet, probably because the folder is still syncing. No balance is shown until it is there. See Settings \u{2192} Pensum.";
+const MISSING: &str = "The file with your pensum and vacation days is not in the data folder yet, probably because the folder is still syncing. No balance is shown until it is there. See Settings \u{2192} Pensum.";
 
 /// What makes the app look at the folder.
 type Look = (&'static str, fn(&mut EasyHarvest));
@@ -30,31 +30,31 @@ fn open_day(app: &mut EasyHarvest) {
     LOOKS[0].1(app);
 }
 
-/// A folder in which the user has 60 % since 10 January and Sam 40 %, and its history.
+/// A folder in which the user has 60 % since 10 January and Sam 40 %, and its facts.
 fn planned() -> (tempfile::TempDir, Vec<u8>) {
     let dir = old_folder();
     let mut app = started(dir.path());
     for (who, percent) in [(Person::Own, 60.0), (SAM, 40.0)] {
         plan(&mut app, who, d(2025, 1, 10), percent);
     }
-    let history = read(dir.path(), HISTORY);
+    let history = read(dir.path(), FACTS);
     (dir, history)
 }
 
-/// The app started on a folder whose history is late the given way.
+/// The app started on a folder whose facts are late the given way.
 fn started_too_early(way: &str) -> (tempfile::TempDir, Vec<u8>, EasyHarvest) {
     let (dir, history) = planned();
-    break_history(dir.path(), way);
+    break_facts(dir.path(), way);
     if way == "half" {
-        std::fs::write(dir.path().join(HISTORY), &history[..history.len() / 2]).unwrap();
+        std::fs::write(dir.path().join(FACTS), &history[..history.len() / 2]).unwrap();
     }
     let app = started(dir.path());
-    assert!(!app.has_usable_history(), "{way}");
+    assert!(!app.has_usable_facts(), "{way}");
     (dir, history, app)
 }
 
 fn remove(dir: &Path) {
-    let file = dir.join(HISTORY);
+    let file = dir.join(FACTS);
     if file.is_dir() {
         std::fs::remove_dir(&file).unwrap();
     } else if file.exists() {
@@ -64,76 +64,59 @@ fn remove(dir: &Path) {
 
 fn arrive(dir: &Path, history: &[u8]) {
     remove(dir);
-    std::fs::write(dir.join(HISTORY), history).unwrap();
+    std::fs::write(dir.join(FACTS), history).unwrap();
 }
 
 #[test]
-fn a_look_reads_a_history_that_arrived_after_the_start() {
+fn a_look_reads_facts_that_arrived_after_the_start() {
     for way in WAYS {
         for (name, look) in LOOKS {
             let (dir, history, mut app) = started_too_early(way);
             look(&mut app);
-            assert!(!app.has_usable_history(), "{way}, {name}: not there yet");
+            assert!(!app.has_usable_facts(), "{way}, {name}: not there yet");
 
             arrive(dir.path(), &history);
             look(&mut app);
             assert_eq!(app.notices.text(), None, "{way}, {name}");
-            assert_eq!(app.pensum_today(Person::Own), pct(60.0), "{way}, {name}");
-            assert_eq!(app.pensum_today(SAM), pct(40.0), "{way}, {name}");
+            assert_eq!(app.known_pensum(Person::Own), pct(60.0), "{way}, {name}");
+            assert_eq!(app.known_pensum(SAM), pct(40.0), "{way}, {name}");
             for who in [Person::Own, SAM] {
                 assert!(app.year_inputs(who, 2025).is_some(), "{way}, {name}");
             }
             app.vacation.is_loaded = true;
             assert!(shown_vacation(&app).is_some(), "{way}, {name}");
-            assert!((app.cached_expected_hours - 4.92).abs() < 1e-9, "{way}");
-            assert_eq!(read(dir.path(), HISTORY), history, "{way}, {name}");
+            assert!((app.target() - 4.92).abs() < 1e-9, "{way}");
+            assert_eq!(read(dir.path(), FACTS), history, "{way}, {name}");
         }
     }
 }
 
-/// As at a start: nobody here wrote the other percentage.
 #[test]
-fn a_change_by_an_older_version_is_told_with_the_late_history() {
-    for is_before_start in [true, false] {
-        let (dir, history) = planned();
-        break_history(dir.path(), "missing");
-        let older = |json: &mut serde_json::Value| json["work_percentage"] = 0.7.into();
-        if is_before_start {
-            edit(dir.path(), "settings.json", older);
-        }
-        let mut app = started(dir.path());
-        if !is_before_start {
-            edit(dir.path(), "settings.json", older);
-        }
-        arrive(dir.path(), &history);
-        open_day(&mut app);
-        assert_eq!(app.pensum_today(Person::Own), pct(60.0));
-        let outside = app.pensum_changed_outside(Person::Own);
-        assert_eq!(outside, Some(pct(70.0)), "{is_before_start}");
-    }
-}
-
-#[test]
-fn a_member_removed_meanwhile_leaves_the_late_history() {
+fn a_member_removed_meanwhile_leaves_the_late_facts() {
     let (dir, history, mut app) = started_too_early("missing");
     send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
     arrive(dir.path(), &history);
     open_day(&mut app);
-    assert!(json(dir.path(), HISTORY)["members"]["9"].is_null());
-    assert!(app.person_pensum(Person::Own).is_some());
+    assert!(json(dir.path(), FACTS)["members"]["9"].is_null());
+    assert!(app.facts_of(Person::Own).is_some());
 }
 
-/// The page after a log in while only the old field is known.
+/// The page after a log in while only the old field is known, which can be out of date.
 fn after_a_log_in_at_80_percent(app: &mut EasyHarvest) {
-    app.settings.work_percentage = 0.8;
+    app.settings.old_work_percentage = 0.8;
     open_work(app);
+    let shown = app.work().unwrap();
+    assert_eq!(shown.sentences(), ["A full-time week is 41 hours."]);
+    assert_eq!(shown.line(), "A full-time week is 41 h.");
+    assert_eq!(shown.yes(), "Yes");
     send(app, Message::Setup(SetupMsg::Change));
-    assert_eq!(app.shown_pensum(), Some(pct(80.0)));
+    assert_eq!(app.shown_pensum(), None);
+    assert_eq!(app.setup.days_input, "");
 }
 
 /// The hours of the week and the days are not those of another pensum, so they stay.
 #[test]
-fn what_was_typed_after_a_log_in_stays_when_the_history_arrives() {
+fn what_was_typed_after_a_log_in_stays_when_the_facts_arrive() {
     for by_button in [false, true] {
         let (dir, history, mut app) = started_too_early("missing");
         after_a_log_in_at_80_percent(&mut app);
@@ -153,10 +136,7 @@ fn what_was_typed_after_a_log_in_stays_when_the_history_arrives() {
                 Message::TrayToggle
             },
         );
-        assert_eq!(
-            app.setup.error.as_deref(),
-            Some("Your pensum is 60 %, not 80 %. Check the hours a week.")
-        );
+        assert_eq!(app.setup.error, None);
         assert_eq!(
             app.work().unwrap().line(),
             "You work 25.2 h a week: 60 % of 42 h."
@@ -165,24 +145,23 @@ fn what_was_typed_after_a_log_in_stays_when_the_history_arrives() {
         send(&mut app, Message::Setup(SetupMsg::FitsMe));
         assert_eq!((app.setup.step, app.setup.error.clone()), (None, None));
         assert_eq!(app.settings.total_weekly_hours, 42.0);
-        assert_eq!(app.settings.total_holiday_days_per_year, 27);
+        let known = app.facts_of(Person::Own).unwrap();
+        assert_eq!(known.vacation_days_per_year.of_year(2025), 27);
     }
 }
 
 /// The hours were saved as they are typed, so nothing of them is lost when they follow.
 #[test]
-fn the_hours_of_another_computer_are_shown_when_they_arrive_with_the_history() {
+fn the_hours_of_another_computer_are_shown_when_they_arrive_with_the_facts() {
     let (dir, history, mut app) = started_too_early("missing");
     send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Settings)));
     let typed = format!("{},0", app.settings.total_weekly_hours);
     for message in [
         SettingsMsg::WeeklyHoursChanged(typed.clone()),
-        SettingsMsg::HolidaysChanged("27".into()),
         SettingsMsg::SaveProfile,
     ] {
         send(&mut app, Message::Settings(message));
     }
-    assert_eq!(app.settings.total_holiday_days_per_year, 27);
     assert_eq!(app.settings_form.weekly_hours_input, typed);
     let theirs = |json: &mut serde_json::Value| json["total_weekly_hours"] = 36.0.into();
     edit(dir.path(), "settings.json", theirs);
@@ -193,20 +172,16 @@ fn the_hours_of_another_computer_are_shown_when_they_arrive_with_the_history() {
 }
 
 #[test]
-fn a_missing_history_is_said_to_be_syncing_and_a_damaged_one_not() {
+fn a_missing_file_is_said_to_be_syncing_and_a_damaged_one_not() {
     for way in WAYS {
         let (dir, _, mut app) = started_too_early(way);
         let is_missing = way == "missing";
-        let shown = if is_missing {
-            MISSING
-        } else {
-            HISTORY_UNUSABLE
-        };
+        let shown = if is_missing { MISSING } else { FACTS_UNUSABLE };
         assert_eq!(
             app.notices.text().as_deref().unwrap().lines().last(),
             Some(shown)
         );
-        let problem = app.history_problem().unwrap();
+        let problem = app.facts_problem().unwrap();
         assert_eq!(
             problem.contains("is missing"),
             is_missing,
@@ -220,19 +195,15 @@ fn a_missing_history_is_said_to_be_syncing_and_a_damaged_one_not() {
             remove(dir.path());
         }
         send(&mut app, Message::TrayToggle);
-        let shown = if is_missing {
-            HISTORY_UNUSABLE
-        } else {
-            MISSING
-        };
+        let shown = if is_missing { FACTS_UNUSABLE } else { MISSING };
         let banner = app.notices.text().unwrap();
         assert_eq!(banner.lines().last(), Some(shown), "{way}");
         assert_eq!(
-            banner.matches("pensum history").count(),
+            banner.matches("pensum and vacation days").count(),
             1,
             "{way}: {banner}"
         );
-        assert!(!app.has_usable_history(), "{way}");
+        assert!(!app.has_usable_facts(), "{way}");
     }
 }
 
@@ -245,12 +216,12 @@ fn a_user_of_v1_13_0_gets_no_banner() {
     for (name, look) in LOOKS {
         look(&mut app);
         assert_eq!(app.notices.text(), None, "{name}");
-        assert!(app.has_usable_history(), "{name}");
+        assert!(app.has_usable_facts(), "{name}");
     }
 }
 
 #[test]
-fn a_look_writes_nothing_while_the_history_is_not_there() {
+fn a_look_writes_nothing_while_the_facts_are_not_there() {
     for way in ["missing", "damaged", "unreadable"] {
         let dir = folder(way);
         let mut app = started(dir.path());
@@ -272,7 +243,7 @@ async fn a_new_history_in_place_of_a_missing_one_asks_first() {
             let (dir, history, mut app) = started_too_early("missing");
             app.page = Page::Settings;
             app.setup.step = step;
-            let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
+            let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingFacts);
             let button = "Start a new history";
             let ask = Message::Pensum(ask);
             let [before, after] =
@@ -283,16 +254,16 @@ async fn a_new_history_in_place_of_a_missing_one_asks_first() {
             let stays = |text: &&(String, _)| after.contains(text) || others.contains(&&*text.0);
             let moved = before.iter().find(|text| !stays(text));
             assert_eq!(moved, None, "step {step:?} at {width}");
-            assert!(!dir.path().join(HISTORY).exists());
+            assert!(!dir.path().join(FACTS).exists());
 
             send(&mut app, Message::Pensum(PensumMsg::DeleteCancel));
             assert!(app.pensum.question.is_none());
             send(&mut app, ask.clone());
             send(&mut app, Message::Pensum(PensumMsg::StartNew));
             assert!(app.pensum.question.is_none());
-            assert!(app.has_usable_history());
+            assert!(app.has_usable_facts());
 
-            // The question is void once the history is there.
+            // The question is void once the facts are there.
             remove(dir.path());
             app = started(dir.path());
             send(&mut app, ask);
@@ -309,7 +280,7 @@ async fn a_new_history_in_place_of_a_damaged_one_asks_nothing() {
     for way in ["damaged", "unreadable"] {
         let (_dir, _, mut app) = started_too_early(way);
         app.page = Page::Settings;
-        assert!(!app.asks_before_new_history(), "{way}");
+        assert!(!app.asks_before_new_facts(), "{way}");
         let texts = shown(&app).await;
         assert!(texts.iter().any(|text| text == "Start a new history"));
     }
@@ -320,9 +291,9 @@ async fn a_new_history_in_place_of_a_damaged_one_asks_nothing() {
 fn a_file_that_grows_leaves_one_backup() {
     let (dir, history, mut app) = started_too_early("half");
     for part in [history.len() * 2 / 3, history.len() - 3] {
-        std::fs::write(dir.path().join(HISTORY), &history[..part]).unwrap();
+        std::fs::write(dir.path().join(FACTS), &history[..part]).unwrap();
         send(&mut app, Message::TrayToggle);
-        assert!(!app.has_usable_history(), "{part} bytes");
+        assert!(!app.has_usable_facts(), "{part} bytes");
     }
     let files = std::fs::read_dir(dir.path()).unwrap();
     let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
@@ -332,7 +303,7 @@ fn a_file_that_grows_leaves_one_backup() {
 
 /// The team page is open in the tray, and the team file is the last to arrive.
 #[test]
-fn a_member_who_arrives_after_the_history_gets_a_card() {
+fn a_member_who_arrives_after_the_facts_gets_a_card() {
     let dir = old_folder();
     drop(started(dir.path()));
     let team = read(dir.path(), "team_settings.json");

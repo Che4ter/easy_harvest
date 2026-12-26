@@ -1,6 +1,7 @@
 //! The one way a store is loaded and saved: a save reads the file again and applies only what
 //! this session changed (`merge.rs`).
 
+use std::io::ErrorKind;
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::time::Instant;
@@ -93,6 +94,13 @@ impl<T: Stored> From<T> for Tracked<T> {
 }
 
 impl<T: Stored> Tracked<T> {
+    /// The first save without the file was longer ago than the wait for it.
+    #[cfg(test)]
+    pub(crate) fn wait_is_over(&self) {
+        let since = std::time::Instant::now().checked_sub(crate::MISSING_WAIT);
+        self.seen.file.miss_since(since.unwrap());
+    }
+
     /// Load the store from its file in `data_dir`, or the empty store when the file is missing
     /// or cannot be used; the second value says why it cannot.
     pub fn load(data_dir: &Path) -> (Self, Option<LoadProblem>) {
@@ -131,7 +139,7 @@ impl<T: Stored> Tracked<T> {
         let path = data_dir.join(T::FILE_NAME);
         match read_file::<T>(data_dir, &path) {
             Ok(File::Missing) => Ok(None),
-            Ok(File::Found(_, _, value)) => Ok(Some(Self {
+            Ok(File::Found(_, value)) => Ok(Some(Self {
                 seen: Seen::in_file(&value),
                 value,
             })),
@@ -191,71 +199,11 @@ impl<T: Stored> Tracked<T> {
     /// - [`StoreError::NoBackup`] when the file is corrupt and could not be backed up.
     /// - [`StoreError::Write`] or [`StoreError::Serialize`] when the write failed.
     pub fn save(&mut self, data_dir: &Path) -> Result<Option<CorruptFile>, StoreError> {
-        let (corrupt, _) = self.save_for_now(data_dir)?;
-        Ok(corrupt)
-    }
-
-    /// [`Self::save`] as the first of two saves that belong together: the second value takes it
-    /// back when the other one fails.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::save`].
-    pub fn save_for_now(
-        &mut self,
-        data_dir: &Path,
-    ) -> Result<(Option<CorruptFile>, Replaced<T>), StoreError> {
         let path = data_dir.join(T::FILE_NAME);
         let written = write_changes(data_dir, &path, &self.seen, &self.value)?;
         self.seen = Seen::in_file(&written.value);
         self.value = written.value;
-        Ok((written.corrupt, written.replaced))
-    }
-
-    /// Takes back what the save changed that `replaced` is of. What the save had found in the file
-    /// stays, and so does what another session wrote since.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::save`]; the store stays as it is.
-    pub fn take_back(
-        &mut self,
-        data_dir: &Path,
-        replaced: Replaced<T>,
-    ) -> Result<Option<CorruptFile>, StoreError> {
-        let path = data_dir.join(T::FILE_NAME);
-        // Without the rules for two sessions, which can keep a result that was changed here.
-        if io::read(&path)?.as_ref() == Some(&replaced.by) {
-            schema::write_file(data_dir, &path, &replaced.text)?;
-            self.seen = Seen::in_file(&replaced.value);
-            self.value = replaced.value;
-            return Ok(None);
-        }
-        // Not against `self.seen`: this session may have read or written the file since.
-        let saved = serde_json::from_str::<T>(&replaced.by).map_err(|source| {
-            let path = path.clone();
-            StoreError::Serialize { path, source }
-        })?;
-        let written = write_changes(data_dir, &path, &Seen::in_file(&saved), &replaced.value)?;
-        self.seen = Seen::in_file(&written.value);
-        self.value = written.value;
         Ok(written.corrupt)
-    }
-}
-
-/// What a save replaced: the file as it was just before, with what other sessions had written.
-#[derive(Debug)]
-pub struct Replaced<T> {
-    text: String,
-    value: T,
-    /// The text the save wrote.
-    by: String,
-}
-
-impl<T> Replaced<T> {
-    /// What the file held just before the save.
-    pub const fn value(&self) -> &T {
-        &self.value
     }
 }
 
@@ -293,8 +241,8 @@ pub(crate) fn read_changes<T: Serialize + DeserializeOwned>(
 /// A store's file as read just now.
 enum File<T> {
     Missing,
-    /// The text of the file, and what it is as JSON and as the store.
-    Found(String, Value, T),
+    /// What it is as JSON and as the store.
+    Found(Value, T),
     Corrupt(CorruptFile),
 }
 
@@ -306,7 +254,7 @@ fn read_file<T: DeserializeOwned>(data_dir: &Path, path: &Path) -> Result<File<T
     let parsed = io::parse::<T>(path, &text)?
         .and_then(|value| serde_json::from_str::<Value>(&text).map(|raw| (raw, value)));
     Ok(match parsed {
-        Ok((raw, value)) => File::Found(text, raw, value),
+        Ok((raw, value)) => File::Found(raw, value),
         Err(e) => File::Corrupt(io::back_up_corrupt(data_dir, path, &text, &e)),
     })
 }
@@ -317,7 +265,6 @@ pub(crate) struct Written<T> {
     pub(crate) value: T,
     /// The report of a damaged file the save replaced.
     pub(crate) corrupt: Option<CorruptFile>,
-    pub(crate) replaced: Replaced<T>,
 }
 
 /// Applies the changes from `seen` to `mine` to the file `path` in `data_dir` and writes it, unless the
@@ -327,6 +274,41 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
     path: &Path,
     seen: &Seen,
     mine: &T,
+) -> Result<Written<T>, StoreError> {
+    let may_write = || schema::may_get_its_name(data_dir, path);
+    write_changes_if(data_dir, path, (seen, mine), &may_write)
+}
+
+/// [`write_changes`]; `may_write` is asked when the file is ready and gets its name next.
+fn write_changes_if<T: Serialize + DeserializeOwned>(
+    data_dir: &Path,
+    path: &Path,
+    state: (&Seen, &T),
+    may_write: &dyn Fn() -> Result<(), StoreError>,
+) -> Result<Written<T>, StoreError> {
+    for _ in 1..FIRST_WRITES {
+        match try_write_changes(data_dir, path, state, may_write) {
+            Err(e) if has_come_meanwhile(&e) => {}
+            written => return written,
+        }
+    }
+    try_write_changes(data_dir, path, state, may_write)
+}
+
+/// How often a file that was missing is written before the save gives up. Each time after the first
+/// one another file has come meanwhile, and the changes are applied to that.
+const FIRST_WRITES: u32 = 3;
+
+fn has_come_meanwhile(e: &StoreError) -> bool {
+    matches!(e, StoreError::Write { source, .. } if source.kind() == ErrorKind::AlreadyExists)
+}
+
+/// One attempt of [`write_changes_if`].
+fn try_write_changes<T: Serialize + DeserializeOwned>(
+    data_dir: &Path,
+    path: &Path,
+    (seen, mine): (&Seen, &T),
+    may_write: &dyn Fn() -> Result<(), StoreError>,
 ) -> Result<Written<T>, StoreError> {
     if !data_dir.is_dir() {
         return Err(StoreError::FolderMissing {
@@ -340,43 +322,36 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
         path: path.to_path_buf(),
         source,
     };
-    // A file that cannot be used goes back to what this session last knew of it.
-    let known = || -> Result<_, StoreError> {
-        let value = serde_json::from_value::<T>(seen.value.clone()).map_err(serialize)?;
-        Ok((io::to_json(path, &value)?, value))
-    };
     let file = read_file::<T>(data_dir, path)?;
     if !matches!(file, File::Missing) {
         seen.file.found();
     }
-    let (by, corrupt, (text, value)) = match file {
+    let is_new = matches!(file, File::Missing);
+    let (text, corrupt) = match file {
         File::Missing => {
             seen.file.may_start_anew(path, Instant::now())?;
-            (io::to_json(path, mine)?, None, known()?)
+            (io::to_json(path, mine)?, None)
         }
         File::Corrupt(corrupt) if corrupt.backup.is_none() => {
             return Err(StoreError::NoBackup {
                 path: path.to_path_buf(),
             });
         }
-        File::Corrupt(corrupt) => (io::to_json(path, mine)?, Some(corrupt), known()?),
-        File::Found(text, theirs, value) => {
+        File::Corrupt(corrupt) => (io::to_json(path, mine)?, Some(corrupt)),
+        File::Found(theirs, _) => {
             let mine = serde_json::to_value(mine).map_err(serialize)?;
             let merged = io::to_json(path, &merge(&seen.value, &mine, theirs))?;
-            (merged, None, (text, value))
+            (merged, None)
         }
     };
-    let replaced = Replaced { text, value, by };
     // Parsed before the write: what is written can be loaded.
-    let value = serde_json::from_str(&replaced.by).map_err(serialize)?;
-    if !std::fs::read(path).is_ok_and(|old| old == replaced.by.as_bytes()) {
-        schema::write_file(data_dir, path, &replaced.by)?;
+    let value = serde_json::from_str(&text).map_err(serialize)?;
+    if is_new {
+        schema::write_new_file_if(path, &text, may_write)?;
+    } else if !std::fs::read(path).is_ok_and(|old| old == text.as_bytes()) {
+        schema::write_file_if(path, &text, may_write)?;
     }
-    Ok(Written {
-        value,
-        corrupt,
-        replaced,
-    })
+    Ok(Written { value, corrupt })
 }
 
 #[cfg(test)]
@@ -427,6 +402,33 @@ mod tests {
         add(&mut a, "a2");
         a.save(dir.path()).unwrap();
         assert_eq!(reasons(&load(dir.path())), [(1, "b"), (2, "a2")]);
+    }
+
+    /// Another computer imports the same person, and its file comes while this one is written.
+    #[test]
+    fn a_first_file_that_has_just_arrived_is_not_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(OvertimeAdjustmentStore::FILE_NAME);
+        let arrives = tempfile::tempdir().unwrap();
+        let mut there = load(arrives.path());
+        add(&mut there, "there");
+        there.save(arrives.path()).unwrap();
+        let bytes = std::fs::read(arrives.path().join(OvertimeAdjustmentStore::FILE_NAME));
+        let bytes = bytes.unwrap();
+
+        let mut here = load(dir.path());
+        add(&mut here, "here");
+        let arrive = || {
+            if !path.exists() {
+                std::fs::write(&path, &bytes).unwrap();
+            }
+            Ok(())
+        };
+        let written = write_changes_if(dir.path(), &path, (&here.seen, &here.value), &arrive);
+        let expected = [(0, "there"), (1, "here")];
+        assert_eq!(reasons(&load(dir.path())), expected);
+        assert_eq!(reasons(&written.unwrap().value.into()), expected);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     /// The sync tool took it away, or somebody deleted it.
@@ -574,76 +576,6 @@ mod tests {
             "damaged"
         );
         assert_eq!(reasons(&load(dir.path())), [(0, "mine")]);
-    }
-
-    /// The first of two saves is taken back: what others wrote before it or since stays.
-    #[test]
-    fn what_a_save_changed_is_taken_back_without_the_changes_of_others() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(OvertimeAdjustmentStore::FILE_NAME);
-        std::fs::write(&path, r#"{"next_id": 0, "years": {}, "from_v9": [1]}"#).unwrap();
-        let (mut here, mut there) = (load(dir.path()), load(dir.path()));
-        add(&mut there, "before");
-        there.save(dir.path()).unwrap();
-        let before = std::fs::read(&path).unwrap();
-        add(&mut here, "mine");
-        let (_, replaced) = here.save_for_now(dir.path()).unwrap();
-        assert_eq!(reasons(&here), [(0, "before"), (1, "mine")]);
-        here.take_back(dir.path(), replaced).unwrap();
-        assert_eq!(reasons(&here), [(0, "before")]);
-        assert_eq!(std::fs::read(&path).unwrap(), before);
-
-        add(&mut here, "mine again");
-        let (_, replaced) = here.save_for_now(dir.path()).unwrap();
-        there.take_over(dir.path()).unwrap();
-        add(&mut there, "since");
-        there.save(dir.path()).unwrap();
-        here.take_back(dir.path(), replaced).unwrap();
-        assert_eq!(reasons(&here), [(0, "before"), (2, "since")]);
-        assert_eq!(reasons(&load(dir.path())), reasons(&here));
-
-        // Nothing is left of the first save of a file.
-        std::fs::remove_file(&path).unwrap();
-        let mut here = load(dir.path());
-        add(&mut here, "first");
-        let (_, replaced) = here.save_for_now(dir.path()).unwrap();
-        here.take_back(dir.path(), replaced).unwrap();
-        assert!(reasons(&here).is_empty());
-        assert!(reasons(&load(dir.path())).is_empty());
-    }
-
-    /// Between the two saves this session reads the file again, so it knows of the later change.
-    #[test]
-    fn what_was_taken_over_since_the_save_is_not_taken_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut first = load(dir.path());
-        add(&mut first, "first");
-        first.save(dir.path()).unwrap();
-        let (mut here, mut there) = (load(dir.path()), load(dir.path()));
-        add(&mut here, "mine");
-        let (_, replaced) = here.save_for_now(dir.path()).unwrap();
-        there.take_over(dir.path()).unwrap();
-        add(&mut there, "theirs");
-        there.save(dir.path()).unwrap();
-        here.take_over(dir.path()).unwrap();
-        here.take_back(dir.path(), replaced).unwrap();
-        assert_eq!(reasons(&here), [(0, "first"), (2, "theirs")]);
-        assert_eq!(reasons(&load(dir.path())), reasons(&here));
-    }
-
-    /// When the file is gone or locked, the save stays until something else changes the store.
-    #[test]
-    fn a_save_that_cannot_be_taken_back_stays() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(OvertimeAdjustmentStore::FILE_NAME);
-        let mut store = load(dir.path());
-        add(&mut store, "mine");
-        let (_, replaced) = store.save_for_now(dir.path()).unwrap();
-        std::fs::remove_file(&path).unwrap();
-        std::fs::create_dir(&path).unwrap();
-        let err = store.take_back(dir.path(), replaced).unwrap_err();
-        assert!(matches!(err, StoreError::Read { .. }));
-        assert_eq!(reasons(&store), [(0, "mine")]);
     }
 
     #[test]

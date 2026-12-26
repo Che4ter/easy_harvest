@@ -154,7 +154,7 @@ impl EasyHarvest {
             // ── Team ──
             Message::Team(msg) => self.update_team(msg),
 
-            // ── Pensum history ──
+            // ── Pensum facts ──
             Message::Pensum(msg) => self.update_pensum(msg),
             Message::ExtraVacation(msg) => self.update_extra_vacation(msg),
 

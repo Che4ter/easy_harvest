@@ -61,7 +61,7 @@ It takes the place of `pensum_history.json`, which no released version wrote.
     { "own": {
         "first_work_day": "2024-03-01",
         "pensum": { "initial": 1.0, "changes": { "2026-07-01": {"percentage": 0.8} } },
-        "vacation_days_per_year": { "initial": 25, "changes": { "2026": 27 } },
+        "vacation_days_per_year": { "initial": 25, "changes": { "2026": {"days": 27} } },
         "extra_vacation": { "next_id": 1, "years": { "2025": [ {"id": 0, "days": 5.0, "note": "Test Chamber 17"} ] } },
         "figures": { "2025": {"origin": "typed", "vacation_days": 3.0, "overtime_hours": 12.5} } },
       "members": { "4242": { … } } }
@@ -69,9 +69,10 @@ It takes the place of `pensum_history.json`, which no released version wrote.
 - The user and each member have the same type, `Employment`.
 - `figures` are the fixed figures a year starts with. `typed`: entered by the user. `imported`: calculated by an older
   version and taken over. A figure is one value: of two computers that change the same one, the last save wins as a whole (the
-  merge knows it by its `origin`). A figure typed in v1.13.0 has `holiday_hours` in place of `vacation_days`: the hours count with the pensum
+  merge knows it by its `origin`). A figure typed in v1.13.0 has `vacation_hours` in place of `vacation_days`: the hours count with the pensum
   of 1 January, as today, until the user types it in this version.
-- `vacation_days_per_year` has a number since the start and changes by year. Another number entered in the settings
+- `vacation_days_per_year` has a whole number since the start and changes by year. A change is an object like that of the pensum, so that it can
+  get another field later. Another number entered in the settings
   counts from the current year on, so a past year keeps its own (owner, 23 December). In the first year it replaces `initial`.
 - `own` is left out while there is none: a `null` would let the first entry of one computer replace that of the other as a whole.
 
@@ -88,10 +89,20 @@ What stays where it is: the full-time week and the vacation tasks
 | Damaged (also without a key this version always writes: `members`, `figures`, `changes`) or unreadable | no balance and no save, with "Try again" and "Start a new history" as today |
 | Missing although the settings say it exists | the same (`employment_since`), or `schema.json` is there |
 | Missing, and neither of the two is there | first start of this version: everybody is imported |
+| The user changes to a folder with data and without `settings.json` | the folder is not used and nothing is written there, as in the setup: the settings can be on their way |
+| Missing or unreadable while the app runs | it goes on with what it has read and says so once. After a minute without the file a save writes it anew from memory, which is the best copy of the facts then |
+| `employment_since` or `schema.json` arrives in an app that has not seen the file yet | "missing" as above: before each import settings and team are read and it is asked again. Only a number that this run wrote itself, in a first save that failed, says nothing |
+| The file arrives while the first one is being written | it is read, and the own changes are added to it |
 | Entry of somebody who is not in the team | stays and counts nowhere; only "Remove" in this app deletes it, because v1.13.0 can save a team without a new member |
+| Somebody has no entry although the file can be used | no figures; their pages say what helps: the pensum and the vacation days are not saved yet, or another computer has removed the member |
+| Member without an entry who had one since the start of the app | is not imported: another computer has removed them, and the team file follows |
 
 `settings.json`, `team_settings.json` or `overtime_adjustments.json` that is there but cannot be read gives no balance either, with
-the reason. A missing `overtime_adjustments.json` means no corrections: most people have none.
+the reason. A missing `overtime_adjustments.json` means no corrections: most people have none. When the team or the corrections cannot be read while
+the app runs, it goes on with what it has read and says so once, until they can be read again.
+
+While the pensum is not known, the day page shows no target and no bar, and no page shows hours that depend on it. The old fields are those
+of the import, so a target from them would look right and be wrong. Bookings, start and end of the day go on.
 
 `employment_since` is in `settings.json` (it takes the place of the unreleased `pensum_history_since`) and in `team_settings.json`. It is only a mark: no
 figure depends on it.
@@ -101,7 +112,9 @@ Each value has one home, and no figure depends on two saves. A form with values 
 is saved, and pressing Save again saves the rest. A value counts in memory only once it is saved. So nothing has to be rolled back.
 
 A setup in a folder without an entry for the user saves the settings first: with them alone the next start imports the same
-person. The order is always `schema.json`, `employment.json`, `employment_since`.
+person. A new member is saved in `employment.json` first, then in the team; "Add" again saves the rest. Somebody added again whose entry is still
+there keeps it. When the typed pensum is another one than theirs today, the banner says `The earlier entries of Wheatley count again, with a pensum of
+100 %. Change it on their card if that is wrong.` A removal whose entry could not be deleted is tried again at each look at the folder. The order is always `schema.json`, `employment.json`, `employment_since`.
 
 ### Schema version of the folder
 
@@ -118,7 +131,8 @@ person. The order is always `schema.json`, `employment.json`, `employment_since`
 
 - It is checked at the start, when a folder is chosen, at each look at the folder, and right before each write into it. So an app that was open while the
   other computer was updated stops too. Bookings are in Harvest and are not concerned.
-- The number goes up only when an older app would misread or damage something. A new field does not raise it: older apps keep fields they do not know.
+- The number goes up with everything that an older app cannot read or would damage: a new `origin`, a new kind of vacation in a figure, a decimal
+  number of vacation days per year. Only a field that an older app can ignore does not raise it: it stays in the file.
 - The file stays at 4 KiB or less, in every later version. Apps that are released read no more of it: a larger file looks damaged to them, and they
   offer "Use this folder anyway" in place of the page for a higher number.
 - That page looks for a new version once an hour, also for test versions, whatever the setting says: a test version may have raised the number.

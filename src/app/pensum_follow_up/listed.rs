@@ -3,11 +3,11 @@
 
 use super::{Date, StaleBooking, WorkHours};
 use crate::app::person::vacation_text;
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::CorrectHours;
 use easy_harvest_core::show::{Decimals, signed};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::pensum_history::Carried;
 
 /// Bookings that one button corrects.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,7 +239,7 @@ pub(super) fn by_hand_lines(
     });
     let typed = typed.iter().filter(|(into, _)| *into >= year);
     let typed = typed.map(|(into, carried)| {
-        let vacation = vacation_text(carried.vacation_days, daily_hours);
+        let vacation = vacation_text(carried.vacation_days, Some(daily_hours));
         let (from, overtime) = (into - 1, signed(carried.overtime_hours, Decimals::Two));
         format!("Carryover {from} \u{2192} {into}: {vacation} vacation, {overtime}h overtime")
     });

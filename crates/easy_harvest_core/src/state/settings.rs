@@ -44,7 +44,7 @@ impl From<String> for UpdateChannel {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub account_id: String,
 
@@ -57,29 +57,28 @@ pub struct Settings {
     #[serde(default = "default_total_weekly_hours")]
     pub total_weekly_hours: f64,
 
-    /// Fraction of full-time employment (0.0–1.0). e.g. 0.8 = 80%.
-    #[serde(default = "default_work_percentage")]
-    pub work_percentage: f64,
+    /// The pensum as versions before 1.14 know it, 0 to 1. Like all `old_…` fields it is read once,
+    /// at the import of `employment.json`, and then stays as it is for those versions.
+    #[serde(default = "default_work_percentage", rename = "work_percentage")]
+    pub old_work_percentage: f64,
 
     pub default_break_minutes: u32,
 
-    /// Vacation days per year (same for full- and part-time; hours/day adjusts via
-    /// `work_percentage`).
-    #[serde(default = "default_holiday_days")]
-    pub total_holiday_days_per_year: u32,
+    /// The vacation days per year, the same for full- and part-time.
+    #[serde(
+        default = "default_holiday_days",
+        rename = "total_holiday_days_per_year"
+    )]
+    pub old_vacation_days_per_year: u32,
 
-    /// Vacation days carried over from the previous year (positive = banked).
-    /// Already adjusted for percentage — stored as absolute days.
-    /// Keyed by the year the values are carried *into*.
-    #[serde(default)]
-    pub carryover: BTreeMap<i32, YearCarryover>,
+    /// By the year that starts with them.
+    #[serde(default, rename = "carryover")]
+    pub old_carryover: BTreeMap<i32, YearCarryover>,
 
     pub holiday_task_ids: Vec<i64>,
 
-    /// Optional first day of employment.  If set and `year` matches, vacation
-    /// entitlement is prorated by the fraction of the year actually worked.
-    #[serde(default)]
-    pub first_work_day: Option<Date>,
+    #[serde(default, rename = "first_work_day")]
+    pub old_first_work_day: Option<Date>,
 
     /// Enables the Team tab and Team management section in Settings.
     /// Manual toggle only — the Harvest "manager" access role is per-project,
@@ -112,11 +111,11 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midnight_split_since: Option<Date>,
 
-    /// The day this version noted that `pensum_history.json` exists; from then on a missing file
-    /// is noticed. Versions before 1.14 drop it when they save, and the next save here notes it
-    /// again. Absent from the file while unset, so files written before stay unchanged.
+    /// The day this version noted that `employment.json` holds the facts. Versions before 1.14
+    /// drop it when they save, which shows that one is still used with the folder. Only a mark: no
+    /// figure depends on it. Absent from the file while unset, so files written before stay unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pensum_history_since: Option<Date>,
+    pub employment_since: Option<Date>,
 
     /// Whether the app is registered to launch at login.
     /// Runtime-only: `store::settings::load_checked` leaves it `false`; the app sets it from the OS
@@ -144,18 +143,18 @@ impl Settings {
             account_id: String::new(),
             data_dir,
             total_weekly_hours: default_total_weekly_hours(),
-            work_percentage: default_work_percentage(),
+            old_work_percentage: default_work_percentage(),
             default_break_minutes: 60,
-            total_holiday_days_per_year: default_holiday_days(),
-            carryover: BTreeMap::new(),
+            old_vacation_days_per_year: default_holiday_days(),
+            old_carryover: BTreeMap::new(),
             holiday_task_ids: Vec::new(),
-            first_work_day: None,
+            old_first_work_day: None,
             team_lead_mode: false,
             admin_hint_dismissed: false,
             harvest_web_address: None,
             update_channel: UpdateChannel::Stable,
             midnight_split_since: None,
-            pensum_history_since: None,
+            employment_since: None,
             autostart: false,
         }
     }
@@ -170,29 +169,12 @@ impl Settings {
         true
     }
 
-    /// The settings as the app uses them after loading.
-    ///
-    /// An out-of-range or NaN `total_weekly_hours` or `work_percentage` is reset to its
-    /// default; every other field is kept (clamp individual invalid fields rather
-    /// than discarding the whole struct). When `first_work_day` is set and its year has no
-    /// carryover entry, a zeroed one is inserted so the auto-compute chain has a known
-    /// starting point; a user-defined value is never overwritten.
+    /// The settings as the app uses them after loading: a `total_weekly_hours` that is out of range
+    /// or no number is reset to its default, and every other field is kept.
     #[must_use]
     pub fn normalized(mut self) -> Self {
         if self.total_weekly_hours.is_nan() || !(0.0..=168.0).contains(&self.total_weekly_hours) {
             self.total_weekly_hours = default_total_weekly_hours();
-        }
-        if self.work_percentage.is_nan() || !(0.0..=1.0).contains(&self.work_percentage) {
-            self.work_percentage = default_work_percentage();
-        }
-        if let Some(fwd) = self.first_work_day {
-            self.carryover
-                .entry(fwd.year())
-                .or_insert_with(|| YearCarryover {
-                    overtime_hours: 0.0,
-                    holiday_hours: 0.0,
-                    ..Default::default()
-                });
         }
         self
     }
@@ -215,324 +197,6 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::holidays::{days_as_f64, effective_holiday_days};
-    use crate::pensum::{Pensum, Percentage, WorkHours};
-
-    fn hours(s: &Settings) -> WorkHours {
-        WorkHours {
-            weekly: s.total_weekly_hours,
-            pensum: Pensum::constant(Percentage::new(s.work_percentage).unwrap()),
-        }
-    }
-
-    /// The vacation days of `year` with what the settings carry into it.
-    fn entitlement(s: &Settings, year: i32) -> f64 {
-        let entry = s.carryover.get(&year);
-        let carried = entry.map_or(0.0, |c| c.vacation_days(year, &hours(s)));
-        effective_holiday_days(
-            s.total_holiday_days_per_year,
-            s.first_work_day,
-            carried,
-            year,
-        )
-    }
-
-    #[test]
-    fn test_expected_hours() {
-        let s = Settings {
-            total_weekly_hours: 41.0,
-            work_percentage: 0.8,
-            ..Default::default()
-        };
-        assert!((hours(&s).daily_hours(Date::new(2026, 1, 1).unwrap()) - 6.56).abs() < 1e-9);
-        assert!((hours(&s).weekly_hours(Date::new(2026, 1, 1).unwrap()) - 32.8).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_expected_hours_full_time() {
-        let s = Settings {
-            total_weekly_hours: 41.0,
-            work_percentage: 1.0,
-            ..Default::default()
-        };
-        assert!((hours(&s).daily_hours(Date::new(2026, 1, 1).unwrap()) - 8.2).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_full_time() {
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            work_percentage: 1.0,
-            ..Default::default()
-        };
-        assert_eq!(entitlement(&s, 2026), 25.0);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_part_time() {
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            work_percentage: 0.8,
-            ..Default::default()
-        };
-        // Part-time workers get the same number of vacation days.
-        assert_eq!(entitlement(&s, 2026), 25.0);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_with_carryover() {
-        let mut carryover = std::collections::BTreeMap::new();
-        // 3.5 days at 80% (6.56 h/day) = 22.96 h
-        carryover.insert(
-            2026,
-            YearCarryover {
-                holiday_hours: 22.96,
-                overtime_hours: 0.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            work_percentage: 0.8,
-            carryover,
-            ..Default::default()
-        };
-        assert!((entitlement(&s, 2026) - 28.5).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_first_year_proration() {
-        // Nov 15 is day 319 of 2025. Dec 31 is day 365.
-        // days_worked = 365 - 319 + 1 = 47, days_in_year = 365.
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            work_percentage: 0.8,
-            first_work_day: Some(Date::new(2025, 11, 15).unwrap()),
-            ..Default::default()
-        };
-        let expected = 25.0 * 47.0 / 365.0;
-        assert!((entitlement(&s, 2025) - expected).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_non_first_year_unaffected() {
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            work_percentage: 0.8,
-            first_work_day: Some(Date::new(2025, 11, 15).unwrap()),
-            ..Default::default()
-        };
-        // Post-employment years get full entitlement regardless of work_percentage.
-        assert_eq!(entitlement(&s, 2026), 25.0);
-        // years before employment started must return 0, not full entitlement.
-        assert_eq!(entitlement(&s, 2024), 0.0);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_first_work_day_jan1_no_proration() {
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            work_percentage: 1.0,
-            first_work_day: Some(Date::new(2026, 1, 1).unwrap()),
-            ..Default::default()
-        };
-        assert_eq!(entitlement(&s, 2026), 25.0);
-    }
-
-    #[test]
-    fn test_carryover_cross_year_isolation() {
-        // Carryover stored for 2025 must NOT appear when querying 2026.
-        let mut carryover = std::collections::BTreeMap::new();
-        // 5 days at 100% (8.2 h/day) = 41.0 h
-        carryover.insert(
-            2025,
-            YearCarryover {
-                holiday_hours: 41.0,
-                overtime_hours: 10.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            carryover,
-            ..Default::default()
-        };
-        assert_eq!(entitlement(&s, 2026), 25.0);
-        // The 2025 entry is still intact.
-        assert!((entitlement(&s, 2025) - 30.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_carryover_multiple_years_independent() {
-        // Two carryover entries — each year returns only its own values.
-        let mut carryover = std::collections::BTreeMap::new();
-        // 2 days at 100% (8.2 h/day) = 16.4 h; 3.5 days = 28.7 h
-        carryover.insert(
-            2025,
-            YearCarryover {
-                holiday_hours: 16.4,
-                overtime_hours: 8.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        carryover.insert(
-            2026,
-            YearCarryover {
-                holiday_hours: 28.7,
-                overtime_hours: -4.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            carryover,
-            ..Default::default()
-        };
-        assert!((entitlement(&s, 2025) - 27.0).abs() < 1e-9);
-        assert!((entitlement(&s, 2026) - 28.5).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_carryover_overwrite_replaces_existing_year() {
-        // Inserting a new entry for the same year must replace the old one.
-        let mut carryover = std::collections::BTreeMap::new();
-        // 5 days at 100% (8.2 h/day) = 41.0 h
-        carryover.insert(
-            2026,
-            YearCarryover {
-                holiday_hours: 41.0,
-                overtime_hours: 20.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let mut s = Settings {
-            total_holiday_days_per_year: 25,
-            carryover,
-            ..Default::default()
-        };
-        // Overwrite with corrected values: 3 days = 24.6 h
-        s.carryover.insert(
-            2026,
-            YearCarryover {
-                holiday_hours: 24.6,
-                overtime_hours: 12.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        assert!((entitlement(&s, 2026) - 28.0).abs() < 1e-9);
-        assert_eq!(s.carryover.len(), 1);
-    }
-
-    #[test]
-    fn test_effective_holiday_days_proration_plus_carryover() {
-        // First-year proration should be computed from the base only;
-        // carryover is added on top, independent of proration.
-        // Start date: Jul 1, 2025. days_worked = 184 (Jul 1 → Dec 31 inclusive).
-        // days_in_year = 365. base ≈ 25 * 184/365 ≈ 12.603.
-        let fwd = Date::new(2025, 7, 1).unwrap();
-        let year_end = Date::new(2025, 12, 31).unwrap();
-        let year_start = Date::new(2025, 1, 1).unwrap();
-        let days_in_year = year_start.days_until(year_end) + 1;
-        let days_worked = fwd.days_until(year_end) + 1;
-        let expected_base = 25.0 * days_as_f64(days_worked) / days_as_f64(days_in_year);
-
-        let mut carryover = std::collections::BTreeMap::new();
-        // 2 days at 100% (8.2 h/day) = 16.4 h
-        carryover.insert(
-            2025,
-            YearCarryover {
-                holiday_hours: 16.4,
-                overtime_hours: 0.0,
-                legacy_holiday_days: 0.0,
-                is_user_defined: false,
-            },
-        );
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            first_work_day: Some(fwd),
-            carryover,
-            ..Default::default()
-        };
-        let expected_total = expected_base + 2.0;
-        assert!((entitlement(&s, 2025) - expected_total).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_legacy_holiday_days_migration() {
-        // Simulate loading an old JSON payload that has "holiday_days" (days, not hours).
-        // After the rename the field maps to legacy_holiday_days; the effective calculation
-        // must use it directly as a days value without any EPD conversion.
-        let json = r#"{
-            "2025": { "holiday_days": 2.5, "overtime_hours": 4.0 }
-        }"#;
-        let carryover: std::collections::BTreeMap<i32, YearCarryover> =
-            serde_json::from_str(json).unwrap();
-
-        let s = Settings {
-            carryover,
-            total_weekly_hours: 41.0,
-            work_percentage: 0.8,
-            total_holiday_days_per_year: 25,
-            ..Default::default()
-        };
-
-        // Legacy value should be used as-is in days; no EPD division.
-        // 25 base + 2.5 legacy days = 27.5
-        assert!((entitlement(&s, 2025) - 27.5).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_modern_holiday_hours_not_treated_as_legacy() {
-        // When holiday_hours is set, it must be divided by EPD — not treated as days.
-        let epd = 41.0 * 0.8 / 5.0; // 6.56h/day
-        let holiday_hours = 2.0 * epd; // 2 days worth of hours
-
-        let json =
-            format!(r#"{{"2025": {{"holiday_hours": {holiday_hours}, "overtime_hours": 0.0}}}}"#);
-        let carryover: std::collections::BTreeMap<i32, YearCarryover> =
-            serde_json::from_str(&json).unwrap();
-
-        let s = Settings {
-            carryover,
-            total_weekly_hours: 41.0,
-            work_percentage: 0.8,
-            total_holiday_days_per_year: 25,
-            ..Default::default()
-        };
-
-        // 25 + 2.0 days (converted from hours)
-        assert!((entitlement(&s, 2025) - 27.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn carried_hours_count_as_days_in_a_prorated_first_year() {
-        let mut carryover = BTreeMap::new();
-        carryover.insert(
-            2025,
-            YearCarryover {
-                holiday_hours: 13.12,
-                ..Default::default()
-            },
-        );
-        let fwd = Date::new(2025, 7, 1).unwrap();
-        let direct = effective_holiday_days(25, Some(fwd), 13.12 / 8.2, 2025);
-
-        let s = Settings {
-            total_holiday_days_per_year: 25,
-            first_work_day: Some(fwd),
-            carryover,
-            total_weekly_hours: 41.0,
-            work_percentage: 1.0,
-            ..Default::default()
-        };
-        assert!((direct - entitlement(&s, 2025)).abs() < 1e-9);
-    }
 
     #[test]
     fn team_lead_mode_defaults_to_false() {
@@ -589,61 +253,43 @@ mod tests {
         let s = Settings::new(PathBuf::from("some/folder"));
         assert_eq!(s.data_dir, PathBuf::from("some/folder"));
         assert_eq!(s.total_weekly_hours, 41.0);
-        assert_eq!(s.work_percentage, 1.0);
+        assert_eq!(s.old_work_percentage, 1.0);
         assert_eq!(s.default_break_minutes, 60);
-        assert_eq!(s.total_holiday_days_per_year, 25);
-        assert!(s.account_id.is_empty() && s.carryover.is_empty() && !s.autostart);
+        assert_eq!(s.old_vacation_days_per_year, 25);
+        assert!(s.account_id.is_empty() && s.old_carryover.is_empty() && !s.autostart);
     }
 
     #[test]
-    fn normalized_resets_out_of_range_numbers_and_keeps_the_rest() {
-        for (hours, share) in [(200.0, f64::NAN), (-1.0, 1.5), (f64::NAN, -0.5)] {
+    fn normalized_resets_an_impossible_week_and_keeps_the_rest() {
+        for hours in [200.0, -1.0, f64::NAN] {
             let s = Settings {
                 account_id: "keep".into(),
                 total_weekly_hours: hours,
-                work_percentage: share,
                 ..Default::default()
             }
             .normalized();
-            assert_eq!(s.account_id, "keep");
-            assert_eq!((s.total_weekly_hours, s.work_percentage), (41.0, 1.0));
+            assert_eq!(
+                (s.account_id.as_str(), s.total_weekly_hours),
+                ("keep", 41.0)
+            );
         }
         let s = Settings {
             total_weekly_hours: 20.0,
-            work_percentage: 0.5,
             ..Default::default()
-        }
-        .normalized();
-        assert_eq!((s.total_weekly_hours, s.work_percentage), (20.0, 0.5));
+        };
+        assert_eq!(s.normalized().total_weekly_hours, 20.0);
     }
 
+    /// The next save would write another value into the file of an older version.
     #[test]
-    fn normalized_seeds_the_first_year_carryover_without_overwriting() {
-        let fwd = Date::new(2025, 7, 1).unwrap();
+    fn normalized_leaves_the_fields_of_older_versions_alone() {
         let s = Settings {
-            first_work_day: Some(fwd),
+            old_work_percentage: 1.5,
+            old_first_work_day: Date::new(2025, 7, 1),
             ..Default::default()
         }
         .normalized();
-        let seeded = s.carryover.get(&2025).expect("seeded entry");
-        assert_eq!((seeded.overtime_hours, seeded.holiday_hours), (0.0, 0.0));
-
-        let mut carryover = BTreeMap::new();
-        carryover.insert(
-            2025,
-            YearCarryover {
-                overtime_hours: 3.0,
-                is_user_defined: true,
-                ..Default::default()
-            },
-        );
-        let s = Settings {
-            first_work_day: Some(fwd),
-            carryover,
-            ..Default::default()
-        }
-        .normalized();
-        assert_eq!(s.carryover[&2025].overtime_hours, 3.0);
-        assert!(Settings::default().normalized().carryover.is_empty());
+        assert_eq!(s.old_work_percentage, 1.5);
+        assert!(s.old_carryover.is_empty());
     }
 }

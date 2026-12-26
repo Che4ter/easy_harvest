@@ -52,7 +52,7 @@ fn says(texts: &[String], wanted: &str) -> bool {
 pub(super) fn opened(dir: &std::path::Path, page: &Page) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.settings.holiday_task_ids = vec![1];
-    app.settings.total_holiday_days_per_year = 25;
+    app.set_days(Person::Own, 25);
     let open = NavMsg::PageChanged(page.clone());
     drop(app.update(Message::Nav(open)));
     app

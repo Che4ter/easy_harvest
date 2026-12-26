@@ -90,18 +90,16 @@ fn merge_fields(
     mine: &Map<String, Value>,
     mut theirs: Map<String, Value>,
 ) -> Map<String, Value> {
+    if seen.is_empty() && is_person(mine) && is_person(&theirs) {
+        // Two computers have imported the same person. The entry in the file stays, whole.
+        return theirs;
+    }
     let renumbered = renumber_added(seen, mine, &theirs);
     let mine = renumbered.as_ref().unwrap_or(mine);
-    let of_person = seen_of_person(seen, mine, &theirs);
-    let seen = of_person.as_ref().unwrap_or(seen);
     let keys: BTreeSet<&String> = seen.keys().chain(mine.keys()).collect();
     for key in keys {
         let (before, after) = (seen.get(key), mine.get(key));
-        if before == after || keeps_users_carryover(before, after, theirs.get(key)) {
-            continue;
-        }
-        if key == "typed_vacation" {
-            merge_typed_vacation(before, after, &mut theirs);
+        if before == after {
             continue;
         }
         let Some(after) = after else {
@@ -118,50 +116,17 @@ fn merge_fields(
             "use_count" => added_uses(before, after, found),
             // One figure: the fields belong together. A field only a newer version knows goes too,
             // because it belonged to the replaced figure.
-            _ if ["is_user_defined", "vacation_days"]
-                .iter()
-                .any(|field| after.get(field).is_some()) =>
-            {
-                after.clone()
-            }
+            _ if after.get("origin").is_some() => after.clone(),
             _ => merge(&or_empty(before, after), after, found.take()),
         };
     }
     theirs
 }
 
-/// Whether the year carryover in the file was typed by the user on another computer and the
-/// change here is only an automatic one.
-fn keeps_users_carryover(
-    before: Option<&Value>,
-    after: Option<&Value>,
-    theirs: Option<&Value>,
-) -> bool {
-    let typed = |value: Option<&Value>| {
-        value
-            .and_then(|v| v.get("is_user_defined"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    };
-    typed(theirs) && !typed(before) && !typed(after)
-}
-
-/// The typed vacation in the file after this session's change. The field is left out while there is
-/// none, so without it nothing is typed there: what another computer deleted does not come back,
-/// and what it typed stays when the last one is deleted here.
-fn merge_typed_vacation(
-    before: Option<&Value>,
-    after: Option<&Value>,
-    theirs: &mut Map<String, Value>,
-) {
-    let nothing = Value::Object(Map::new());
-    let found = theirs.get("typed_vacation").unwrap_or(&nothing).clone();
-    let merged = merge(before.unwrap_or(&nothing), after.unwrap_or(&nothing), found);
-    if merged == nothing {
-        theirs.shift_remove("typed_vacation");
-    } else {
-        theirs.insert("typed_vacation".to_owned(), merged);
-    }
+/// Whether `entry` is that of a person in `employment.json`; only there an object has these fields.
+fn is_person(entry: &Map<String, Value>) -> bool {
+    let fields = ["pensum", "vacation_days_per_year", "figures"];
+    fields.iter().all(|field| entry.contains_key(*field))
 }
 
 /// The use counter in the file plus the uses this session added.
@@ -172,35 +137,6 @@ fn added_uses(before: Option<&Value>, after: &Value, theirs: &Value) -> Value {
         .saturating_add(added)
         .min(u64::from(u32::MAX))
         .into()
-}
-
-/// What counts as seen of one person's entry in the pensum history that was made from the old fields
-/// before the file was here: what the file has, so it stays. `None` for any other object; only such
-/// an entry has the fields `initial` and `mirrored`.
-fn seen_of_person(
-    seen: &Map<String, Value>,
-    mine: &Map<String, Value>,
-    theirs: &Map<String, Value>,
-) -> Option<Map<String, Value>> {
-    let fields = ["initial", "mirrored"];
-    let is_person = |entry: &Map<String, Value>| fields.iter().all(|f| entry.contains_key(*f));
-    if !seen.is_empty() || !is_person(mine) || !is_person(theirs) {
-        return None;
-    }
-    let mut seen = Map::new();
-    for field in fields {
-        seen.insert(field.to_owned(), mine.get(field)?.clone());
-    }
-    let days = "vacation_days_per_year";
-    if let (Some(known), true) = (mine.get(days), theirs.contains_key(days)) {
-        seen.insert(days.to_owned(), known.clone());
-    }
-    let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
-    if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
-        known.retain(|year, _| found.contains_key(year));
-        seen.insert("carryover".to_owned(), known.into());
-    }
-    Some(seen)
 }
 
 /// The records of a store with running ids (`next_id` and `years`).
@@ -459,22 +395,6 @@ mod tests {
             merge(&json!([a, a]), &json!([a]), json!([a, a, b])),
             json!([a, b])
         );
-    }
-
-    #[test]
-    fn an_automatic_carryover_never_replaces_a_typed_one_from_another_computer() {
-        let entry =
-            |hours: f64, typed: bool| json!({"overtime_hours": hours, "is_user_defined": typed});
-        let typed = json!({"2025": entry(7.0, true)});
-        for (seen, mine) in [
-            (json!({}), json!({"2025": entry(1.0, false)})),
-            (json!({"2025": entry(1.0, false)}), json!({})),
-        ] {
-            assert_eq!(merge(&seen, &mine, typed.clone()), typed);
-        }
-        // The user's own new value wins, whole.
-        let mine = json!({"2025": entry(9.0, true)});
-        assert_eq!(merge(&json!({}), &mine, typed), mine);
     }
 
     #[test]

@@ -83,7 +83,7 @@ pub(in crate::app) fn save_extra_days(app: &mut EasyHarvest, who: Person, year: 
     assert!(app.extra_vacation_form(who).is_none(), "saved");
 }
 
-pub(in crate::app) const HISTORY: &str = "pensum_history.json";
+pub(in crate::app) const FACTS: &str = "employment.json";
 const SAM: Person = Person::Member(9);
 
 pub(in crate::app) fn d(year: i32, month: u32, day: u32) -> Date {
@@ -109,6 +109,14 @@ pub(in crate::app) fn old_folder() -> tempfile::TempDir {
 
 /// The app as startup leaves it on `date`, with the profile of user 1 loaded.
 pub(in crate::app) fn started_on(dir: &Path, date: Date) -> EasyHarvest {
+    let mut app = loaded_on(dir, date);
+    app.start_with_loaded_facts();
+    app.recompute_expected_hours();
+    app
+}
+
+/// The app has read the files and not yet taken over anybody.
+fn loaded_on(dir: &Path, date: Date) -> EasyHarvest {
     let bootstrap = super::super::BootstrapConfig {
         data_dir: dir.to_path_buf(),
     };
@@ -128,8 +136,6 @@ pub(in crate::app) fn started_on(dir: &Path, date: Date) -> EasyHarvest {
     app.notices = stores.notices;
     app.client = Some(client(NOBODY));
     app.harvest_user_id = Some(1);
-    app.start_with_loaded_history();
-    app.recompute_expected_hours();
     app
 }
 
@@ -176,17 +182,14 @@ fn edit(dir: &Path, name: &str, change: impl FnOnce(&mut serde_json::Value)) {
 
 /// What the form of a later version does: `percent` from `date` on.
 fn plan(app: &mut EasyHarvest, who: Person, date: Date, percent: f64) {
-    app.change_history(|history| {
-        let changes = &mut entry_mut(history, who).unwrap().pensum.changes;
-        changes.insert(
-            date,
-            PensumChange {
-                percentage: pct(percent),
-            },
-        );
+    let percentage = pct(percent);
+    app.change_facts(who, |known| {
+        known
+            .pensum
+            .changes
+            .insert(date, PensumChange { percentage });
     })
     .unwrap();
-    app.copy_pensum_to_old_fields();
 }
 
 /// Enters `percent` in the row of the list that is in force today, and saves it.
@@ -271,34 +274,36 @@ fn the_first_start_changes_no_figure_of_v1_13_0() {
         for (year, expected) in sam {
             assert_eq!(figures(&app, SAM, year), expected, "{start} {year}");
         }
-        assert!((app.cached_expected_hours - 6.56).abs() < 1e-9, "{start}");
+        assert!((app.target() - 6.56).abs() < 1e-9, "{start}");
     }
 }
 
 #[test]
-fn the_first_start_takes_over_everyone_and_only_adds_the_marker_to_the_settings() {
+fn the_first_start_takes_over_everyone_and_only_adds_the_mark_to_the_old_files() {
     let dir = old_folder();
     drop(started(dir.path()));
 
-    let history = json(dir.path(), HISTORY);
-    let own = &history["own"];
-    assert_eq!(own["initial"], 0.8);
-    assert_eq!(own["mirrored"], 0.8);
-    assert_eq!(own["carryover"]["2025"]["adopted"], true);
-    assert_eq!(own["carryover"]["2025"]["overtime_hours"], -3.25);
-    let typed = own["carryover"].get("2024");
-    assert_eq!(typed, None, "typed entries stay in the old file only");
-    let sam = &history["members"]["9"];
-    assert_eq!(sam["initial"], 0.5);
-    assert_eq!(sam["carryover"]["2025"]["vacation_days"], 3.0);
+    let facts = json(dir.path(), FACTS);
+    let own = &facts["own"];
+    assert_eq!(own["first_work_day"], "2023-03-01");
+    assert_eq!(own["pensum"]["initial"], 0.8);
+    assert_eq!(own["figures"]["2025"]["origin"], "imported");
+    assert_eq!(own["figures"]["2025"]["overtime_hours"], -3.25);
+    assert_eq!(own["figures"]["2024"]["origin"], "typed");
+    assert_eq!(own["figures"]["2024"]["vacation_hours"], 13.12);
+    let sam = &facts["members"]["9"];
+    assert_eq!(sam["pensum"]["initial"], 0.5);
+    assert_eq!(sam["vacation_days_per_year"]["initial"], 20);
+    assert_eq!(sam["figures"]["2025"]["vacation_days"], 3.0);
 
-    let before: serde_json::Value = serde_json::from_str(SETTINGS).unwrap();
-    let after = json(dir.path(), "settings.json");
-    for (name, value) in before.as_object().unwrap() {
-        assert_eq!(&after[name], value, "{name}");
+    for (name, text) in [("settings.json", SETTINGS), ("team_settings.json", TEAM)] {
+        let mut expected: serde_json::Value = serde_json::from_str(text).unwrap();
+        expected["employment_since"] = "2025-01-15".into();
+        let after = json(dir.path(), name);
+        for (field, value) in expected.as_object().unwrap() {
+            assert_eq!(&after[field], value, "{name} {field}");
+        }
     }
-    assert_eq!(after["pensum_history_since"], "2025-01-15");
-    assert_eq!(read(dir.path(), "team_settings.json"), TEAM.as_bytes());
 
     let written = state_of(dir.path());
     drop(started(dir.path()));
@@ -316,175 +321,141 @@ fn an_old_percentage_that_is_no_pensum_is_taken_over_as_100_and_stays_in_its_fie
         s["work_percentage"] = 0.0.into();
     });
     let app = started(dir.path());
-    assert_eq!(app.pensum_today(Person::Own), Percentage::FULL);
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
+    assert_eq!(app.known_pensum(Person::Own), Percentage::FULL);
     assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.0);
 }
 
+/// Nobody can be taken over from a file that cannot be read, and what it says may count.
 #[test]
-fn nobody_is_taken_over_without_the_file_that_describes_them() {
-    let broken = |name: &str, how: &str| {
-        let dir = old_folder();
-        let file = dir.path().join(name);
-        std::fs::remove_file(&file).unwrap();
-        match how {
-            "corrupt" => std::fs::write(&file, "{").unwrap(),
-            "unreadable" => std::fs::create_dir(&file).unwrap(),
-            _ => {}
+fn unreadable_settings_or_team_give_no_balance_and_no_import() {
+    for name in ["settings.json", "team_settings.json"] {
+        for how in ["corrupt", "unreadable"] {
+            for was_used in [false, true] {
+                let dir = old_folder();
+                if was_used {
+                    drop(started(dir.path()));
+                }
+                let before = std::fs::read(dir.path().join(FACTS)).ok();
+                let file = dir.path().join(name);
+                std::fs::remove_file(&file).unwrap();
+                if how == "corrupt" {
+                    std::fs::write(&file, "{").unwrap();
+                } else {
+                    std::fs::create_dir(&file).unwrap();
+                }
+                let case = format!("{name} {how} {was_used}");
+                let mut app = started(dir.path());
+                read_clock_on(&mut app, d(2025, 1, 16));
+                assert!(!app.has_usable_facts(), "{case}");
+                assert!(app.year_inputs(Person::Own, 2025).is_none(), "{case}");
+                assert!(app.facts_problem().unwrap().contains(name), "{case}");
+                assert!(!app.can_start_new_facts(), "{case}");
+                let told = app.notices.text().unwrap();
+                assert!(told.contains("no balance is shown"), "{case}: {told}");
+                let after = std::fs::read(dir.path().join(FACTS)).ok();
+                assert_eq!(after, before, "{case}");
+            }
         }
-        dir
-    };
-    for how in ["missing", "corrupt", "unreadable"] {
-        let dir = broken("settings.json", how);
-        let mut app = started(dir.path());
-        assert!(app.has_usable_history(), "{how}");
-        assert_eq!(app.person_pensum(Person::Own), None, "{how}");
-        read_clock_on(&mut app, d(2025, 1, 16));
-        assert!(!dir.path().join(HISTORY).exists(), "{how}");
-
-        let dir = broken("team_settings.json", how);
-        let app = started(dir.path());
-        assert!(app.person_pensum(Person::Own).is_some(), "{how}");
-        assert_eq!(
-            json(dir.path(), HISTORY)["members"],
-            serde_json::json!({}),
-            "{how}"
-        );
     }
 }
 
+/// Without the settings nobody knows the user, and without a team there is nobody in it.
 #[test]
-fn a_history_beside_missing_settings_is_used_and_not_changed() {
+fn nobody_is_taken_over_from_a_file_that_is_missing() {
+    let dir = old_folder();
+    std::fs::remove_file(dir.path().join("settings.json")).unwrap();
+    let mut app = started(dir.path());
+    assert!(app.has_usable_facts());
+    assert_eq!(app.facts_of(Person::Own), None);
+    read_clock_on(&mut app, d(2025, 1, 16));
+    assert!(!dir.path().join(FACTS).exists());
+
+    let dir = old_folder();
+    std::fs::remove_file(dir.path().join("team_settings.json")).unwrap();
+    let app = started(dir.path());
+    assert!(app.facts_of(Person::Own).is_some());
+    assert_eq!(json(dir.path(), FACTS)["members"], serde_json::json!({}));
+}
+
+/// Repaired by hand or by the sync program.
+#[test]
+fn a_file_that_can_be_read_again_brings_the_balance_back() {
+    for name in ["settings.json", "team_settings.json"] {
+        let dir = old_folder();
+        drop(started(dir.path()));
+        let whole = read(dir.path(), name);
+        std::fs::write(dir.path().join(name), "{").unwrap();
+        let mut app = started(dir.path());
+        assert!(!app.has_usable_facts(), "{name}");
+        std::fs::write(dir.path().join(name), whole).unwrap();
+        send(&mut app, Message::Pensum(PensumMsg::TryAgain));
+        if name == "settings.json" {
+            read_clock_on(&mut app, d(2025, 1, 16));
+        }
+        assert!(app.has_usable_facts(), "{name}: {:?}", app.notices.text());
+        assert!(app.year_inputs(Person::Own, 2025).is_some(), "{name}");
+        assert_eq!(app.settings.total_weekly_hours, 41.0);
+        assert!(app.facts_of(SAM).is_some(), "{name}");
+    }
+}
+
+/// A profile saved in the place of the settings that are lost finds what is known of the user.
+#[test]
+fn a_profile_saved_over_damaged_settings_keeps_the_facts() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
+    let before = app.facts_of(Person::Own).cloned();
+    std::fs::write(dir.path().join("settings.json"), "{").unwrap();
+    let mut app = started(dir.path());
+    assert_eq!(app.settings_form.first_work_day_input, "01.03.2023");
+    app.settings_form.weekly_hours_input = "41".into();
+    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
+    assert_eq!(app.settings_form.profile_error, None);
+    assert_eq!(app.facts_of(Person::Own).cloned(), before);
+    let settings = json(dir.path(), "settings.json");
+    assert_eq!(settings["total_weekly_hours"], 41.0);
+    assert_eq!(settings["work_percentage"], 0.6);
+    assert_eq!(settings["employment_since"], "2025-01-15");
+    let again = started(dir.path());
+    assert_eq!(again.notices.text(), None);
+    assert_eq!(again.facts_of(Person::Own).cloned(), before);
+}
+
+#[test]
+fn facts_beside_missing_settings_are_used_and_not_changed() {
     let dir = old_folder();
     let mut app = started(dir.path());
     // In force by the time the app starts without its settings.
     plan(&mut app, Person::Own, d(2025, 1, 20), 60.0);
-    let history = read(dir.path(), HISTORY);
+    let history = read(dir.path(), FACTS);
     std::fs::remove_file(dir.path().join("settings.json")).unwrap();
     let app = started_on(dir.path(), d(2025, 1, 21));
-    assert_eq!(app.pensum_today(Person::Own), pct(60.0));
-    assert_eq!(app.settings.work_percentage, 0.6);
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
-    assert_eq!(read(dir.path(), HISTORY), history);
+    assert_eq!(app.known_pensum(Person::Own), pct(60.0));
+    assert_eq!(read(dir.path(), FACTS), history);
     assert!(!dir.path().join("settings.json").exists());
 }
 
 // ── Older versions beside this one ───────────────────────────────────────────
 
+/// Every save of the facts takes over what another computer wrote.
 #[test]
-fn a_save_by_v1_13_0_that_drops_the_marker_keeps_the_history() {
-    let dir = old_folder();
-    let mut app = started(dir.path());
-    plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
-    assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.6);
-    let history = read(dir.path(), HISTORY);
-    edit(dir.path(), "settings.json", |settings| {
-        settings
-            .as_object_mut()
-            .unwrap()
-            .remove("pensum_history_since");
-        settings["default_break_minutes"] = 45.into();
-    });
-
-    let app = started_on(dir.path(), d(2025, 1, 20));
-    assert_eq!(read(dir.path(), HISTORY), history);
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
-    let settings = json(dir.path(), "settings.json");
-    assert_eq!(settings["pensum_history_since"], "2025-01-20");
-    assert_eq!(settings["default_break_minutes"], 45);
-}
-
-#[test]
-fn a_pensum_changed_by_an_older_version_is_noticed_until_it_is_ignored() {
-    for who in [Person::Own, SAM] {
-        let dir = old_folder();
-        drop(started(dir.path()));
-        let old_field = |dir: &Path| match who {
-            Person::Own => json(dir, "settings.json")["work_percentage"].clone(),
-            Person::Member(_) => {
-                json(dir, "team_settings.json")["members"][0]["work_percentage"].clone()
-            }
-        };
-        match who {
-            Person::Own => edit(dir.path(), "settings.json", |s| {
-                s["work_percentage"] = 0.6.into();
-            }),
-            Person::Member(_) => edit(dir.path(), "team_settings.json", |t| {
-                t["members"][0]["work_percentage"] = 0.6.into();
-            }),
-        }
-        let before = started(old_folder().path()).pensum_today(who);
-
-        let mut app = started(dir.path());
-        assert_eq!(app.pensum_changed_outside(who), Some(pct(60.0)));
-        assert_eq!(app.pensum_today(who), before, "the history stays in force");
-        read_clock_on(&mut app, d(2025, 1, 16));
-        assert_eq!(
-            old_field(dir.path()),
-            0.6,
-            "left alone until it is dealt with"
-        );
-        assert_eq!(app.pensum_changed_outside(who), Some(pct(60.0)));
-
-        send(&mut app, Message::Pensum(PensumMsg::IgnoreOutside(who)));
-        assert_eq!(app.pensum_changed_outside(who), None);
-        assert_eq!(old_field(dir.path()), before.share());
-        assert_eq!(started(dir.path()).pensum_changed_outside(who), None);
-    }
-}
-
-#[test]
-fn a_change_to_the_same_pensum_settles_what_an_older_version_changed() {
-    let dir = old_folder();
-    drop(started(dir.path()));
-    edit(dir.path(), "settings.json", |s| {
-        s["work_percentage"] = 0.6.into();
-    });
-    let mut app = started(dir.path());
-    plan(&mut app, Person::Own, d(2025, 1, 10), 70.0);
-    assert_eq!(app.pensum_changed_outside(Person::Own), Some(pct(60.0)));
-    plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
-    assert_eq!(json(dir.path(), HISTORY)["own"]["mirrored"], 0.6);
-}
-
-/// The history is written first; a crash before the settings leaves the pensum of before.
-#[test]
-fn the_pensum_before_the_latest_change_is_not_a_change_from_outside() {
-    let dir = old_folder();
-    let mut app = started(dir.path());
-    plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
-    edit(dir.path(), "settings.json", |s| {
-        s["work_percentage"] = 0.8.into();
-    });
-    let app = started(dir.path());
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
-    assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.6);
-}
-
-/// Another computer with this version saved both files; the settings are read on the next save.
-#[test]
-fn a_change_made_by_this_version_on_another_computer_is_not_reported() {
+fn a_change_made_on_another_computer_comes_with_the_next_look() {
     let dir = old_folder();
     let [mut here, mut team_page, mut there] = [(); 3].map(|()| started(dir.path()));
     drop(set_in_force(&mut there, Person::Own, "60"));
     drop(set_in_force(&mut there, SAM, "70"));
 
-    // Saves the team file and nothing in the history.
     send(&mut team_page, Message::Team(TeamMsg::FirstWorkDaySave(9)));
-    assert_eq!(team_page.pensum_changed_outside(SAM), None);
-    assert_eq!(team_page.pensum_today(SAM), pct(70.0));
+    assert_eq!(team_page.known_pensum(SAM), pct(70.0));
 
-    send(
-        &mut here,
-        Message::Settings(SettingsMsg::TeamLeadModeToggle),
-    );
-    assert_eq!(here.pensum_changed_outside(Person::Own), None);
-    assert_eq!(here.pensum_today(Person::Own), pct(60.0));
+    send(&mut here, Message::Settings(SettingsMsg::SaveProfile));
+    assert_eq!(here.settings_form.profile_error, None);
+    assert_eq!(here.known_pensum(Person::Own), pct(60.0));
 }
 
 #[test]
-fn a_changed_row_reaches_the_old_field_and_the_next_start() {
+fn a_changed_row_is_there_at_the_next_start_and_not_in_the_old_fields() {
     let dir = old_folder();
     let mut app = started(dir.path());
     drop(set_in_force(&mut app, Person::Own, "60"));
@@ -501,19 +472,16 @@ fn a_changed_row_reaches_the_old_field_and_the_next_start() {
         assert!(line.starts_with(begin), "{told}");
     }
     for app in [app, started(dir.path())] {
-        assert_eq!(app.pensum_today(Person::Own), pct(60.0));
-        assert_eq!(app.pensum_today(SAM), pct(70.0));
-        for who in [Person::Own, SAM] {
-            assert_eq!(app.pensum_changed_outside(who), None, "{who:?}");
-        }
+        assert_eq!(app.known_pensum(Person::Own), pct(60.0));
+        assert_eq!(app.known_pensum(SAM), pct(70.0));
     }
-    assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.6);
+    assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.8);
     let team = json(dir.path(), "team_settings.json");
-    assert_eq!(team["members"][0]["work_percentage"], 0.7);
+    assert_eq!(team["members"][0]["work_percentage"], 0.5);
 }
 
 #[test]
-fn the_values_after_a_log_in_create_the_own_history() {
+fn the_values_after_a_log_in_create_the_own_facts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started(dir.path());
     open_work_fields(&mut app);
@@ -521,10 +489,10 @@ fn the_values_after_a_log_in_create_the_own_history() {
         send(&mut app, Message::Setup(msg));
     }
     assert_eq!(app.setup.error, None);
-    assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8);
+    let facts = json(dir.path(), FACTS);
+    assert_eq!(facts["own"]["pensum"]["initial"], 0.8);
     let settings = json(dir.path(), "settings.json");
-    assert_eq!(settings["work_percentage"], 0.8);
-    assert_eq!(settings["pensum_history_since"], "2025-01-15");
+    assert_eq!(settings["employment_since"], "2025-01-15");
 }
 
 // ── Midnight ─────────────────────────────────────────────────────────────────
@@ -537,15 +505,14 @@ fn midnight_puts_a_planned_change_in_force_also_with_only_the_tray() {
         app.window.visible = is_visible;
         plan(&mut app, Person::Own, d(2025, 1, 16), 50.0);
         plan(&mut app, SAM, d(2025, 1, 16), 100.0);
-        assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.8);
+        assert_eq!(app.known_pensum(Person::Own), pct(80.0));
 
         read_clock_on(&mut app, d(2025, 1, 16));
-        assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.5);
-        let team = json(dir.path(), "team_settings.json");
-        assert_eq!(team["members"][0]["work_percentage"], 1.0);
+        assert_eq!(app.known_pensum(Person::Own), pct(50.0));
+        assert_eq!(app.known_pensum(SAM), pct(100.0));
         app.current_date = app.now.date();
         app.recompute_expected_hours();
-        assert!((app.cached_expected_hours - 4.1).abs() < 1e-9);
+        assert!((app.target() - 4.1).abs() < 1e-9);
     }
 }
 
@@ -558,7 +525,7 @@ fn the_day_target_follows_a_change_at_midnight() {
     read_clock_on(&mut app, d(2025, 1, 16));
     // The page moves to the new day with the follow-up message.
     send(&mut app, Message::Nav(super::super::NavMsg::DateToday));
-    assert!((app.cached_expected_hours - 4.1).abs() < 1e-9);
+    assert!((app.target() - 4.1).abs() < 1e-9);
 }
 
 #[test]
@@ -568,8 +535,7 @@ fn days_asleep_over_two_changes_end_with_the_last_one() {
     plan(&mut app, Person::Own, d(2025, 1, 17), 50.0);
     plan(&mut app, Person::Own, d(2025, 1, 20), 90.0);
     read_clock_on(&mut app, d(2025, 1, 23));
-    assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.9);
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
+    assert_eq!(app.known_pensum(Person::Own), pct(90.0));
 }
 
 #[test]
@@ -603,56 +569,52 @@ fn an_open_form_survives_midnight() {
 fn viewing_a_member_never_mixes_the_two_histories() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    let own = app.person_pensum(Person::Own).cloned();
+    let own = app.facts_of(Person::Own).cloned();
     let own_settings = read(dir.path(), "settings.json");
     app.impersonating = Some(9);
     show_overtime_of(&mut app, 2024);
     overtime_arrives(&mut app, &[entry(1, "2024-08-05", 8.0, 1, false)]);
     drop(set_in_force(&mut app, SAM, "60"));
-    assert_eq!(app.person_pensum(Person::Own).cloned(), own);
+    assert_eq!(app.facts_of(Person::Own).cloned(), own);
     assert_eq!(read(dir.path(), "settings.json"), own_settings);
 
-    let sam = app.person_pensum(SAM).cloned();
+    let sam = app.facts_of(SAM).cloned();
     let team = read(dir.path(), "team_settings.json");
     drop(set_in_force(&mut app, Person::Own, "90"));
-    assert_eq!(app.pensum_today(Person::Own), pct(90.0));
-    assert_eq!(app.person_pensum(SAM).cloned(), sam);
+    assert_eq!(app.known_pensum(Person::Own), pct(90.0));
+    assert_eq!(app.facts_of(SAM).cloned(), sam);
     assert_eq!(read(dir.path(), "team_settings.json"), team);
 }
 
 #[test]
-fn logging_out_keeps_the_history() {
+fn logging_out_keeps_the_facts() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    let before = read(dir.path(), HISTORY);
+    let before = read(dir.path(), FACTS);
     send(&mut app, Message::Settings(SettingsMsg::Disconnect));
-    assert_eq!(read(dir.path(), HISTORY), before);
-    assert_eq!(app.pensum_today(Person::Own), pct(80.0));
+    assert_eq!(read(dir.path(), FACTS), before);
+    assert_eq!(app.known_pensum(Person::Own), pct(80.0));
 }
 
 // ── Carryover ────────────────────────────────────────────────────────────────
 
-/// Only the figures are in the files: every other year is calculated.
+/// The other years are calculated, and the old fields keep what they had.
 #[test]
-fn recalculating_and_deleting_reach_both_files() {
+fn recalculating_and_deleting_leave_no_figure_in_the_file() {
     let dir = old_folder();
     let mut app = started(dir.path());
+    let old = ["settings.json", "team_settings.json"].map(|name| read(dir.path(), name));
     for year in [2024, 2025] {
         let delete = SettingsMsg::CarryoverDelete(year);
         send(&mut app, Message::Settings(delete));
     }
     send(&mut app, Message::Team(TeamMsg::CarryoverReset(9)));
-    let settings = json(dir.path(), "settings.json");
-    let team = json(dir.path(), "team_settings.json");
-    let history = json(dir.path(), HISTORY);
-    for carryover in [
-        &settings["carryover"],
-        &team["members"][0]["carryover"],
-        &history["own"]["carryover"],
-        &history["members"]["9"]["carryover"],
-    ] {
-        assert_eq!(*carryover, serde_json::json!({}));
+    let facts = json(dir.path(), FACTS);
+    for person in [&facts["own"], &facts["members"]["9"]] {
+        assert_eq!(person["figures"], serde_json::json!({}));
     }
+    let after = ["settings.json", "team_settings.json"].map(|name| read(dir.path(), name));
+    assert_eq!(after, old);
 }
 
 // ── Vacation page ────────────────────────────────────────────────────────────
@@ -723,16 +685,19 @@ async fn the_vacation_page_and_the_settings_show_the_same_hours() {
     assert!(card.iter().any(|text| text == "5.00d (24.60h)"), "{card:?}");
 }
 
+mod added;
+mod arrives;
 mod delete_question;
 mod extra_vacation;
 mod folder;
 mod form;
 mod form_text;
 mod gallery;
-mod late_history;
+mod import;
+mod late_facts;
 mod member_extra_vacation;
 mod members;
 mod other_computer;
 mod removed;
-mod taken_back;
+mod two_files;
 mod unusable;

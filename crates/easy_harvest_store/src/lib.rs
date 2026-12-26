@@ -7,6 +7,7 @@
 
 pub mod bootstrap;
 pub mod cache;
+pub mod employment;
 pub mod error;
 mod file_mark;
 mod files;
@@ -14,7 +15,6 @@ pub mod io;
 pub mod leftovers;
 mod merge;
 pub mod migrate;
-pub mod pensum_history;
 pub mod persistence;
 #[cfg(unix)]
 pub mod rights;
@@ -27,4 +27,4 @@ pub mod tracked;
 
 pub use error::StoreError;
 pub use file_mark::MISSING_WAIT;
-pub use tracked::{NotTakenOver, Replaced, Seen, Tracked};
+pub use tracked::{NotTakenOver, Seen, Tracked};

@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::app::pensum::entry_mut;
-use easy_harvest_core::state::pensum_history::TypedVacation;
 
 /// Runs `task` and what follows from it until Harvest got `count` changes. The answer to the last
 /// one is still on its way and gets lost.
@@ -110,7 +109,7 @@ async fn every_pressed_booking_is_known_also_those_not_reached() {
     let two = [held(1, "2025-03-03", 4.1), held(2, "2025-03-10", 4.1)];
     let (url, log, _) = harvest(&two, Some((1, Fault::Refused)));
     let mut app = app(dir.path(), &url);
-    app.settings.work_percentage = 0.5;
+    app.set_share(Person::Own, 0.5);
     changed(&mut app, OWN, "01.02.2025", "80").await;
     press(&mut app).await;
     assert_eq!(sent(&log), [patch(1, 6.56)]);
@@ -318,7 +317,7 @@ async fn the_next_year_starts_with_what_the_correction_left() {
     let bookings = [1, 2, 3].map(|id| held(id, bookings[usize::try_from(id - 1).unwrap()], 8.2));
     let (url, _, _) = harvest(&bookings, None);
     let mut app = app(dir.path(), &url);
-    app.settings.first_work_day = Some(d(2023, 1, 1));
+    app.own_mut().first_work_day = Some(d(2023, 1, 1));
     changed(&mut app, OWN, "01.07.2023", "80").await;
     let days = |app: &EasyHarvest| app.start_into(OWN, 2024).unwrap().vacation_days;
     assert!((days(&app) - 21.25).abs() < 1e-9, "{}", days(&app));
@@ -347,9 +346,9 @@ async fn a_correction_that_is_out_of_date_reads_nothing_more() {
         waiting.extend(messages(app.update(message)).await);
     }
     change_on_another_computer(&app, |own| {
-        own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
+        own["pensum"]["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
     });
-    app.take_over_history().unwrap();
+    app.take_over_facts().unwrap();
     let before = log.all().len();
     for message in waiting {
         run(&mut app, message).await;
@@ -437,47 +436,34 @@ async fn an_update_is_left_to_the_user_after_a_failed_correction_also_with_a_typ
 }
 
 /// The corrected bookings are in 2023. The figure into 2025 was taken over and does not count them:
-/// that is said, unless the one into 2024 was typed. A typed one counts too when only the history
-/// still has it.
+/// that is said, unless the one into 2024 was typed.
 #[tokio::test]
 async fn a_correction_before_a_figure_taken_over_is_named_and_behind_a_typed_one_not() {
-    for (is_typed, has_entry) in [(false, false), (true, false), (true, true)] {
+    for is_typed in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let (url, _, _) = harvest(&[held(1, "2023-08-07", 8.2)], None);
         let mut app = app(dir.path(), &url);
-        app.settings.first_work_day = Some(d(2023, 1, 1));
-        if has_entry {
-            let typed = YearCarryover {
-                holiday_hours: 16.4,
-                overtime_hours: 77.0,
-                is_user_defined: true,
-                ..YearCarryover::default()
-            };
-            app.settings.carryover.insert(2024, typed);
-        }
+        app.own_mut().first_work_day = Some(d(2023, 1, 1));
         app.save_settings().unwrap();
-        app.change_history(|history| {
+        app.write_facts_with(|history| {
             let own = entry_mut(history, OWN).unwrap();
-            let typed = TypedVacation {
-                vacation_days: 2.0,
-                holiday_hours: 16.4,
-                overtime_hours: Some(77.0),
+            let figure = |origin, days, overtime_hours| Figure {
+                origin,
+                vacation: CarriedVacation::Days(days),
+                overtime_hours,
             };
             if is_typed {
-                own.typed_vacation.insert(2024, typed);
+                let typed = figure(FigureOrigin::Typed, 2.0, 77.0);
+                own.figures.insert(2024, typed);
             }
-            let taken_over = ComputedCarryover {
-                vacation_days: 4.0,
-                overtime_hours: 50.0,
-                adopted: true,
-            };
-            own.carryover.insert(2025, taken_over);
+            let taken_over = figure(FigureOrigin::Imported, 4.0, 50.0);
+            own.figures.insert(2025, taken_over);
         })
         .unwrap();
         changed(&mut app, OWN, "01.07.2023", "80").await;
         app.notices.clear();
         press(&mut app).await;
-        let what = format!("typed: {is_typed}, entry: {has_entry}");
+        let what = format!("typed: {is_typed}");
         let told = app.notices.text().unwrap_or_default();
         let line = "Your change in 2023 is not in the carryover into 2025, which was taken over";
         assert_eq!(told.starts_with(line), !is_typed, "{what}: {told}");

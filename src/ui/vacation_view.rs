@@ -48,12 +48,13 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         return year_row_notice(year_row, notice, (!impersonating).then_some(choose));
     }
 
-    if let Some(notice) = state.history_notice() {
-        return year_row_notice(year_row, notice, None);
-    }
-
+    let who = state.shown_person();
+    let notice = state.facts_notice_of(who);
+    let (None, Some(hours)) = (notice, state.work_hours(who)) else {
+        let unknown = "The pensum is not known, so no vacation is shown.";
+        return year_row_notice(year_row, notice.unwrap_or(unknown), None);
+    };
     let today = state.now.date();
-    let hours = state.work_hours(state.shown_person());
     // Days that are not booked have no date: their hours are those of today.
     let daily_hours = hours.daily_hours(today);
 
@@ -71,6 +72,7 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
     let (figures, entries) = match state.vacation_summary() {
         Load::Loading => (column![muted("Loading…")], None),
         Load::NotLoaded => (column![muted("Not loaded.")], None),
+        Load::NoEntry(why) => (column![muted(why)], None),
         Load::LoadingYears => (column![muted(LOADING_YEARS)], entries()),
         Load::YearsMissing => {
             let refresh = Message::Vacation(VacationMsg::Refresh);

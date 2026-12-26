@@ -92,7 +92,7 @@ async fn a_setting_changed_during_the_correction_ends_it_and_reads_the_list_agai
 async fn no_step_sends_a_booking_the_settings_leave_out() {
     let edits: [fn(&mut EasyHarvest); 2] = [
         |app| app.settings.holiday_task_ids = vec![VACATION],
-        |app| app.settings.first_work_day = Some(d(2025, 1, 1)),
+        |app| app.own_mut().first_work_day = Some(d(2025, 1, 1)),
     ];
     for (case, edit) in cases().iter().zip(edits) {
         let dir = tempfile::tempdir().unwrap();
@@ -136,7 +136,7 @@ async fn the_list_of_a_member_follows_their_settings() {
     let mut app = app(dir.path(), &url);
     changed(&mut app, SAM, "01.07.2024", "80").await;
     assert_eq!(lines(&app, SAM).len(), 2);
-    app.team_settings.members[0].first_work_day = Some(d(2025, 1, 1));
+    app.member_facts(0).first_work_day = Some(d(2025, 1, 1));
     let any = Message::Nav(NavMsg::PageChanged(Page::Settings));
     run(&mut app, any).await;
     assert_eq!(lines(&app, SAM), ["10.03.2025: 8.20 h, now 6.56 h"]);

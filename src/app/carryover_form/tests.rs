@@ -6,7 +6,6 @@ use crate::app::harvest_stub::{NOBODY, connected};
 use crate::app::pensum::entry_mut;
 use crate::app::{Clock, Page, SettingsMsg};
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Date, Time, Zone};
 use iced::Rectangle;
@@ -20,20 +19,19 @@ fn wheatley(dir: &Path) -> EasyHarvest {
     let at = zone.instant(date, Time::new(12, 0, 0).unwrap(), None);
     app.clock = Clock::Fixed(at.unwrap());
     app.now = zone.local(at.unwrap());
-    app.settings.first_work_day = Date::new(2024, 1, 1);
+    app.own_mut().first_work_day = Date::new(2024, 1, 1);
     app.page = Page::Settings;
-    let calculated = ComputedCarryover {
-        vacation_days: 2.0,
+    let calculated = Figure {
+        origin: FigureOrigin::Imported,
+        vacation: CarriedVacation::Days(2.0),
         overtime_hours: 7.25,
-        adopted: true,
     };
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let own = entry_mut(history, Person::Own).unwrap();
-        own.carryover.insert(2025, calculated.clone());
-        own.carryover.insert(2026, calculated);
+        own.figures.insert(2025, calculated);
+        own.figures.insert(2026, calculated);
     })
     .unwrap();
-    app.copy_pensum_to_old_fields();
     app
 }
 
@@ -92,7 +90,7 @@ fn days_and_hours_take_a_comma_a_point_and_a_minus() {
 fn a_wrong_field_is_named_and_nothing_is_saved() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = wheatley(dir.path());
-    let before = app.settings.carryover.clone();
+    let before = app.facts_of(Person::Own).cloned();
     let year = "Enter a year from 2000 to 2027.";
     let (days, hours) = ("Enter the days, or 0.", "Enter the hours, or 0.");
     let (days_range, hours_range) = ("Enter -100 to 100 days.", "Enter -1000 to 1000 hours.");
@@ -111,7 +109,7 @@ fn a_wrong_field_is_named_and_nothing_is_saved() {
     ] {
         assert_eq!(save(&mut app, typed).as_deref(), Some(text), "{typed:?}");
         assert_eq!(fields(&app), typed, "to correct it");
-        assert_eq!(app.settings.carryover, before);
+        assert_eq!(app.facts_of(Person::Own).cloned(), before);
     }
 }
 
@@ -145,7 +143,7 @@ fn days_owed_in_an_entry_of_an_older_version_can_be_edited() {
         is_user_defined: true,
         ..Default::default()
     };
-    app.settings.carryover.insert(2026, entry);
+    app.put_old_figure(Person::Own, 2026, entry);
     app.save_settings().unwrap();
     send(&mut app, SettingsMsg::CarryoverEdit(2026));
     assert_eq!(fields(&app), ["2026", "-2", "7.25"]);
@@ -171,7 +169,7 @@ async fn days_owed_are_red() {
     .unwrap();
     app.settings.team_lead_mode = true;
     app.team_settings.members.push(sam);
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     for (year, vacation_days) in [(2026, -2.0), (2025, 4.0)] {
         let brought = BroughtAlong {
             year,
@@ -401,4 +399,31 @@ fn a_change_of_the_data_folder_empties_the_form_and_the_new_folder_keeps_its_fig
     send(&mut app, SettingsMsg::DataDirChanged(new));
     send(&mut app, SettingsMsg::SaveDataDir);
     assert_eq!(app.settings_form.carryover_overwrite_confirm, None);
+}
+
+/// An older version has left hours. What the user types is in days.
+#[test]
+fn a_figure_typed_over_one_in_hours_is_kept_in_days() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = wheatley(dir.path());
+    let in_hours = Figure {
+        origin: FigureOrigin::Typed,
+        vacation: CarriedVacation::Hours(16.4),
+        overtime_hours: 3.0,
+    };
+    let entered = app.change_facts(Person::Own, |own| {
+        own.figures.insert(2025, in_hours);
+    });
+    entered.unwrap();
+    assert_eq!(typed(&app, 2025), Some((2.0, 3.0)));
+    save(&mut app, ["2025", "2,5", "3"]);
+    // It asks first, because there is one.
+    assert_eq!(press_save(&mut app), None);
+    let file = std::fs::read(dir.path().join("employment.json")).unwrap();
+    let file: serde_json::Value = serde_json::from_slice(&file).unwrap();
+    let figure = &file["own"]["figures"]["2025"];
+    let expected = serde_json::json!({
+        "origin": "typed", "vacation_days": 2.5, "overtime_hours": 3.0
+    });
+    assert_eq!(*figure, expected);
 }

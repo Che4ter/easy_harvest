@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::carryover::Carried;
 use crate::pensum::WorkHours;
-use crate::state::pensum_history::Carried;
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -165,7 +165,7 @@ pub fn swiss_public_holidays(year: i32) -> Vec<PublicHoliday> {
 /// mid-year, plus `unreduced_days`: those carried over from the previous year and those given
 /// once. The pensum does not matter: part-time gives the same number of days, each with fewer
 /// hours.
-pub fn effective_holiday_days(
+pub(crate) fn effective_holiday_days(
     total_holiday_days_per_year: u32,
     first_work_day: Option<Date>,
     unreduced_days: f64,
@@ -228,6 +228,23 @@ mod tests {
             assert!((entry.holiday_hours - stored).abs() < 1e-9, "{entry:?}");
             let days = entry.vacation_days(2027, &hours);
             assert!((days - 10.0).abs() < 1e-9, "{change:?}: {days}");
+        }
+    }
+
+    #[test]
+    fn the_first_year_counts_from_the_first_day_and_what_is_carried_in_full() {
+        let day = |y, m, d| Date::new(y, m, d);
+        // From 15 November to 31 December are 47 days, from 1 July 184.
+        for (first, carried, year, expected) in [
+            (None, 3.5, 2026, 28.5),
+            (day(2025, 11, 15), 0.0, 2025, 25.0 * 47.0 / 365.0),
+            (day(2025, 7, 1), 2.0, 2025, 25.0 * 184.0 / 365.0 + 2.0),
+            (day(2025, 11, 15), 0.0, 2026, 25.0),
+            (day(2026, 1, 1), 0.0, 2026, 25.0),
+            (day(2025, 11, 15), 0.0, 2024, 0.0),
+        ] {
+            let days = effective_holiday_days(25, first, carried, year);
+            assert!((days - expected).abs() < 1e-9, "{first:?} {year}: {days}");
         }
     }
 

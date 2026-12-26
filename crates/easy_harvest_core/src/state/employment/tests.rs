@@ -7,7 +7,7 @@ const FILE: &str = r#"{
     "own": {
         "first_work_day": "2024-03-01",
         "pensum": { "initial": 1.0, "changes": { "2026-07-01": { "percentage": 0.8 } } },
-        "vacation_days_per_year": { "initial": 25, "changes": { "2026": 27 } },
+        "vacation_days_per_year": { "initial": 25, "changes": { "2026": { "days": 27 } } },
         "extra_vacation": {
             "next_id": 1,
             "years": { "2025": [{ "id": 0, "days": 5.0, "note": "Test Chamber 17" }] }
@@ -18,7 +18,7 @@ const FILE: &str = r#"{
         "pensum": { "initial": 0.5, "changes": {} },
         "vacation_days_per_year": { "initial": 20, "changes": {} },
         "figures": {
-            "2025": { "origin": "typed", "holiday_hours": 82.0, "overtime_hours": -4.0 },
+            "2025": { "origin": "typed", "vacation_hours": 82.0, "overtime_hours": -4.0 },
             "2026": { "origin": "imported", "vacation_days": 10.0, "overtime_hours": 0.0 }
         }
     } }
@@ -44,7 +44,7 @@ fn chell(first_work_day: Option<Date>) -> Employment {
         pensum: Pensum::constant(Percentage::FULL),
         vacation_days_per_year: DaysPerYear {
             initial: 25,
-            changes: BTreeMap::from([(2026, 27)]),
+            changes: BTreeMap::from([(2026, DaysChange { days: 27 })]),
         },
         extra_vacation: ExtraVacationDays::default(),
         figures: (2023..=2026).map(imported).collect(),
@@ -96,7 +96,7 @@ fn a_figure_has_days_or_hours() {
         let text = format!(r#"{{ "origin": "typed", {vacation} "overtime_hours": 1.0 }}"#);
         serde_json::from_str::<Figure>(&text)
     };
-    let (days, hours) = (r#""vacation_days": 3.0,"#, r#""holiday_hours": 24.6,"#);
+    let (days, hours) = (r#""vacation_days": 3.0,"#, r#""vacation_hours": 24.6,"#);
     assert_eq!(read(days).unwrap().vacation, CarriedVacation::Days(3.0));
     assert_eq!(read(hours).unwrap().vacation, CarriedVacation::Hours(24.6));
     for wrong in [String::new(), format!("{days} {hours}")] {
@@ -142,16 +142,21 @@ fn a_damaged_value_is_an_error_and_no_default() {
         (r#""vacation_days_per_year""#, r#""days_per_year""#),
         (r#""members""#, r#""people""#),
         (r#""figures""#, r#""numbers""#),
-        (r#""changes": { "2026": 27"#, r#""later": { "2026": 27"#),
+        (
+            r#""changes": { "2026": { "days""#,
+            r#""later": { "2026": { "days""#,
+        ),
         ("2024-03-01", "2024-02-30"),
-        (r#""2026": 27"#, r#""soon": 27"#),
+        (r#""2026": { "days": 27"#, r#""soon": { "days": 27"#),
+        (r#"{ "days": 27 }"#, "27"),
+        (r#""days": 27"#, r#""days": 27.5"#),
         (r#""origin": "imported", "#, ""),
         (r#""origin": "imported""#, r#""origin": "guessed""#),
         (r#", "overtime_hours": 12.5"#, ""),
         (r#""overtime_hours": 12.5"#, r#""overtime_hours": null"#),
         (r#""overtime_hours": 12.5"#, r#""overtime_hours": 1e999"#),
         (r#""vacation_days": 3.0"#, r#""vacation_days": 1e999"#),
-        (r#""holiday_hours": 82.0"#, r#""holiday_hours": -1e999"#),
+        (r#""vacation_hours": 82.0"#, r#""vacation_hours": -1e999"#),
     ];
     for (right, wrong) in damaged {
         assert!(FILE.contains(right), "{right}");

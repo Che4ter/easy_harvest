@@ -1,21 +1,22 @@
-//! A history that cannot be used: nothing is calculated from it and nothing writes its file.
+//! Facts that cannot be used: nothing is calculated from it and nothing writes its file.
 
+use super::form::add;
 use super::*;
 use crate::app::banner::Notice;
 
-/// How the history of a folder that had one cannot be used.
+/// How the facts of a folder that had one cannot be used.
 pub(super) const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
 
-/// A folder that was used by this version, whose history then went the given way.
+/// A folder that was used by this version, whose facts then went the given way.
 pub(super) fn folder(way: &str) -> tempfile::TempDir {
     let dir = old_folder();
     drop(started(dir.path()));
-    break_history(dir.path(), way);
+    break_facts(dir.path(), way);
     dir
 }
 
-pub(super) fn break_history(dir: &Path, way: &str) {
-    let file = dir.join(HISTORY);
+pub(super) fn break_facts(dir: &Path, way: &str) {
+    let file = dir.join(FACTS);
     std::fs::remove_file(&file).unwrap();
     match way {
         "damaged" => std::fs::write(&file, "{ \"own\": {").unwrap(),
@@ -28,15 +29,15 @@ pub(super) fn break_history(dir: &Path, way: &str) {
 /// What is shown in place of a balance.
 pub(super) fn notice(way: &str) -> &'static str {
     if way == "missing" {
-        HISTORY_MISSING
+        FACTS_MISSING
     } else {
-        HISTORY_UNUSABLE
+        FACTS_UNUSABLE
     }
 }
 
-/// What lies at the path of the history: nothing, a folder or the bytes of a file.
-pub(super) fn at_history(dir: &Path) -> (bool, Option<Vec<u8>>) {
-    let file = dir.join(HISTORY);
+/// What lies at the path of the facts: nothing, a folder or the bytes of a file.
+pub(super) fn at_file(dir: &Path) -> (bool, Option<Vec<u8>>) {
+    let file = dir.join(FACTS);
     (file.is_dir(), std::fs::read(file).ok())
 }
 
@@ -45,21 +46,63 @@ fn it_shows_no_balance_and_no_vacation_and_says_so() {
     for way in WAYS {
         let dir = folder(way);
         let app = started(dir.path());
-        assert!(!app.has_usable_history(), "{way}");
+        assert!(!app.has_usable_facts(), "{way}");
         let banner = app.notices.text().unwrap();
         assert!(
             banner.lines().any(|line| line == notice(way)),
             "{way}: {banner}"
         );
-        assert!(app.history_problem().unwrap().contains(HISTORY), "{way}");
+        assert!(app.facts_problem().unwrap().contains(FACTS), "{way}");
         for who in [Person::Own, SAM] {
             assert!(app.year_inputs(who, 2025).is_none(), "{way}");
         }
         assert!(shown_vacation(&app).is_none(), "{way}");
-        assert_eq!(app.pensum_changed_outside(Person::Own), None, "{way}");
-        // The day view goes on with the old field.
-        assert!((app.cached_expected_hours - 6.56).abs() < 1e-9, "{way}");
+        // The old fields know a pensum, but not the one that was entered since.
+        assert_eq!(app.cached_expected_hours, None, "{way}");
+        assert!(app.pensum_rows(Person::Own).is_empty(), "{way}");
+        assert_eq!(app.vacation_text(Person::Own, 2.0), "2.00d", "{way}");
     }
+}
+
+/// 60 % were entered after the import, and the old fields still say 80 %.
+#[tokio::test]
+async fn no_page_shows_hours_of_the_old_pensum() {
+    for way in WAYS {
+        let dir = old_folder();
+        let mut app = started(dir.path());
+        drop(set_in_force(&mut app, Person::Own, "60"));
+        let mut hours_shown = Vec::new();
+        for is_known in [true, false] {
+            if !is_known {
+                break_facts(dir.path(), way);
+                app = started(dir.path());
+            }
+            let mut texts = Vec::new();
+            for page in [Page::Settings, Page::Vacation, Page::Day] {
+                app.page = page;
+                texts.extend(shown(&app).await);
+            }
+            assert!(texts.iter().any(|text| text == "Not started"), "{way}");
+            let is_hours = |text: &&String| text.contains("/day") || text.contains("1 day ");
+            hours_shown.push(texts.iter().filter(is_hours).count());
+        }
+        assert!(
+            hours_shown[0] > 0,
+            "{way}: the test looks at the right texts"
+        );
+        assert_eq!(hours_shown[1], 0, "{way}");
+    }
+}
+
+/// The pensum is known then, and the corrections say nothing about a day.
+#[test]
+fn a_target_does_not_need_the_corrections() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    std::fs::write(dir.path().join("overtime_adjustments.json"), "{").unwrap();
+    let app = started(dir.path());
+    assert!(app.year_inputs(Person::Own, 2025).is_none());
+    assert!((app.target() - 6.56).abs() < 1e-9);
 }
 
 #[tokio::test]
@@ -74,13 +117,13 @@ async fn the_statistics_page_ends_loading_with_the_reason() {
         send(&mut app, message);
     }
     assert!(!app.is_loading(&Page::Stats));
-    assert_eq!(app.notices.text().as_deref(), Some(HISTORY_MISSING));
+    assert_eq!(app.notices.text().as_deref(), Some(FACTS_MISSING));
 }
 
 /// What an action is called, and the action.
 type Action = (&'static str, fn(&mut EasyHarvest));
 
-/// Every action that saves the history when it can be used.
+/// Every action that saves the facts when it can be used.
 fn saving_actions() -> Vec<Action> {
     vec![
         ("save the profile", |app| {
@@ -101,9 +144,9 @@ fn saving_actions() -> Vec<Action> {
         }),
         ("change the pensum", |app| {
             for who in [Person::Own, SAM] {
-                drop(set_in_force(app, who, "60"));
+                add(app, who, "10.01.2025", "60");
                 let error = app.pensum_form(who).unwrap().error.clone().unwrap();
-                assert!(error.contains(app.history_notice().unwrap()), "{error}");
+                assert!(error.contains(app.facts_notice().unwrap()), "{error}");
                 let delete = PensumMsg::Delete(who, d(2024, 7, 1));
                 send(app, Message::Pensum(delete));
             }
@@ -122,7 +165,7 @@ fn saving_actions() -> Vec<Action> {
             send(app, Message::Settings(SettingsMsg::CarryoverSave));
             let error = app.settings_form.carryover_error.as_deref();
             assert!(
-                error.unwrap().contains(app.history_notice().unwrap()),
+                error.unwrap().contains(app.facts_notice().unwrap()),
                 "{error:?}"
             );
         }),
@@ -157,10 +200,6 @@ fn saving_actions() -> Vec<Action> {
             };
             send(app, Message::CurrentUserLoaded(Ok(user)));
         }),
-        ("ignore a change", |app| {
-            app.settings.work_percentage = 0.6;
-            send(app, Message::Pensum(PensumMsg::IgnoreOutside(Person::Own)));
-        }),
         ("try again", |app| {
             send(app, Message::Pensum(PensumMsg::TryAgain));
         }),
@@ -174,12 +213,12 @@ fn saving_actions() -> Vec<Action> {
 fn no_action_that_saves_touches_its_file() {
     for way in WAYS {
         let dir = folder(way);
-        let before = at_history(dir.path());
+        let before = at_file(dir.path());
         for (name, action) in saving_actions() {
             let mut app = started(dir.path());
             action(&mut app);
-            assert_eq!(at_history(dir.path()), before, "{way}: {name}");
-            assert!(!app.has_usable_history(), "{way}: {name}");
+            assert_eq!(at_file(dir.path()), before, "{way}: {name}");
+            assert!(!app.has_usable_facts(), "{way}: {name}");
         }
     }
 }
@@ -197,14 +236,8 @@ fn no_carryover_is_stored_and_no_pensum_changed() {
             let mut app = started(dir.path());
             action(&mut app);
             let now = json(dir.path(), "settings.json");
-            for field in [
-                "carryover",
-                "work_percentage",
-                "first_work_day",
-                "total_weekly_hours",
-            ] {
-                assert_eq!(now[field], settings[field], "{way}: {name}: {field}");
-            }
+            let field = "total_weekly_hours";
+            assert_eq!(now[field], settings[field], "{way}: {name}");
             assert_eq!(
                 read(dir.path(), "team_settings.json"),
                 team,
@@ -221,18 +254,8 @@ fn a_profile_change_that_needs_it_is_refused_with_the_reason() {
     app.settings_form.weekly_hours_input = "42".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     let error = app.settings_form.profile_error.clone().unwrap();
-    assert!(error.contains(HISTORY_MISSING), "{error}");
+    assert!(error.contains(FACTS_MISSING), "{error}");
     assert_eq!(app.settings.total_weekly_hours, 41.0);
-
-    // The vacation days do not need it.
-    app.settings_form.weekly_hours_input = "41".into();
-    app.settings_form.holidays_input = "30".into();
-    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
-    assert_eq!(app.settings_form.profile_error, None);
-    assert_eq!(
-        json(dir.path(), "settings.json")["total_holiday_days_per_year"],
-        30
-    );
 }
 
 #[test]
@@ -247,7 +270,7 @@ fn booking_vacation_is_refused_with_the_reason() {
     let task = app.update(Message::Vacation(VacationMsg::FormSubmit));
     assert_eq!(task.units(), 0);
     let form = app.vacation.form.as_ref().unwrap();
-    assert_eq!(form.error.as_deref(), Some(HISTORY_MISSING));
+    assert_eq!(form.error.as_deref(), Some(FACTS_MISSING));
 }
 
 #[test]
@@ -256,8 +279,8 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         let dir = old_folder();
         let mut app = started(dir.path());
         plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
-        let history = read(dir.path(), HISTORY);
-        let file = dir.path().join(HISTORY);
+        let history = read(dir.path(), FACTS);
+        let file = dir.path().join(FACTS);
         std::fs::remove_file(&file).unwrap();
         match way {
             "damaged" => std::fs::write(&file, "{").unwrap(),
@@ -266,7 +289,7 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         }
         let mut app = started(dir.path());
         send(&mut app, Message::Pensum(PensumMsg::TryAgain));
-        assert!(!app.has_usable_history(), "{way}");
+        assert!(!app.has_usable_facts(), "{way}");
         assert_eq!(
             app.notices
                 .text()
@@ -285,12 +308,12 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         std::fs::write(&file, &history).unwrap();
         send(&mut app, Message::Pensum(PensumMsg::TryAgain));
         assert_eq!(app.notices.text(), None, "{way}");
-        assert_eq!(app.pensum_today(Person::Own), pct(60.0), "{way}");
+        assert_eq!(app.known_pensum(Person::Own), pct(60.0), "{way}");
         assert!(app.year_inputs(Person::Own, 2025).is_some(), "{way}");
         app.vacation.is_loaded = true;
         assert!(shown_vacation(&app).is_some(), "{way}");
-        assert!((app.cached_expected_hours - 4.92).abs() < 1e-9, "{way}");
-        assert_eq!(read(dir.path(), HISTORY), history, "{way}");
+        assert!((app.target() - 4.92).abs() < 1e-9, "{way}");
+        assert_eq!(read(dir.path(), FACTS), history, "{way}");
     }
 }
 
@@ -308,9 +331,10 @@ fn a_new_history_starts_with_the_old_fields() {
             "{way}: {banner}"
         );
         assert!(!banner.contains(notice(way)), "{way}: {banner}");
-        assert_eq!(app.pensum_today(Person::Own), pct(80.0), "{way}");
-        assert_eq!(app.pensum_today(SAM), pct(50.0), "{way}");
-        assert_eq!(json(dir.path(), HISTORY)["own"]["initial"], 0.8, "{way}");
+        assert_eq!(app.known_pensum(Person::Own), pct(80.0), "{way}");
+        assert_eq!(app.known_pensum(SAM), pct(50.0), "{way}");
+        let facts = json(dir.path(), FACTS);
+        assert_eq!(facts["own"]["pensum"]["initial"], 0.8, "{way}");
         let backups = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|file| file.unwrap())
@@ -331,44 +355,38 @@ fn no_new_history_starts_where_the_file_cannot_be_written() {
     let mut app = started(dir.path());
     let before = state_of(dir.path());
     send(&mut app, Message::Pensum(PensumMsg::StartNew));
-    assert!(!app.has_usable_history());
+    assert!(!app.has_usable_facts());
     let banner = app.notices.text().unwrap();
-    assert!(
-        banner.starts_with("No new pensum history was started"),
-        "{banner}"
-    );
+    assert!(banner.starts_with("No new history was started"), "{banner}");
     assert_eq!(state_of(dir.path()), before);
 }
 
-/// The history is saved first; when that fails nothing else is.
+/// The facts are saved first; when that fails nothing else is.
 #[test]
-fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
+fn a_failed_save_leaves_the_settings_and_the_members_as_they_were() {
     let dir = old_folder();
     let mut app = started(dir.path());
     // The file vanished for a folder: neither read nor written, whoever runs the test.
-    std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
-    std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
+    std::fs::remove_file(dir.path().join(FACTS)).unwrap();
+    std::fs::create_dir(dir.path().join(FACTS)).unwrap();
     let before = state_of(dir.path());
-    let history = app.person_pensum(Person::Own).cloned();
+    let history = app.facts_of(Person::Own).cloned();
     app.settings_form.weekly_hours_input = "42".into();
     app.settings_form.holidays_input = "30".into();
     app.settings_form.first_work_day_input = "01.06.2024".into();
     send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
     let error = app.settings_form.profile_error.clone().unwrap();
     assert!(error.starts_with("Save failed: "), "{error}");
-    assert_eq!(app.settings.work_percentage, 0.8);
     assert_eq!(app.settings.total_weekly_hours, 41.0);
-    assert_eq!(app.settings.total_holiday_days_per_year, 25);
-    assert_eq!(app.settings.first_work_day, Some(d(2023, 3, 1)));
-    assert_eq!(app.person_pensum(Person::Own).cloned(), history);
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2023, 3, 1)));
+    assert_eq!(app.facts_of(Person::Own).cloned(), history);
 
     app.team
         .first_work_day_inputs
         .insert(9, "01.02.2025".into());
-    // The figure into 2025, which the history has, would go with it.
+    // The figure into 2025, which the facts have, would go with it.
     send(&mut app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
-    let sam = app.team_settings.member(9).unwrap();
-    assert_eq!(sam.first_work_day, Some(d(2024, 7, 1)));
+    assert_eq!(app.first_work_day(SAM), Some(d(2024, 7, 1)));
     app.team.add_form.id_input = "10".into();
     app.team.add_form.name_input = "Kim".into();
     send(&mut app, Message::Team(TeamMsg::AddMember));
@@ -379,7 +397,7 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
         .map(|m| m.harvest_user_id)
         .collect();
     assert_eq!(ids, [9]);
-    assert_eq!(app.person_pensum(Person::Own).cloned(), history);
+    assert_eq!(app.facts_of(Person::Own).cloned(), history);
     assert_eq!(state_of(dir.path()), before);
 }
 
@@ -389,9 +407,9 @@ fn a_new_history_without_real_settings_takes_nobody_over() {
     std::fs::remove_file(dir.path().join("settings.json")).unwrap();
     let mut app = started(dir.path());
     send(&mut app, Message::Pensum(PensumMsg::StartNew));
-    assert!(app.has_usable_history());
+    assert!(app.has_usable_facts());
     assert_eq!(
-        json(dir.path(), HISTORY),
+        json(dir.path(), FACTS),
         serde_json::json!({ "members": {} })
     );
 }
@@ -402,27 +420,25 @@ fn the_page_that_shows_the_notice_has_no_banner_with_it() {
     let mut app = started(dir.path());
     app.page = Page::Settings;
     let banner = app.banner_text().unwrap();
-    assert!(banner.lines().any(|line| line == HISTORY_UNUSABLE));
+    assert!(banner.lines().any(|line| line == FACTS_UNUSABLE));
     app.setup.step = Some(SetupStep::Work);
     let other = app.banner_text();
     assert!(other.is_none_or(|text| !text.contains("could not be read, so no balance")));
     app.notices.add(Topic::Files, "Not saved.");
-    app.notices.add(Topic::History, HISTORY_UNUSABLE);
+    app.notices.add(Topic::Facts, FACTS_UNUSABLE);
     assert_eq!(app.banner_text().unwrap(), "Not saved.");
     send(&mut app, Message::NoticeClosed(Notice::Errors));
     assert_eq!(app.banner_text(), None);
     // It is not on any other page.
     app.page = Page::Stats;
-    assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));
+    assert!(app.banner_text().unwrap().contains(FACTS_UNUSABLE));
 }
 
-/// Half of each figure is in the history.
 #[tokio::test]
 async fn no_carryover_is_listed_and_none_can_be_edited() {
     let dir = folder("missing");
     let mut app = started(dir.path());
     app.page = Page::Settings;
-    assert!(app.settings.carryover.contains_key(&2024));
     let texts = shown(&app).await;
     let listed = texts.iter().filter(|text| text.contains(" \u{2192} 20"));
     assert_eq!(listed.count(), 0, "{texts:?}");
@@ -434,7 +450,7 @@ fn the_ways_out_clear_only_their_own_lines() {
     let dir = folder("unreadable");
     let mut app = started(dir.path());
     app.notices.add(Topic::Files, "One");
-    app.notices.add(Topic::History, HISTORY_UNUSABLE);
+    app.notices.add(Topic::Facts, FACTS_UNUSABLE);
     app.notices.add(Topic::Files, "Two");
     let lines = |app: &EasyHarvest| -> Vec<String> {
         let banner = app.notices.text().unwrap_or_default();
@@ -444,84 +460,14 @@ fn the_ways_out_clear_only_their_own_lines() {
         send(&mut app, Message::Pensum(PensumMsg::StartNew));
         let shown = lines(&app);
         assert_eq!((shown.len(), &*shown[0], &*shown[1]), (3, "One", "Two"));
-        let start = "No new pensum history was started";
+        let start = "No new history was started";
         assert!(shown[2].starts_with(start), "{shown:?}");
     }
     send(&mut app, Message::Pensum(PensumMsg::TryAgain));
-    assert_eq!(lines(&app), ["One", "Two", HISTORY_UNUSABLE]);
+    assert_eq!(lines(&app), ["One", "Two", FACTS_UNUSABLE]);
 
-    std::fs::remove_dir(dir.path().join(HISTORY)).unwrap();
+    std::fs::remove_dir(dir.path().join(FACTS)).unwrap();
     send(&mut app, Message::Pensum(PensumMsg::StartNew));
-    assert!(app.has_usable_history());
+    assert!(app.has_usable_facts());
     assert_eq!(lines(&app), ["One", "Two"]);
-}
-
-/// The question stays until its answer is saved.
-#[test]
-fn a_pensum_of_an_older_version_is_not_ignored_without_a_save() {
-    for (who, name) in [(Person::Own, "settings.json"), (SAM, "team_settings.json")] {
-        let dir = old_folder();
-        drop(started(dir.path()));
-        edit(dir.path(), name, |file| {
-            let of_person = match who {
-                Person::Own => file,
-                Person::Member(_) => &mut file["members"][0],
-            };
-            of_person["work_percentage"] = 0.6.into();
-        });
-        let mut app = started(dir.path());
-        let contents = read(dir.path(), name);
-        std::fs::remove_file(dir.path().join(name)).unwrap();
-        std::fs::create_dir(dir.path().join(name)).unwrap();
-        send(&mut app, Message::Pensum(PensumMsg::IgnoreOutside(who)));
-        assert_eq!(app.pensum_changed_outside(who), Some(pct(60.0)), "{name}");
-        let banner = app.notices.text().unwrap();
-        assert!(banner.contains("Failed to save "), "{banner}");
-
-        std::fs::remove_dir(dir.path().join(name)).unwrap();
-        std::fs::write(dir.path().join(name), contents).unwrap();
-        send(&mut app, Message::Pensum(PensumMsg::IgnoreOutside(who)));
-        assert_eq!(app.pensum_changed_outside(who), None, "{name}");
-        assert_eq!(app.notices.text(), None, "{name}");
-    }
-}
-
-/// The settings are saved after the history. Half of a profile stays nowhere, and the form keeps
-/// what was typed.
-#[test]
-fn a_profile_whose_settings_could_not_be_saved_changes_nothing() {
-    let dir = old_folder();
-    let mut app = started(dir.path());
-    let name = "settings.json";
-    let contents = read(dir.path(), name);
-    std::fs::remove_file(dir.path().join(name)).unwrap();
-    std::fs::create_dir(dir.path().join(name)).unwrap();
-    let all = |app: &EasyHarvest| {
-        let settings = serde_json::to_value(&app.settings).unwrap();
-        let team = serde_json::to_value(&*app.team_settings).unwrap();
-        (settings, team, app.history_now())
-    };
-    let before = all(&app);
-    app.settings_form.weekly_hours_input = "42".into();
-    app.settings_form.holidays_input = "30".into();
-    app.settings_form.first_work_day_input = "01.06.2024".into();
-    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
-    let error = app.settings_form.profile_error.clone().unwrap();
-    assert!(error.starts_with("Save failed: "), "{error}");
-    let after = all(&app);
-    assert_eq!((after.0, after.1), (before.0, before.1));
-    assert_eq!(after.2, before.2);
-    let form = &app.settings_form;
-    assert_eq!(form.weekly_hours_input, "42");
-    assert_eq!(form.holidays_input, "30");
-    assert_eq!(form.first_work_day_input, "01.06.2024");
-    let in_file = easy_harvest_store::pensum_history::load(dir.path()).0;
-    assert_eq!(*in_file, before.2);
-
-    std::fs::remove_dir(dir.path().join(name)).unwrap();
-    std::fs::write(dir.path().join(name), contents).unwrap();
-    send(&mut app, Message::Settings(SettingsMsg::SaveProfile));
-    assert_eq!(app.settings_form.profile_error, None);
-    assert_eq!(json(dir.path(), name)["total_weekly_hours"], 42.0);
-    assert_eq!(app.settings.first_work_day, Some(d(2024, 6, 1)));
 }

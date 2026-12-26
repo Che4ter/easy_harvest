@@ -54,6 +54,12 @@ impl FileMark {
         }
         Ok(())
     }
+
+    /// The file is missing since `since`.
+    #[cfg(test)]
+    pub(crate) fn miss_since(&self, since: Instant) {
+        *self.0.as_ref().unwrap().lock().unwrap() = Some(since);
+    }
 }
 
 #[cfg(test)]

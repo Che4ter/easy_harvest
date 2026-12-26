@@ -8,14 +8,14 @@ const EVERYONE: [Person; 2] = [Person::Own, SAM];
 
 /// 5 days in 2025.
 fn give(app: &mut EasyHarvest, who: Person) {
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let extra = &mut entry_mut(history, who).unwrap().extra_vacation;
         extra.add(2025, 5.0, "gift".into());
     })
     .unwrap();
 }
 
-/// v1.13.0 does not know the history file; the carryover it writes into its own file is ignored.
+/// v1.13.0 does not know the facts file; the carryover it writes into its own file is ignored.
 #[test]
 fn a_save_by_v1_13_0_leaves_them_alone() {
     let dir = old_folder();
@@ -23,7 +23,7 @@ fn a_save_by_v1_13_0_leaves_them_alone() {
     for who in EVERYONE {
         give(&mut app, who);
     }
-    let history = read(dir.path(), HISTORY);
+    let history = read(dir.path(), FACTS);
     std::fs::write(dir.path().join("settings.json"), SETTINGS).unwrap();
     std::fs::write(dir.path().join("team_settings.json"), TEAM).unwrap();
     edit(dir.path(), "settings.json", |settings| {
@@ -31,8 +31,9 @@ fn a_save_by_v1_13_0_leaves_them_alone() {
     });
 
     let app = started_on(dir.path(), d(2025, 1, 20));
-    assert_eq!(app.notices.text(), None);
-    assert_eq!(read(dir.path(), HISTORY), history);
+    let told = app.notices.text().unwrap();
+    assert!(told.starts_with("An older version "), "{told}");
+    assert_eq!(read(dir.path(), FACTS), history);
     // 25 + 5 carried + 5, and 20 + 3 + 5.
     for (who, days) in [(Person::Own, 35.0), (SAM, 28.0)] {
         let total = app.vacation_entitlement(who, 2025).unwrap();
@@ -92,7 +93,7 @@ fn page_of(dir: &Path, year: i32) -> EasyHarvest {
 
 /// The entries of `who` for `year` in the file, as id, days and note.
 pub(super) fn in_file(dir: &Path, who: Person, year: i32) -> Vec<(u64, f64, String)> {
-    let file = easy_harvest_store::pensum_history::load(dir).0;
+    let file = easy_harvest_store::employment::load(dir).0;
     let person = super::super::entry(&file, who);
     let entries = person.unwrap().extra_vacation.of_year(year);
     entries
@@ -193,7 +194,7 @@ fn a_failed_save_changes_nothing_and_says_why() {
     let mut app = page_of(dir.path(), 2025);
     give(&mut app, Person::Own);
     let list = app.extra_vacation(Person::Own).cloned();
-    super::unusable::break_history(dir.path(), "unreadable");
+    super::unusable::break_facts(dir.path(), "unreadable");
     enter(&mut app, Person::Own, "3", "cake");
     let form = app.extra_vacation_form(Person::Own).unwrap();
     assert_eq!((&*form.days_input, &*form.note_input), ("3", "cake"));
@@ -207,23 +208,23 @@ fn a_failed_save_changes_nothing_and_says_why() {
     assert_eq!(days_on_page(&app), (35.0, 5.0));
     let banner = app.notices.text().unwrap();
     assert!(
-        banner.starts_with("Failed to save the pensum history: "),
+        banner.starts_with("Failed to save employment.json: "),
         "{banner}"
     );
 }
 
 #[test]
-fn a_history_that_cannot_be_used_is_not_written() {
+fn facts_that_cannot_be_used_are_not_written() {
     for way in super::unusable::WAYS {
         let dir = super::unusable::folder(way);
         let mut app = page_of(dir.path(), 2025);
-        let before = super::unusable::at_history(dir.path());
+        let before = super::unusable::at_file(dir.path());
         for who in EVERYONE {
             enter(&mut app, who, "5", "cake");
             let expected = format!("Save failed: {}", super::unusable::notice(way));
             assert_eq!(error(&app, who), Some(expected), "{way}");
         }
-        assert_eq!(super::unusable::at_history(dir.path()), before, "{way}");
+        assert_eq!(super::unusable::at_file(dir.path()), before, "{way}");
     }
 }
 
@@ -232,7 +233,7 @@ fn a_history_that_cannot_be_used_is_not_written() {
 fn without_a_profile_nothing_is_saved() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = page_of(dir.path(), 2025);
-    app.pensum.set_settings_known(false);
+    app.pensum.facts.as_mut().unwrap().own = None;
     enter(&mut app, Person::Own, "5", "cake");
     let text = "Save your work profile first.";
     assert_eq!(error(&app, Person::Own).as_deref(), Some(text));
@@ -260,14 +261,14 @@ fn viewing_a_member_changes_no_day_of_the_user() {
     let open = app.pensum.edit.clone();
     send(&mut app, Message::Team(TeamMsg::ImpersonationStart(9)));
     assert!(app.pensum.edit.is_none(), "it closes");
-    let before = read(dir.path(), HISTORY);
+    let before = read(dir.path(), FACTS);
 
     enter(&mut app, Person::Own, "5", "cake");
     assert!(app.pensum.edit.is_none(), "it does not open");
     app.pensum.edit = open;
     fill_and_save(&mut app, "5", "cake");
     drop(act(&mut app, ExtraVacationMsg::Delete(Person::Own, 0)));
-    assert_eq!(read(dir.path(), HISTORY), before);
+    assert_eq!(read(dir.path(), FACTS), before);
 }
 
 #[test]
@@ -293,7 +294,7 @@ fn a_member_removed_elsewhere_gets_no_days() {
         change(&mut here);
         assert!(here.pensum.edit.is_none());
         assert_eq!(here.notices.text().as_deref(), Some(gone));
-        let history = json(dir.path(), HISTORY);
+        let history = json(dir.path(), FACTS);
         assert_eq!(history["members"], serde_json::json!({}));
     }
 }
@@ -341,10 +342,10 @@ fn the_form_closes_when_its_page_or_year_is_left() {
         drop(act(&mut app, ExtraVacationMsg::Open(Person::Own)));
         assert!(app.extra_vacation_form(Person::Own).is_some(), "{how}");
         assert_eq!(app.pensum_effect(), None, "{how}");
-        let before = read(dir.path(), HISTORY);
+        let before = read(dir.path(), FACTS);
         leave(&mut app);
         assert!(app.extra_vacation_form(Person::Own).is_none(), "{how}");
-        assert_eq!(read(dir.path(), HISTORY), before, "{how}");
+        assert_eq!(read(dir.path(), FACTS), before, "{how}");
     }
 }
 

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app::project_tracking::EntriesKnown;
-use easy_harvest_core::state::pensum_history::TypedVacation;
+use easy_harvest_core::state::employment::{CarriedVacation, Figure, FigureOrigin};
 use easy_harvest_core::state::templates::Templates;
 
 /// Another computer changed the entry the open question is about: it is not the one that was asked
@@ -25,12 +25,12 @@ fn an_entry_that_another_computer_changed_is_not_deleted() {
             "extra vacation days" => {
                 let mut other = started(dir);
                 other
-                    .change_history(|history| {
+                    .write_facts_with(|history| {
                         let person = entry_mut(history, Person::Own).unwrap();
                         person.extra_vacation.years.get_mut(&2025).unwrap()[0].days = 9.25;
                     })
                     .unwrap();
-                "pensum_history.json"
+                FACTS
             }
             "own adjustments" => {
                 edit(dir, "overtime_adjustments.json", |all| {
@@ -46,16 +46,16 @@ fn an_entry_that_another_computer_changed_is_not_deleted() {
                 "team_settings.json"
             }
             "own carryovers" => {
-                edit(dir, "settings.json", |settings| {
-                    set(&mut settings["carryover"]["2025"]["overtime_hours"]);
+                edit(dir, FACTS, |facts| {
+                    set(&mut facts["own"]["figures"]["2025"]["overtime_hours"]);
                 });
-                "settings.json"
+                FACTS
             }
             "carryovers of a member" => {
-                edit(dir, "team_settings.json", |team| {
-                    set(&mut team["members"][0]["carryover"]["2025"]["overtime_hours"]);
+                edit(dir, FACTS, |facts| {
+                    set(&mut facts["members"]["9"]["figures"]["2025"]["overtime_hours"]);
                 });
-                "team_settings.json"
+                FACTS
             }
             "manual budgets" => {
                 edit(dir, "project_budgets.json", |all| {
@@ -103,7 +103,7 @@ fn a_pensum_change_that_another_computer_changed_is_not_deleted() {
     let mut app = started(dir);
     let date = d(2025, 3, 1);
     let set = |app: &mut EasyHarvest, share| {
-        app.change_history(|history| {
+        app.write_facts_with(|history| {
             let person = entry_mut(history, Person::Own).unwrap();
             let change = PensumChange {
                 percentage: pct(share),
@@ -121,13 +121,7 @@ fn a_pensum_change_that_another_computer_changed_is_not_deleted() {
         &mut app,
         Message::Pensum(PensumMsg::Delete(Person::Own, date)),
     );
-    let changes = |app: &EasyHarvest| {
-        app.person_pensum(Person::Own)
-            .unwrap()
-            .pensum
-            .changes
-            .clone()
-    };
+    let changes = |app: &EasyHarvest| app.facts_of(Person::Own).unwrap().pensum.changes.clone();
     let theirs = PensumChange {
         percentage: pct(40.0),
     };
@@ -170,28 +164,7 @@ fn the_question_about_a_template_closes_when_a_new_one_is_saved() {
     assert_eq!(app.pensum.question, None);
 }
 
-/// The history file is on its way, so nothing else of the other computer is taken over.
-#[test]
-fn a_refused_carryover_shows_their_figures_while_the_history_is_missing() {
-    let [_, _, _, own, ..] = lists();
-    let dir = old_folder();
-    let dir = dir.path();
-    let mut app = opened(dir, &own);
-    std::fs::rename(dir.join("pensum_history.json"), dir.join("elsewhere")).unwrap();
-    edit(dir, "settings.json", |settings| {
-        settings["carryover"]["2025"]["overtime_hours"] = 9.25.into();
-    });
-    ask(&mut app, &own, 0);
-    send(&mut app, (own.delete)(0));
-    let hours = app.settings.carryover.get(&2025).unwrap().overtime_hours;
-    assert_eq!(hours.to_string(), "9.25");
-    // Asked about what is there now, the answer deletes.
-    ask(&mut app, &own, 0);
-    send(&mut app, (own.delete)(0));
-    assert!(!app.settings.carryover.contains_key(&2025));
-}
-
-/// The other computer's typed days are in the history, which can arrive before its settings.
+/// Only the days are others: the question was about them too.
 #[test]
 fn a_carryover_whose_typed_days_another_computer_changed_is_not_deleted() {
     let [_, _, _, own, ..] = lists();
@@ -200,26 +173,20 @@ fn a_carryover_whose_typed_days_another_computer_changed_is_not_deleted() {
     let mut app = opened(dir, &own);
     ask(&mut app, &own, 0);
     started(dir)
-        .change_history(|history| {
-            let person = entry_mut(history, Person::Own).unwrap();
-            let typed = TypedVacation {
-                vacation_days: 7.0,
-                holiday_hours: 57.4,
-                overtime_hours: Some(1.0),
+        .write_facts_with(|facts| {
+            let figures = &mut entry_mut(facts, Person::Own).unwrap().figures;
+            let theirs = Figure {
+                origin: FigureOrigin::Typed,
+                vacation: CarriedVacation::Days(7.0),
+                ..figures[&2025]
             };
-            person.typed_vacation.insert(2025, typed);
+            figures.insert(2025, theirs);
         })
         .unwrap();
     send(&mut app, (own.delete)(0));
-    assert!(app.settings.carryover.contains_key(&2025));
-    let days = |app: &EasyHarvest| {
-        let person = app.person_pensum(Person::Own).unwrap();
-        person
-            .typed_vacation
-            .get(&2025)
-            .map(|one| one.vacation_days)
-    };
-    assert_eq!(days(&app), Some(7.0));
-    assert_eq!(days(&started(dir)), Some(7.0));
+    for app in [&app, &started(dir)] {
+        let figure = &app.facts_of(Person::Own).unwrap().figures[&2025];
+        assert_eq!(figure.vacation, CarriedVacation::Days(7.0));
+    }
     assert!(app.pensum.question.is_none());
 }

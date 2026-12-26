@@ -1,7 +1,7 @@
 //! The lists with an open question and the forms of the pensum for `scripts/gallery.sh`.
 
 use super::delete_question::{ask, lists, opened};
-use super::unusable::break_history;
+use super::unusable::break_facts;
 use super::*;
 use crate::app::gallery::{folder, save, save_after};
 
@@ -42,7 +42,7 @@ async fn gallery_lists() {
 
 #[tokio::test]
 #[ignore = "writes pictures, for scripts/gallery.sh"]
-async fn gallery_history() {
+async fn gallery_facts() {
     let dir = folder("history");
     let old = old_folder();
     for file in ["settings.json", "team_settings.json"] {
@@ -57,10 +57,10 @@ async fn gallery_history() {
     app.page = Page::Settings;
     save(&app, "pensum-changed-outside").await;
 
-    break_history(dir.path(), "missing");
+    break_facts(dir.path(), "missing");
     let mut app = started(dir.path());
     app.page = Page::Settings;
     save(&app, "history-missing").await;
-    let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
+    let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingFacts);
     save_after(&mut app, "history-missing-ask", [Message::Pensum(ask)]).await;
 }

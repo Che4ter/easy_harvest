@@ -1,16 +1,20 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
 use super::late_booking::SharedSetting;
-use super::pensum::{Changer, HistoryBefore, HistorySaveError};
+use super::pensum::{Changer, FactsSaveError, imported_user};
 use super::settings::{ProfileError, parse_weekly_hours};
 use super::settings_save::SettingsSaveError;
+use super::setup::FiguresOf;
+use super::stores::note_not_taken_over;
 use super::{EasyHarvest, Person, ValidatedProfile};
 use easy_harvest_core::pensum::{Pensum, Percentage};
-use easy_harvest_core::state::employment::{Employment, FigureOrigin};
+use easy_harvest_core::state::employment::{DaysPerYear, Employment};
+use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 use easy_harvest_store::StoreError;
+use std::collections::BTreeMap;
 
 /// The years a typed first work day, pensum change or extra vacation day can be in; anything else
 /// is a typing error.
@@ -102,39 +106,44 @@ pub(super) fn parse_start_day(text: &str, today: Date) -> Result<Option<Date>, P
         .transpose()
 }
 
-/// Why a profile was not saved. `Display` is the text the form shows.
+/// Why a profile was not saved, or not all of it. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum ProfileSaveError {
     #[error(transparent)]
-    History(#[from] HistorySaveError),
+    Facts(#[from] FactsSaveError),
+    /// The facts, which are saved first by somebody who uses the app, are saved then.
     #[error(transparent)]
     Settings(#[from] SettingsSaveError),
-    /// The settings are not saved, and the history before them is: the caller takes it back.
-    #[error("{source}")]
-    Half {
-        source: SettingsSaveError,
-        before: HistoryBefore,
-    },
 }
 
 impl ProfileSaveError {
     /// What went wrong in the data folder; `None` when nothing was tried there.
     pub(super) const fn in_folder(&self) -> Option<&StoreError> {
         match self {
-            Self::History(HistorySaveError::Store(e))
-            | Self::Settings(SettingsSaveError::Store(e))
-            | Self::Half {
-                source: SettingsSaveError::Store(e),
-                ..
-            } => Some(e),
-            Self::History(HistorySaveError::Unusable(_))
-            | Self::Settings(SettingsSaveError::Blocked)
-            | Self::Half {
-                source: SettingsSaveError::Blocked,
-                ..
-            } => None,
+            Self::Facts(FactsSaveError::Store(e)) | Self::Settings(SettingsSaveError::Store(e)) => {
+                Some(e)
+            }
+            Self::Facts(
+                FactsSaveError::Unusable(_)
+                | FactsSaveError::Damaged
+                | FactsSaveError::NobodyKnown
+                | FactsSaveError::NoEntry(_),
+            )
+            | Self::Settings(SettingsSaveError::Blocked) => None,
         }
     }
+}
+
+/// What is known when somebody confirms their profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KnownFacts {
+    /// Only what the settings say, so the profile has the pensum too.
+    Imported,
+    Theirs,
+    /// Found by the first setup in a folder without settings: the pages show the pensum and ask for
+    /// the rest.
+    Found,
+    OfAnother,
 }
 
 /// The saved profile in the inputs of its form.
@@ -159,6 +168,55 @@ impl ValidatedProfile {
             settings.holiday_task_ids.clone_from(tasks);
         }
     }
+
+    /// Puts what is a fact of the user into `facts`, of which `known` says what they are.
+    fn put_into_facts(&self, facts: &mut Employment, known: KnownFacts, today: Date) {
+        match known {
+            KnownFacts::Imported => {
+                if let Some(pensum) = self.first_pensum {
+                    facts.pensum = Pensum::constant(pensum);
+                }
+            }
+            KnownFacts::Found => {
+                // The pages have shown the pensum with its changes and the extra days, and nobody
+                // has said that they are of somebody else.
+                facts.first_work_day = None;
+                facts.figures.clear();
+            }
+            KnownFacts::OfAnother if self.first_work_day.is_some() => {
+                // The page has shown the pensum of today, unless it asked for one.
+                let shown = facts.pensum.at(today);
+                *facts = Employment {
+                    first_work_day: None,
+                    pensum: Pensum::constant(self.first_pensum.unwrap_or(shown)),
+                    vacation_days_per_year: DaysPerYear::constant(self.holidays),
+                    extra_vacation: ExtraVacationDays::default(),
+                    figures: BTreeMap::new(),
+                };
+            }
+            KnownFacts::OfAnother | KnownFacts::Theirs => {}
+        }
+        if let Some(left) = self.brought_along {
+            facts.figures.insert(left.year, left.figure());
+        }
+        if let Some(day) = self.first_work_day {
+            facts.enter_first_work_day(day, self.carried);
+        }
+        let this_year = today.year();
+        let days = &mut facts.vacation_days_per_year;
+        if days.of_year(this_year) != self.holidays {
+            let first_year = facts.first_work_day.map(Date::year);
+            days.enter(this_year, self.holidays, first_year);
+        }
+    }
+
+    /// Whether [`Self::put_into`] changes `settings`.
+    fn changes(&self, settings: &Settings) -> bool {
+        let mut next = settings.clone();
+        self.put_into(&mut next);
+        next.total_weekly_hours.to_bits() != settings.total_weekly_hours.to_bits()
+            || next.holiday_task_ids != settings.holiday_task_ids
+    }
 }
 
 impl EasyHarvest {
@@ -170,7 +228,7 @@ impl EasyHarvest {
     ///   is carried into a new year.
     pub(super) fn typed_start_day(&self) -> Result<Option<Date>, ProfileError> {
         let day = parse_start_day(&self.settings_form.first_work_day_input, self.now.date())?;
-        if day.is_none() && self.settings.first_work_day.is_some() {
+        if day.is_none() && self.first_work_day(Person::Own).is_some() {
             return Err(ProfileError::FirstWorkDay);
         }
         Ok(day)
@@ -195,65 +253,85 @@ impl EasyHarvest {
         Ok(profile)
     }
 
-    /// Why nothing is saved while there are no facts of the user to change.
-    pub(super) fn without_facts(&self) -> ProfileSaveError {
-        HistorySaveError::Unusable(self.history_notice().unwrap_or_default()).into()
-    }
-
-    /// The facts of the user with what `profile` says; `None` while the history cannot be used.
+    /// The facts of the user with what `profile` says; `None` while they cannot be used.
     pub(super) fn facts_with(&self, profile: &ValidatedProfile) -> Option<Employment> {
-        let mut known = self.employment_of(Person::Own)?;
-        if let Some(first) = profile.first_pensum.filter(|_| self.has_no_own_pensum()) {
-            known.pensum = Pensum::constant(first);
-        }
-        if let Some(left) = profile.brought_along {
-            known.figures.insert(left.year, left.figure());
-        }
-        if let Some(day) = profile.first_work_day {
-            if self.has_figures_of_another() && known.first_work_day != Some(day) {
-                // Those that were calculated are of the other person. Whose the typed ones are
-                // nobody can tell; the user sees and deletes them in the settings.
-                known
-                    .figures
-                    .retain(|_, figure| figure.origin == FigureOrigin::Typed);
-            }
-            known.enter_first_work_day(day, profile.carried);
-        }
-        let this_year = self.now.date().year();
-        let days = &mut known.vacation_days_per_year;
-        if days.of_year(this_year) != profile.holidays {
-            let first_year = known.first_work_day.map(Date::year);
-            days.enter(this_year, profile.holidays, first_year);
-        }
+        let mut known = self.own_or_imported()?;
+        profile.put_into_facts(&mut known, self.known_facts(), self.now.date());
         Some(known)
     }
 
-    /// Saves the profile of somebody who uses the app. The banner says which figures do not count
-    /// what is new.
+    fn known_facts(&self) -> KnownFacts {
+        if self.has_no_own_pensum() {
+            KnownFacts::Imported
+        } else if self.is_first_setup() {
+            KnownFacts::Found
+        } else if self.has_figures_of_another() {
+            KnownFacts::OfAnother
+        } else {
+            KnownFacts::Theirs
+        }
+    }
+
+    /// Saves the profile of somebody who uses the app: the facts first, then the settings. The banner
+    /// says which figures do not count what is new.
     ///
     /// # Errors
     ///
-    /// As [`Self::store_own_facts`].
+    /// What was saved before the error stays, and the next try saves the rest:
+    ///
+    /// - [`ProfileSaveError::Facts`] when nothing was saved, as [`Self::change_facts`].
+    /// - [`ProfileSaveError::Settings`] when only the settings were not saved.
     pub(super) fn save_profile(
         &mut self,
         profile: &ValidatedProfile,
     ) -> Result<(), ProfileSaveError> {
-        let Some(known) = self.facts_with(profile) else {
-            return self.save_days_without_facts(profile);
-        };
+        if !self.pensum.settings_known {
+            return self.save_profile_anew(profile);
+        }
+        let start_before = self.first_work_day(Person::Own);
+        self.save_profile_facts(profile)?;
+        self.drop_outdated_follow_ups();
+        let start = self.first_work_day(Person::Own);
+        if let Some(day) = start.filter(|_| start != start_before) {
+            self.note_not_counted(Person::Own, day.year()..=day.year());
+        }
+        self.save_profile_settings(profile)?;
+        Ok(())
+    }
+
+    fn save_profile_facts(&mut self, profile: &ValidatedProfile) -> Result<(), FactsSaveError> {
+        // Before it is asked what they are: another computer can have entered them meanwhile.
+        self.facts_before_save(Changer::User)?;
+        let is_of_another = self.has_figures_of_another() && profile.first_work_day.is_some();
+        if is_of_another {
+            // The other person can come back.
+            self.keep_facts_of_before()?;
+        }
+        let (known, today) = (self.known_facts(), self.now.date());
+        self.change_facts(Person::Own, |facts| {
+            profile.put_into_facts(facts, known, today);
+        })?;
+        if is_of_another {
+            self.set_figures_of(FiguresOf::User);
+        }
+        Ok(())
+    }
+
+    /// Saves the full-time week and the vacation tasks, when they are new.
+    fn save_profile_settings(
+        &mut self,
+        profile: &ValidatedProfile,
+    ) -> Result<(), SettingsSaveError> {
+        if !profile.changes(&self.settings) {
+            return Ok(());
+        }
         let before = self.settings.clone();
-        self.store_own_facts(&known, |settings| profile.put_into(settings))?;
+        self.change_settings(Changer::User, |settings| profile.put_into(settings))?;
         self.recompute_expected_hours();
         self.drop_outdated_follow_ups();
         let now = &self.settings;
         let has_new_week = before.total_weekly_hours.to_bits() != now.total_weekly_hours.to_bits();
         let has_new_tasks = before.holiday_task_ids != now.holiday_task_ids;
-        let new_start = now
-            .first_work_day
-            .filter(|_| before.first_work_day != now.first_work_day);
-        if let Some(day) = new_start {
-            self.note_not_counted(Person::Own, day.year()..=day.year());
-        }
         if has_new_week {
             self.note_shared_not_counted(SharedSetting::FullTimeWeek);
         }
@@ -263,39 +341,60 @@ impl EasyHarvest {
         Ok(())
     }
 
-    /// Saves the vacation days per year while the history cannot be used: it takes them from the
-    /// settings when it is there. Anything else in `profile` needs it.
-    fn save_days_without_facts(
-        &mut self,
-        profile: &ValidatedProfile,
-    ) -> Result<(), ProfileSaveError> {
-        let mut next = self.settings.clone();
-        profile.put_into(&mut next);
-        let is_same = next.total_weekly_hours.to_bits()
-            == self.settings.total_weekly_hours.to_bits()
-            && next.holiday_task_ids == self.settings.holiday_task_ids
-            && profile.first_work_day == self.settings.first_work_day
-            && profile.brought_along.is_none();
-        if !is_same {
-            return Err(self.without_facts());
-        }
+    /// Saves the profile while the settings are defaults in place of a damaged file: from now on they
+    /// are those of the user. The settings come first, because without them nobody is imported.
+    fn save_profile_anew(&mut self, profile: &ValidatedProfile) -> Result<(), ProfileSaveError> {
+        note_not_taken_over(self.take_over_facts());
+        let own = match &self.pensum.facts {
+            Ok(facts) => facts.own.clone(),
+            Err(problem) => return Err(FactsSaveError::Unusable(problem.clone()).into()),
+        };
+        let known = own
+            .as_ref()
+            .map_or(KnownFacts::Imported, |_| KnownFacts::Theirs);
+        let mut facts = own.unwrap_or_else(|| imported_user(&self.settings));
+        let today = self.now.date();
+        profile.put_into_facts(&mut facts, known, today);
         self.change_settings(Changer::User, |settings| {
-            settings.total_holiday_days_per_year = profile.holidays;
+            profile.put_into(settings);
+            settings.fill_old_fields(&facts, today);
         })?;
+        let banner = self.pensum.banner();
+        self.pensum.know_settings();
+        self.follow_banner(banner);
+        self.save_facts(Changer::User, |all| match (known, &mut all.own) {
+            (KnownFacts::Theirs, Some(own)) => profile.put_into_facts(own, known, today),
+            (_, own) => *own = Some(facts),
+        })?;
+        // This version has just written the settings, so they lack the mark.
+        self.pensum.is_new_file = true;
+        self.follow_older_version();
         Ok(())
     }
 
-    /// Whether the history can be used and says nothing of the user yet.
+    /// Whether the facts can be used and says nothing of the user yet.
     pub(super) fn has_no_own_pensum(&self) -> bool {
-        self.has_usable_history() && self.person_pensum(Person::Own).is_none()
+        self.has_usable_facts() && self.facts_of(Person::Own).is_none()
+    }
+
+    /// The vacation days a year and the start day as they are saved, also while another file cannot
+    /// be used; `None` while nobody knows them.
+    fn saved_facts(&self) -> Option<(u32, Option<Date>)> {
+        let facts = self.pensum.facts.as_ref().ok()?;
+        let own = facts.own.clone();
+        let own = own.unwrap_or_else(|| imported_user(&self.settings));
+        let days = own.vacation_days_per_year.of_year(self.now.date().year());
+        Some((days, own.first_work_day))
     }
 
     /// The saved profile as the settings form shows it.
     fn saved_profile(&self) -> ProfileTexts {
+        let facts = self.saved_facts();
+        let first_work_day = facts.and_then(|(_, first)| first);
         ProfileTexts {
             weekly_hours: field_text(self.settings.total_weekly_hours),
-            holidays: self.settings.total_holiday_days_per_year.to_string(),
-            first_work_day: self.settings.first_work_day.map_or_default(Date::swiss),
+            holidays: facts.map_or_default(|(days, _)| days.to_string()),
+            first_work_day: first_work_day.map_or_default(Date::swiss),
         }
     }
 
@@ -306,9 +405,10 @@ impl EasyHarvest {
         form.weekly_hours_input = saved.weekly_hours;
         form.holidays_input = saved.holidays;
         form.first_work_day_input = saved.first_work_day;
+        self.fill_unknown_work();
     }
 
-    /// What is typed in the profile form and not saved, before another history fills the form.
+    /// What is typed in the profile form and not saved, before another facts fills the form.
     pub(super) fn unsaved_profile(&self) -> UnsavedProfile {
         let (form, saved) = (&self.settings_form, self.saved_profile());
         let typed = |text: &String, saved: String| (*text != saved).then(|| text.clone());
@@ -326,10 +426,12 @@ impl EasyHarvest {
 
     /// The same for the week, the days and the start day.
     pub(super) fn typed_fields(&self) -> [bool; 3] {
-        let (typed, saved) = (self.unsaved_profile(), &self.settings);
-        let week = |text: String| parse_weekly_hours(&text) != Some(saved.total_weekly_hours);
-        let days = |text: String| text.trim().parse() != Ok(saved.total_holiday_days_per_year);
-        let day = |text: String| parse_first_work_day(&text).ok() != Some(saved.first_work_day);
+        let (typed, saved) = (self.unsaved_profile(), self.saved_facts());
+        let saved_week = self.settings.total_weekly_hours;
+        let (saved_days, saved_day) = saved.unzip();
+        let week = |text: String| parse_weekly_hours(&text) != Some(saved_week);
+        let days = |text: String| text.trim().parse().ok() != saved_days;
+        let day = |text: String| parse_first_work_day(&text).ok() != Some(saved_day.flatten());
         [
             typed.weekly_hours.is_some_and(week),
             typed.holidays.is_some_and(days),
@@ -355,6 +457,7 @@ impl EasyHarvest {
                 *input = text;
             }
         }
+        self.fill_unknown_work();
     }
 
     /// Puts what was `typed` back.
@@ -434,13 +537,13 @@ mod tests {
                 app.settings_form.profile_error = None;
                 drop(app.update(Message::Settings(SettingsMsg::SaveProfile)));
                 let error = app.settings_form.profile_error.clone();
-                (error, app.settings.first_work_day)
+                (error, app.first_work_day(Person::Own))
             }
             Person::Member(id) => {
                 app.team.first_work_day_inputs.insert(id, day.into());
                 app.notices.clear();
                 drop(app.update(Message::Team(TeamMsg::FirstWorkDaySave(id))));
-                let start = app.team_settings.members[0].first_work_day;
+                let start = app.first_work_day(who);
                 let line = app.notices.text();
                 let what = "The day was not saved: ";
                 (line.map(|line| line.replace(what, "")), start)

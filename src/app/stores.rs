@@ -2,7 +2,7 @@
 
 use crate::app::Notices;
 use crate::app::Topic;
-use crate::app::pensum::Changer;
+use crate::app::pensum::{Beside, BesideProblem, Changer};
 use std::path::Path;
 
 use super::{
@@ -12,7 +12,7 @@ use super::{
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::tracked::Stored;
-use easy_harvest_store::{NotTakenOver, Replaced, StoreError, Tracked};
+use easy_harvest_store::{NotTakenOver, StoreError, Tracked};
 
 #[cfg(test)]
 mod tests;
@@ -36,25 +36,21 @@ pub(super) fn save_store<T: Stored>(
     data_dir: &Path,
     notices: &mut Notices,
 ) -> Result<(), StoreError> {
-    save_store_for_now(store, whose, data_dir, notices).map(|_| ())
-}
-
-/// [`save_store`] as the first of two saves; the result takes it back when the other one fails.
-///
-/// # Errors
-///
-/// As [`save_store`].
-pub(super) fn save_store_for_now<T: Stored>(
-    store: &mut Tracked<T>,
-    whose: Changer,
-    data_dir: &Path,
-    notices: &mut Notices,
-) -> Result<Replaced<T>, StoreError> {
-    let (corrupt, replaced) = store
-        .save_for_now(data_dir)
+    let corrupt = store
+        .save(data_dir)
         .inspect_err(|e| notices.note_refusal(e, whose))?;
     notices.add_problems(corrupt.map(LoadProblem::Corrupt));
-    Ok(replaced)
+    Ok(())
+}
+
+/// The files with facts of a folder that cannot be used, by what their loads said.
+pub(super) fn problems_beside(
+    adjustments: Option<&LoadProblem>,
+    team: Option<&LoadProblem>,
+) -> impl Iterator<Item = BesideProblem> {
+    let of = |file, problem: Option<&LoadProblem>| problem.map(|why| BesideProblem::new(file, why));
+    let adjustments = of(Beside::Adjustments, adjustments);
+    adjustments.into_iter().chain(of(Beside::Team, team))
 }
 
 impl EasyHarvest {
@@ -90,8 +86,8 @@ impl EasyHarvest {
         is_saved
     }
 
-    /// Replace every folder-backed store except the pensum history with the one read from `dir`
-    /// and append a banner for any file that could not be used. The history needs these stores
+    /// Replace every folder-backed store except the facts with the one read from `dir`
+    /// and append a banner for any file that could not be used. The facts need these stores
     /// and the settings; the caller loads it afterwards, before anything is saved.
     pub(super) fn reload_stores_from(&mut self, dir: &Path) {
         let mut problems = Vec::new();
@@ -131,10 +127,12 @@ impl EasyHarvest {
         self.team.stats.clear();
         let (overtime_adjustments, problem) = Tracked::<OvertimeAdjustmentStore>::load(dir);
         self.overtime_adjustments = overtime_adjustments;
-        problems.extend(problem);
-        let (team_settings, problem) = Tracked::<TeamSettings>::load(dir);
+        let (team_settings, team_problem) = Tracked::<TeamSettings>::load(dir);
         self.team_settings = team_settings;
+        self.pensum
+            .set_beside(problems_beside(problem.as_ref(), team_problem.as_ref()));
         problems.extend(problem);
+        problems.extend(team_problem);
         self.notices.add_problems(problems);
     }
 }

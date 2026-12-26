@@ -9,9 +9,9 @@ pub(super) async fn first_computer() -> tempfile::TempDir {
     let mut settings = Settings::new(dir.path().to_path_buf());
     settings.account_id = "10254".into();
     settings.total_weekly_hours = 42.0;
-    settings.work_percentage = 0.6;
-    settings.total_holiday_days_per_year = 27;
-    settings.first_work_day = Some(d(2020, 7, 1));
+    settings.old_work_percentage = 0.6;
+    settings.old_vacation_days_per_year = 27;
+    settings.old_first_work_day = Some(d(2020, 7, 1));
     settings.holiday_task_ids = vec![7];
     settings_file::save(&settings).unwrap();
     std::fs::create_dir(dir.path().join("work_days")).unwrap();
@@ -22,7 +22,7 @@ pub(super) async fn first_computer() -> tempfile::TempDir {
         use_all_day(&mut computer.begin(dir.path(), true)).await;
     }
     let before = files(dir.path());
-    assert!(before.contains_key(HISTORY), "{before:?}");
+    assert!(before.contains_key(FACTS), "{before:?}");
     use_all_day(&mut computer.begin(dir.path(), true)).await;
     assert_eq!(files(dir.path()), before);
     dir
@@ -35,7 +35,7 @@ async fn use_all_day(app: &mut EasyHarvest) {
 }
 
 pub(super) const SETTINGS: &str = "settings.json";
-pub(super) const HISTORY: &str = "pensum_history.json";
+pub(super) const FACTS: &str = "employment.json";
 
 /// The files `names` arrive in `to`; all of them without names.
 pub(super) fn arrive(from: &tempfile::TempDir, to: &Path, names: &[&str]) {
@@ -49,10 +49,11 @@ pub(super) fn arrive(from: &tempfile::TempDir, to: &Path, names: &[&str]) {
 }
 
 fn assert_first_computer(app: &EasyHarvest) {
-    assert_eq!(app.settings.first_work_day, Some(d(2020, 7, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2020, 7, 1)));
     assert_eq!(app.settings.total_weekly_hours, 42.0);
-    assert_eq!(app.settings.total_holiday_days_per_year, 27);
-    assert_eq!(app.pensum_today(Person::Own).share(), 0.6);
+    let known = app.facts_of(Person::Own).unwrap();
+    assert_eq!(known.vacation_days_per_year.of_year(2026), 27);
+    assert_eq!(app.known_pensum(Person::Own).share(), 0.6);
 }
 
 /// Types other values than those of the first computer.
@@ -251,18 +252,18 @@ async fn half_settings_stop_the_very_last_button_too() {
     assert_eq!(files(&dir)[SETTINGS], whole);
 }
 
-/// After "Set up anew" with a history of 100 %, a newer one arrives on the last page: its pensum is
+/// After "Set up anew" with facts of 100 %, a newer one arrives on the last page: its pensum is
 /// said, and nothing is saved over it.
 #[tokio::test]
-async fn a_history_that_changes_on_the_last_page_is_told_before_anything_is_saved() {
+async fn facts_that_change_on_the_last_page_are_told_before_anything_is_saved() {
     let first = first_computer().await;
     let computer = Computer::new();
     let dir = computer.root.path().join("Portal");
     std::fs::create_dir(&dir).unwrap();
-    let whole = files(first.path())[HISTORY].clone();
+    let whole = files(first.path())[FACTS].clone();
     let older = whole.replace("0.6", "1.0");
     assert_ne!(older, whole);
-    std::fs::write(dir.join(HISTORY), older).unwrap();
+    std::fs::write(dir.join(FACTS), older).unwrap();
     let mut app = computer
         .start(&computer.root.path().join("default"), false)
         .await;
@@ -271,13 +272,13 @@ async fn a_history_that_changes_on_the_last_page_is_told_before_anything_is_save
     send(&mut app, SetupMsg::FitsMe).await;
     say_before(&mut app, "12.5", "3").await;
     assert_shown(&app, "You work 41 h a week: 100 % of 41 h.").await;
-    arrive(&first, &dir, &[HISTORY]);
+    arrive(&first, &dir, &[FACTS]);
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!(step(&app), (Some(SetupStep::Check), SetupReason::First));
     let text = "Your pensum is 60 %, not 100 %. Check the hours a week.";
     assert_shown(&app, text).await;
     assert_shown(&app, "You work 24.6 h a week: 60 % of 41 h.").await;
-    assert_eq!(files(&dir)[HISTORY], files(first.path())[HISTORY]);
+    assert_eq!(files(&dir)[FACTS], files(first.path())[FACTS]);
     assert!(!files(&dir).contains_key(SETTINGS));
 }
 
@@ -370,10 +371,10 @@ async fn half_settings_that_arrive_during_the_setup_stop_the_last_button() {
     assert_eq!(files(&dir)[SETTINGS], whole);
 }
 
-// ── The history comes at another time than the settings ──────────────────────
+// ── The facts come at another time than the settings ──────────────────────
 
 #[tokio::test]
-async fn a_history_that_is_later_than_the_settings_is_told_and_used_when_it_comes() {
+async fn facts_that_are_later_than_the_settings_are_told_and_used_when_they_come() {
     let first = first_computer().await;
     let computer = Computer::new();
     let dir = computer.root.path().join("Portal");
@@ -392,12 +393,12 @@ async fn a_history_that_is_later_than_the_settings_is_told_and_used_when_it_come
     assert!(is_told(&page(&app).await));
     let now = files(&dir);
     assert_eq!(now[SETTINGS], before[SETTINGS]);
-    assert!(!now.contains_key(HISTORY), "no history in its place");
-    arrive(&first, &dir, &[HISTORY]);
+    assert!(!now.contains_key(FACTS), "no history in its place");
+    arrive(&first, &dir, &[FACTS]);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
     assert_first_computer(&app);
     assert!(!is_told(&page(&app).await));
-    assert_eq!(files(&dir)[HISTORY], files(first.path())[HISTORY]);
+    assert_eq!(files(&dir)[FACTS], files(first.path())[FACTS]);
 }
 
 /// Its pensum is known then, but not the rest: somebody has to say whether more is on its way.
@@ -418,7 +419,7 @@ async fn files_without_settings_that_arrive_lead_back_to_the_folder() {
     ];
     for (at, name, look) in looks {
         let name = format!("{at:?}, {name}");
-        for is_history in [true, false] {
+        for is_facts_save in [true, false] {
             let first = first_computer().await;
             let computer = Computer::new();
             let dir = computer.root.path().join("Portal");
@@ -431,8 +432,8 @@ async fn files_without_settings_that_arrive_lead_back_to_the_folder() {
                 say_before(&mut app, "12.5", "3").await;
             }
             assert_eq!(app.setup.step, Some(at));
-            let arrived = if is_history {
-                HISTORY
+            let arrived = if is_facts_save {
+                FACTS
             } else {
                 "work_days/2026-11.json"
             };
@@ -468,21 +469,21 @@ async fn files_without_settings_that_arrive_are_told_before_the_connection() {
     let dir = computer.root.path().join("Portal");
     choose(&mut app, &dir).await;
     assert_eq!(app.setup.step, Some(SetupStep::Connect));
-    arrive(&first, &dir, &[HISTORY]);
+    arrive(&first, &dir, &[FACTS]);
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder));
     assert_shown(&app, texts::STILL_LOADING).await;
 }
 
 #[tokio::test]
-async fn a_damaged_history_has_its_two_ways_out_on_the_page() {
+async fn a_damaged_file_has_its_two_ways_out_on_the_page() {
     for is_new in [false, true] {
         let first = first_computer().await;
-        let whole = files(first.path())[HISTORY].clone();
+        let whole = files(first.path())[FACTS].clone();
         let computer = Computer::new();
         let dir = computer.root.path().join("Portal");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join(HISTORY), half(&whole)).unwrap();
+        std::fs::write(dir.join(FACTS), half(&whole)).unwrap();
         let before = files(&dir);
         let mut app = computer
             .start(&computer.root.path().join("default"), false)
@@ -498,9 +499,9 @@ async fn a_damaged_history_has_its_two_ways_out_on_the_page() {
             run(&mut app, Message::Pensum(PensumMsg::TryAgain)).await;
             assert_shown(&app, "Try again").await;
             assert_eq!(files(&dir), before);
-            std::fs::write(dir.join(HISTORY), &whole).unwrap();
+            std::fs::write(dir.join(FACTS), &whole).unwrap();
             run(&mut app, Message::Pensum(PensumMsg::TryAgain)).await;
-            let text = "Your pensum is 60 %, not 100 %. Check the hours a week.";
+            let text = "Your pensum is 60 %, so you work 24.6 hours a week.";
             assert_shown(&app, text).await;
         }
         assert_not_shown(&app, "Start a new history").await;
@@ -511,7 +512,7 @@ async fn a_damaged_history_has_its_two_ways_out_on_the_page() {
             (None, &Page::Day),
             "{is_new}"
         );
-        let share = app.pensum_today(Person::Own).share();
+        let share = app.known_pensum(Person::Own).share();
         assert_eq!(share, if is_new { 1.0 } else { 0.6 });
     }
 }
@@ -521,7 +522,7 @@ async fn a_damaged_history_has_its_two_ways_out_on_the_page() {
 /// OneDrive puts the files of the first computer in the place of the new ones, in any order.
 #[tokio::test]
 async fn files_that_arrive_after_the_end_win() {
-    for order in [[SETTINGS, HISTORY], [HISTORY, SETTINGS]] {
+    for order in [[SETTINGS, FACTS], [FACTS, SETTINGS]] {
         let first = first_computer().await;
         let computer = Computer::new();
         let dir = computer.root.path().join("Portal");
@@ -529,7 +530,7 @@ async fn files_that_arrive_after_the_end_win() {
         type_values(&mut app).await;
         finish_from(&mut app, "01.01.2026").await;
         assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-        assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
+        assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
         let look = |app: &mut EasyHarvest| {
             drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
         };

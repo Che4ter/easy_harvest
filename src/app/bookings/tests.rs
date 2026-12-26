@@ -104,7 +104,7 @@ fn managed(project_id: i64, name: &str) -> ManagedBudget {
 /// bookings of everyone are listed.
 fn on_page(dir: &std::path::Path, url: &str) -> EasyHarvest {
     let mut app = connected(dir, url);
-    app.settings.first_work_day = None;
+    app.own_mut().first_work_day = None;
     app.clock = at(2026, 6, 17);
     app.current_date = d(6, 17);
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));

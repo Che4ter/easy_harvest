@@ -30,7 +30,7 @@ pub(super) fn set_tasks(app: &mut EasyHarvest, who: Person, tasks: &[i64]) {
 async fn with_tasks(dir: &Path, tasks: &[i64]) -> EasyHarvest {
     let (url, _) = one_hour_more(25);
     let mut app = app(dir, &url, 2021);
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     for who in BOTH {
         set_tasks(&mut app, who, tasks);
     }
@@ -155,16 +155,13 @@ fn a_member_with_own_tasks_keeps_them() {
 
 /// As a real start does it: with every file read. Only "Recalculate All" replaces them.
 #[tokio::test]
-async fn figures_of_an_older_version_stay_bit_for_bit_whatever_the_tasks() {
+async fn figures_of_an_older_version_stay_whatever_the_tasks() {
     let url = late_files::harvest();
     let dir = late_files::old_folder_without_tasks_of_sam(&url);
     let assert_kept = |app: &EasyHarvest, what: &str| {
         for year in 2022..=2025 {
-            let entry = &old_field(app, SAM)[&year];
-            let found = (entry.holiday_hours, entry.overtime_hours);
-            let expected = (6.56_f64 * 3.0, f64::from(year - 2000));
-            assert_eq!(found.0.to_bits(), expected.0.to_bits(), "{what} {year}");
-            assert_eq!(found.1.to_bits(), expected.1.to_bits(), "{what} {year}");
+            let hours = app.facts_of(SAM).unwrap().figures[&year].overtime_hours;
+            assert_eq!(hours, f64::from(year - 2000), "{what} {year}");
         }
         assert_left(app, SAM, [3.0; 4]);
     };

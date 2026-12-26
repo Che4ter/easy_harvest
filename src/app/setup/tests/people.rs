@@ -8,8 +8,8 @@ use crate::app::pensum::Row;
 use crate::app::pensum::tests::json;
 use crate::app::tasks::calculate_year;
 use crate::app::{AdjustmentMsg, ExtraVacationMsg, StatsMsg, VacationMsg};
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::holidays::YearCarryover;
-use easy_harvest_core::state::pensum_history::Carried;
 
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
 
@@ -102,10 +102,10 @@ async fn somebody_new_this_year() {
     .await;
     // 25 × 184 ÷ 365.
     assert_figures(start_and_compare(&mut app).await, 0.0, 12.60);
-    let saved = settings_file::read(&dir).unwrap();
+    let saved = own_in(&dir);
     assert_eq!(saved.first_work_day, Some(d(2026, 7, 1)));
-    assert!(!saved.carryover.values().any(|entry| entry.is_user_defined));
-    assert_eq!(json(&dir, "pensum_history.json")["own"]["initial"], 1.0);
+    assert!(saved.figures.is_empty());
+    assert_eq!(saved.pensum.initial.share(), 1.0);
 
     let shown = again_on(&mut computer, &dir, JANUARY).await;
     assert_figures(shown, 0.0, 37.60);
@@ -144,9 +144,9 @@ async fn somebody_whose_pensum_changed_this_year() {
         run(&mut app, Message::Pensum(msg)).await;
     }
     assert_figures(on_the_pages(&mut app).await, 12.5, 28.0);
-    let own = &json(&dir, "pensum_history.json")["own"];
-    assert_eq!(own["initial"], 1.0);
-    assert_eq!(own["typed_vacation"]["2026"]["vacation_days"], 3.0);
+    let own = &json(&dir, "employment.json")["own"];
+    assert_eq!(own["pensum"]["initial"], 1.0);
+    assert_eq!(own["figures"]["2026"]["vacation_days"], 3.0);
 
     let shown = again_on(&mut computer, &dir, JANUARY).await;
     assert_figures(shown, 12.5, 53.0);
@@ -175,9 +175,9 @@ async fn somebody_who_is_there_for_a_long_time() {
         assert_shown(&app, text).await;
     }
     assert_figures(start_and_compare(&mut app).await, 17.6, 30.0);
-    let saved = settings_file::read(&dir).unwrap();
-    assert_eq!(saved.carryover[&2026].overtime_hours, 17.6);
-    assert!(saved.carryover[&2026].is_user_defined);
+    let figure = own_in(&dir).figures[&2026];
+    assert_eq!(figure.overtime_hours, 17.6);
+    assert_eq!(figure.origin, FigureOrigin::Typed);
 
     let shown = again_on(&mut computer, &dir, JANUARY).await;
     assert_figures(shown, 17.6, 55.0);
@@ -232,8 +232,7 @@ async fn somebody_who_starts_with_the_app_in_january() {
     )
     .await;
     assert_figures(start_and_compare(&mut app).await, -4.5, 28.0);
-    let saved = settings_file::read(&dir).unwrap();
-    assert_eq!(saved.first_work_day, Some(d(2027, 1, 1)));
+    assert_eq!(own_in(&dir).first_work_day, Some(d(2027, 1, 1)));
     let asked = computer.years_asked();
     assert!(asked.iter().all(|year| *year == 2027), "{asked:?}");
 }
@@ -319,9 +318,9 @@ async fn a_second_computer_with_years_before() {
     assert_figures(shown, 2.0, first_days + 50.0 - 40.0);
 }
 
-/// The settings are lost, the history of the years before is not: 60 % of 41 h, with 2 extra days.
+/// The settings are lost, the facts of the years before are not: 60 % of 41 h, with 2 extra days.
 #[tokio::test]
-async fn somebody_who_sets_up_a_folder_with_a_history_anew() {
+async fn somebody_who_sets_up_a_folder_with_facts_anew() {
     let mut first = Computer::new();
     first.day = d(2025, 12, 19);
     let part = hours(41.0, 60.0);
@@ -365,8 +364,8 @@ async fn somebody_who_sets_up_a_folder_with_a_history_anew() {
     assert_shown(&app, "You work 24.6 h a week: 60 % of 41 h.").await;
     assert_eq!(files(&dir), before);
     assert_figures(start_and_compare(&mut app).await, 12.5, 25.0);
-    let copy = "pensum_history.json.before-setup";
-    assert_eq!(files(&dir)[copy], before["pensum_history.json"]);
+    let copy = "employment.json.before-setup";
+    assert_eq!(files(&dir)[copy], before["employment.json"]);
 
     let shown = again_on(&mut second, &dir, JANUARY).await;
     assert_figures(shown, 12.5, 50.0);
@@ -452,47 +451,39 @@ async fn somebody_who_makes_every_mistake() {
     }
     assert_not_shown(&app, unusual).await;
     assert_figures(start_and_compare(&mut app).await, 0.0, 12.60);
-    let saved = settings_file::read(&dir).unwrap();
-    assert!(!saved.carryover.values().any(|entry| entry.is_user_defined));
+    assert!(own_in(&dir).figures.is_empty());
 }
 
 /// Settings without a start day, but with a carryover into this year that was typed earlier: it
-/// counts, also for "In 2026 or later", so page 5 says it. Its vacation is known in hours only, so
-/// the days follow the week of page 3.
+/// counts, also for "In 2026 or later", so page 5 says it.
 #[tokio::test]
 async fn somebody_whose_carryover_was_typed_before_the_start_day() {
-    for (week, brought, left) in [(41.0, 5, 17.60), (20.5, 10, 22.60)] {
-        let folder = tempfile::tempdir().unwrap();
-        let mut settings = Settings::new(folder.path().to_path_buf());
-        settings.account_id = "999".into();
-        let typed = Carried {
-            vacation_days: 5.0,
-            overtime_hours: 130.0,
-        };
-        let entry = YearCarryover::typed(2026, typed, &hours(41.0, 100.0));
-        settings.carryover.insert(2026, entry);
-        settings_file::save(&settings).unwrap();
-        let computer = Computer::new();
-        let full = hours(week, 100.0);
-        computer.book(booked(&full, d(2026, 7, 1), d(2026, 12, 23), 0));
-        let mut app = computer.start(folder.path(), true).await;
-        connect(&mut app).await;
-        for msg in [
-            SetupMsg::Change,
-            SetupMsg::WeekChanged(week.to_string()),
-            SetupMsg::FitsMe,
-            SetupMsg::Since(Since::ThisYear),
-            SetupMsg::StartDayChanged("01.07.2026".into()),
-            SetupMsg::Next,
-        ] {
-            send(&mut app, msg).await;
-        }
-        let text = format!(
-            "The app counts from 1 July 2026, with 130 h overtime and {brought} vacation days from before."
-        );
-        assert_shown(&app, &text).await;
-        let unusual = "That is unusual. Check the start day, the hours and the pensum.";
-        assert_not_shown(&app, unusual).await;
-        assert_figures(start_and_compare(&mut app).await, 130.0, left);
+    let folder = tempfile::tempdir().unwrap();
+    let mut settings = Settings::new(folder.path().to_path_buf());
+    settings.account_id = "10254".into();
+    let full = hours(41.0, 100.0);
+    let typed = Carried {
+        vacation_days: 5.0,
+        overtime_hours: 130.0,
+    };
+    let entry = YearCarryover::typed(2026, typed, &full);
+    settings.old_carryover.insert(2026, entry);
+    settings_file::save(&settings).unwrap();
+    let computer = Computer::new().connected();
+    computer.book(booked(&full, d(2026, 7, 1), d(2026, 12, 23), 0));
+    let mut app = computer.start(folder.path(), true).await;
+    for msg in [
+        SetupMsg::AnswerStart,
+        SetupMsg::Since(Since::ThisYear),
+        SetupMsg::StartDayChanged("01.07.2026".into()),
+        SetupMsg::Next,
+    ] {
+        send(&mut app, msg).await;
     }
+    let text =
+        "The app counts from 1 July 2026, with 130 h overtime and 5 vacation days from before.";
+    assert_shown(&app, text).await;
+    let unusual = "That is unusual. Check the start day, the hours and the pensum.";
+    assert_not_shown(&app, unusual).await;
+    assert_figures(start_and_compare(&mut app).await, 130.0, 17.60);
 }

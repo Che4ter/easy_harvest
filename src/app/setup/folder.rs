@@ -5,13 +5,12 @@
 use std::path::Path;
 
 use super::look::{Anew, FolderState, GoOn, Look, Place};
-use super::{SetupMsg, SetupReason, SetupState, SetupStep};
+use super::{SetupMsg, SetupReason, SetupState, SetupStep, WorkFields};
 use crate::app::data_folder::{FolderError, point_to, typed_folder};
-use crate::app::pensum::FoundHistory;
 use crate::app::tasks::on_blocking_pool;
 use crate::app::{DAMAGED, EasyHarvest, Message, Page, PensumState, TOO_OLD, Task, TypedNumber};
 use easy_harvest_core::state::settings::Settings;
-use easy_harvest_store::{StoreError, settings as settings_file};
+use easy_harvest_store::settings as settings_file;
 
 pub(super) mod texts {
     //! What the pages say about the folder.
@@ -92,11 +91,6 @@ impl SetupState {
     pub(super) fn follow_look(&mut self, look: &Look) {
         self.number.follow_look(&look.dir, look.is_number_damaged);
         self.folder = Some(look.state.clone());
-    }
-
-    /// Whether the user sets up a folder anew that has a pensum history.
-    pub(super) fn knows_history(&self) -> bool {
-        self.anew.as_ref().is_some_and(Anew::has_history)
     }
 
     /// What is wrong with the folder `dir`, for the later pages: the settings cannot be written
@@ -202,10 +196,7 @@ impl EasyHarvest {
             && look.state == FolderState::WithoutSettings
             && !self.setup.anew.as_ref().is_some_and(|it| it.covers(&look));
         self.setup.follow_look(&look);
-        let found = look.settings;
-        let connection = found.map_or_else(Task::none, |found| self.take_over_folder(found));
-        self.use_history(look.history);
-        self.overtime_adjustments = look.adjustments;
+        let connection = self.use_found(look);
         self.tell_other_pensum(shown);
         if is_loading {
             self.show_folder_page();
@@ -305,7 +296,7 @@ impl EasyHarvest {
     /// Goes on with the folder of `look`; what was in use before stays where it is.
     fn go_on_in(&mut self, look: Look) -> Task<Message> {
         self.connect.start_over();
-        let mut settings = Settings::new(look.dir);
+        let mut settings = Settings::new(look.dir.clone());
         settings.autostart = self.settings.autostart;
         self.settings_seen = settings_file::seen(&settings);
         settings.mark_split_since(self.now.date());
@@ -315,18 +306,17 @@ impl EasyHarvest {
         self.replace_pensum(PensumState::before_setup());
         self.setup.schema.forget_way_back();
         self.setup.reason = SetupReason::First;
-        self.setup.starts_new_history = false;
+        self.setup.starts_new_facts = false;
         self.setup.folder_account.clear();
+        self.setup.half_saved = None;
         self.setup.step = Some(SetupStep::Work);
         self.fill_work();
-        let taken_over = look.settings.map(|found| self.take_over_folder(found));
-        self.use_history(look.history);
-        self.overtime_adjustments = look.adjustments;
+        let taken_over = self.use_found(look);
         if self.setup.reason == SetupReason::First {
             self.open_work_page();
         }
         if self.client.is_some() || self.connect.connecting {
-            return Task::batch(taken_over);
+            return taken_over;
         }
         self.connect_with_stored_token()
     }
@@ -371,13 +361,13 @@ impl EasyHarvest {
         found.autostart = self.settings.autostart;
         self.setup.folder_account.clone_from(&found.account_id);
         self.settings = found;
-        self.pensum.set_settings_known(true);
+        self.pensum.know_settings();
         if !is_new {
             return Task::none();
         }
         self.setup.error = None;
-        self.setup.is_changing = false;
-        self.setup.starts_new_history = false;
+        self.setup.work_fields = WorkFields::Closed;
+        self.setup.starts_new_facts = false;
         if self.setup.step.is_some_and(SetupStep::is_after_connection) {
             self.setup.step = Some(SetupStep::Check);
         }
@@ -425,34 +415,26 @@ impl EasyHarvest {
         })
     }
 
-    fn use_history(&mut self, found: FoundHistory) {
-        let is_expected = self.settings.pensum_history_since.is_some();
-        let starts_new = self.setup.starts_new_history;
-        self.pensum.use_found(found, is_expected, starts_new);
+    /// Uses the files that `look` has found.
+    fn use_found(&mut self, look: Look) -> Task<Message> {
+        // This run has saved them itself, and then not the rest: the page goes on asking.
+        let is_own = look.settings.is_some() && look.settings == self.setup.half_saved;
+        let settings = look.settings.filter(|_| !is_own);
+        let connection = settings.map_or_else(Task::none, |found| self.take_over_folder(found));
+        let starts_new = self.setup.starts_new_facts;
+        self.pensum
+            .use_found(look.facts, &self.settings, starts_new);
+        self.pensum.set_beside(look.adjustments_problem);
+        self.overtime_adjustments = look.adjustments;
+        self.fill_unknown_work();
+        connection
     }
 
-    /// The two ways out of a history that cannot be used. With `starts_new` the last button of the
+    /// The two ways out of facts that cannot be used. With `starts_new` the last button of the
     /// setup writes a new one; until then the file stays as it is.
-    pub(in crate::app) fn look_at_history_again(&mut self, starts_new: bool) -> Task<Message> {
-        self.setup.starts_new_history |= starts_new;
+    pub(in crate::app) fn look_at_file_again(&mut self, starts_new: bool) -> Task<Message> {
+        self.setup.starts_new_facts |= starts_new;
         self.look_into_folder()
-    }
-
-    /// Before the first save into a folder with a history but no settings: its pensum stays, and
-    /// with a copy of the file so do the years a later first work day takes out.
-    ///
-    /// # Errors
-    ///
-    /// - A [`StoreError`] when there is no copy.
-    pub(super) fn keep_found_history(&mut self) -> Result<(), StoreError> {
-        if self.has_no_own_pensum() {
-            return Ok(());
-        }
-        self.follow_found_history();
-        if let Some(copy) = easy_harvest_store::pensum_history::back_up(&self.settings.data_dir)? {
-            tracing::info!(copy = %copy.display(), "kept the pensum history of before the setup");
-        }
-        Ok(())
     }
 
     /// Finds the account of the stored token, as after a restart in the middle of the setup. The

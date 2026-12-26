@@ -323,6 +323,7 @@ fn debug_texts_of_the_team_name_nobody() {
     adjustments.adjustments_for_mut(2026).push(adjustment);
     let team = TeamSettings {
         members: vec![member.clone()],
+        ..TeamSettings::default()
     };
     let form = TeamMemberForm {
         name_input: name.into(),

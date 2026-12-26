@@ -8,12 +8,10 @@ use super::{
     AdjustmentMsg, EasyHarvest, ExtraVacationMsg, ListEntry, Message, PensumMsg, Person,
     ProjectTrackingMsg, SettingsMsg, Task, TeamMsg,
 };
+use easy_harvest_core::state::employment::Employments;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
-use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_store::settings;
 
 impl Message {
     /// What this message deletes in a file of the data folder under such a name.
@@ -42,8 +40,7 @@ impl Message {
 struct Lists<'a> {
     own: &'a OvertimeAdjustmentStore,
     team: &'a TeamSettings,
-    settings: &'a Settings,
-    history: &'a PensumHistory,
+    facts: &'a Employments,
     budgets: &'a ProjectBudgetStore,
 }
 
@@ -55,8 +52,7 @@ impl EasyHarvest {
         let lists = Lists {
             own: &self.overtime_adjustments,
             team: &self.team_settings,
-            settings: &self.settings,
-            history: &self.history_now(),
+            facts: &self.facts_now(),
             budgets: &self.project_tracking.budgets,
         };
         self.said_in(&lists, who, entry)
@@ -65,26 +61,20 @@ impl EasyHarvest {
     /// [`Self::as_listed`] with the files as they are now. Nothing is taken over.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store. All
-    /// five files are read, so that [`Self::said_in`] alone says where an entry is.
+    /// four files are read, so that [`Self::said_in`] alone says where an entry is.
     fn as_in_files(&self, who: Person, entry: ListEntry) -> Option<String> {
         let dir = &self.settings.data_dir;
         let mut own = self.overtime_adjustments.clone();
         let mut team = self.team_settings.clone();
         let mut budgets = self.project_tracking.budgets.clone();
-        let mut settings = self.settings.clone();
         note_not_taken_over(own.take_over_or_empty(dir));
         note_not_taken_over(team.take_over(dir));
         note_not_taken_over(budgets.take_over(dir));
-        note_not_taken_over(settings::take_over(
-            &mut settings,
-            &mut self.settings_seen.clone(),
-        ));
-        let history = self.history_in_file();
+        let facts = self.facts_in_file();
         let lists = Lists {
             own: &own,
             team: &team,
-            settings: &settings,
-            history: &history,
+            facts: &facts,
             budgets: &budgets,
         };
         self.said_in(&lists, who, entry)
@@ -94,7 +84,7 @@ impl EasyHarvest {
     /// an entry here.
     fn said_in(&self, lists: &Lists<'_>, who: Person, entry: ListEntry) -> Option<String> {
         let member = |id| lists.team.member(id);
-        let person = || pensum_entry(lists.history, who);
+        let person = || pensum_entry(lists.facts, who);
         match entry {
             ListEntry::Adjustment(id) => {
                 let all = match who {
@@ -117,15 +107,8 @@ impl EasyHarvest {
                 found.map(|one| format!("{year} {one:?}"))
             }
             ListEntry::Carryover(year) => {
-                let list = match who {
-                    Person::Own => &lists.settings.carryover,
-                    Person::Member(id) => &member(id)?.carryover,
-                };
-                // The history arrives on its own, and has figures that are nowhere else.
-                let typed = person().and_then(|person| person.typed_vacation.get(&year));
-                let imported = person().and_then(|person| person.carryover.get(&year));
-                let one = (list.get(&year), typed, imported);
-                (one != (None, None, None)).then(|| format!("{one:?}"))
+                let figure = person()?.figures.get(&year);
+                figure.map(|figure| format!("{figure:?}"))
             }
             ListEntry::Budget(id) => {
                 let list = lists.budgets.budgets_for(self.project_tracking.year);
@@ -136,7 +119,7 @@ impl EasyHarvest {
             | ListEntry::Booking(_)
             | ListEntry::Template(_)
             | ListEntry::Member
-            | ListEntry::MissingHistory => None,
+            | ListEntry::MissingFacts => None,
         }
     }
 
@@ -161,7 +144,7 @@ impl EasyHarvest {
         }
         self.close_delete_question(who, entry);
         let read = self.follow_other_computers_on_page();
-        // Also while the history cannot be taken over, which ends the line above early.
+        // Also while the facts cannot be taken over, which ends the line above early.
         self.take_over_settings();
         let dir = &self.settings.data_dir;
         note_not_taken_over(self.project_tracking.budgets.take_over(dir));

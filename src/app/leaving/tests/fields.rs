@@ -43,7 +43,7 @@ fn fields(app: &EasyHarvest) -> Vec<(Message, Message)> {
     let pensum = |text: &str| Message::Team(TeamMsg::PercentageChanged(text.into()));
     let member = |text: &str| Message::Team(TeamMsg::FirstWorkDayInputChanged(9, text.into()));
     let hours = settings.total_weekly_hours;
-    let holidays = settings.total_holiday_days_per_year;
+    let holidays = &app.settings_form.holidays_input;
     let data_dir = settings.data_dir.display();
     vec![
         (week("12".into()), week(format!("{hours},0"))),
@@ -236,12 +236,12 @@ fn a_start_day_typed_back_does_not_hold_an_update_when_another_computer_changes_
     let dir = tempfile::tempdir().unwrap();
     let mut app = on_settings(dir.path());
     let day = |month| easy_harvest_core::time::Date::new(2025, month, 1);
-    app.team_settings.members[0].first_work_day = day(7);
+    app.member_facts(0).first_work_day = day(7);
     for text in ["02.07.2025", "01.07.2025"] {
         let typed = TeamMsg::FirstWorkDayInputChanged(9, text.into());
         send(&mut app, Message::Team(typed));
     }
-    app.team_settings.members[0].first_work_day = day(8);
+    app.member_facts(0).first_work_day = day(8);
     download(&mut app);
     assert!(app.is_installing(), "nothing is typed");
 }
@@ -267,7 +267,7 @@ fn a_credential_store_that_cannot_be_read_does_not_make_the_stored_token_typed_t
 fn another_way_to_write_the_saved_start_day_stays_as_typed() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = on_settings(dir.path());
-    app.team_settings.members[0].first_work_day = easy_harvest_core::time::Date::new(2025, 7, 1);
+    app.member_facts(0).first_work_day = easy_harvest_core::time::Date::new(2025, 7, 1);
     for text in ["1.07.2025", "01.07.2025 "] {
         let typed = TeamMsg::FirstWorkDayInputChanged(9, text.into());
         send(&mut app, Message::Team(typed));

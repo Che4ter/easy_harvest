@@ -2,7 +2,7 @@ use easy_harvest_core::show::{h_mm, month_abbr};
 use iced::widget::{Column, Space, column, container, row, scrollable};
 use iced::{Alignment, Element, Length, Padding};
 
-use super::amount::days_with_hours;
+use super::amount::{days_in_words, days_with_hours};
 use super::kit::{
     Ground, accent_card, amount, caption, card, dropdown, error_line, field_label, input, muted,
     name, nav_arrow_btn, outline_btn, primary_btn, section_heading, suggestion, toggle,
@@ -117,14 +117,15 @@ fn save_profile() -> Message {
 
 fn profile_section(state: &EasyHarvest) -> Element<'_, Message> {
     let today = state.now.date();
-    let hours = state.work_hours(Person::Own);
-    let daily = h_mm(hours.daily_hours(today));
-    let weekly = h_mm(hours.weekly_hours(today));
     let vacation = state
         .vacation_entitlement(Person::Own, today.year())
         .map_or_default(|days| format!(" · {days:.2} vacation days"));
 
-    let summary = caption(format!("{daily}/day · {weekly}/week{vacation}"));
+    let summary = state.work_hours(Person::Own).map(|hours| {
+        let (daily, weekly) = (hours.daily_hours(today), hours.weekly_hours(today));
+        let (daily, weekly) = (h_mm(daily), h_mm(weekly));
+        caption(format!("{daily}/day · {weekly}/week{vacation}"))
+    });
 
     let save_row: Element<Message> = {
         let btn = primary_btn("Save").on_press(save_profile());
@@ -196,9 +197,11 @@ fn holidays_section(state: &EasyHarvest) -> Element<'_, Message> {
         .iter()
         .map(|h| {
             let date_str = format!("{:2} {}", h.date.day(), month_abbr(h.date.month()));
-            let credit = h.credit_hours(hours.daily_hours(h.date));
             let days = if h.half_day { 0.5 } else { 1.0 };
-            let credit_str = days_with_hours(days, credit);
+            let credit_str = hours.as_ref().map_or_else(
+                || days_in_words(days),
+                |hours| days_with_hours(days, h.credit_hours(hours.daily_hours(h.date))),
+            );
             row![
                 caption(date_str).width(HOLIDAY_WIDTH),
                 field_label(&h.name).color(TEXT_PRIMARY).width(Length::Fill),

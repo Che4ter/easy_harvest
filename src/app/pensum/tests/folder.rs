@@ -1,5 +1,6 @@
-//! The history when the data folder changes.
+//! The facts when the data folder changes.
 
+use super::arrives::copy;
 use super::*;
 
 /// Changes to `dir`. The pointer to it is written to a folder of its own, not the user's.
@@ -38,11 +39,10 @@ fn a_folder_of_an_older_version_is_taken_over_with_its_own_values() {
     go(&mut app, new.path());
 
     assert_eq!(app.notices.text(), None);
-    assert_eq!(app.pensum_today(Person::Own), pct(50.0));
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
-    let own = &json(new.path(), HISTORY)["own"];
-    assert_eq!(own["initial"], 0.5);
-    assert_eq!(own["carryover"]["2025"]["overtime_hours"], 77.0);
+    assert_eq!(app.known_pensum(Person::Own), pct(50.0));
+    let own = &json(new.path(), FACTS)["own"];
+    assert_eq!(own["pensum"]["initial"], 0.5);
+    assert_eq!(own["figures"]["2025"]["overtime_hours"], 77.0);
     let settings = json(new.path(), "settings.json");
     assert_eq!(settings["carryover"]["2025"]["overtime_hours"], 77.0);
     assert_eq!(settings["work_percentage"], 0.5);
@@ -50,99 +50,68 @@ fn a_folder_of_an_older_version_is_taken_over_with_its_own_values() {
 }
 
 #[test]
-fn a_damaged_history_in_the_new_folder_stays_as_it_is() {
+fn a_damaged_file_in_the_new_folder_stays_as_it_is() {
     let (old, new) = (old_folder(), signed_out_folder());
     drop(started(new.path()));
     let damaged = b"{ \"own\": {";
-    std::fs::write(new.path().join(HISTORY), damaged).unwrap();
+    std::fs::write(new.path().join(FACTS), damaged).unwrap();
     edit(new.path(), "settings.json", |settings| {
         settings["account_id"] = "".into();
     });
     let mut app = started(old.path());
     go(&mut app, new.path());
-    assert!(!app.has_usable_history());
-    assert_eq!(read(new.path(), HISTORY), damaged);
+    assert!(!app.has_usable_facts());
+    assert_eq!(read(new.path(), FACTS), damaged);
     assert_eq!(json(new.path(), "settings.json")["account_id"], "1");
 }
 
-#[test]
-fn a_member_notice_of_the_old_folder_takes_nobody_along() {
-    let old = old_folder();
-    drop(started(old.path()));
-    edit(old.path(), "team_settings.json", |team| {
-        team["members"][0]["work_percentage"] = 0.6.into();
-    });
-    let mut app = started(old.path());
-    assert!(app.pensum_changed_outside(SAM).is_some());
-    let new = tempfile::tempdir().unwrap();
-    std::fs::write(new.path().join("templates.json"), r#"{"entries":[]}"#).unwrap();
-    go(&mut app, new.path());
-    let members = &json(new.path(), HISTORY)["members"];
-    assert_eq!(*members, serde_json::json!({}));
-}
+const NO_SETTINGS: &str = "This folder has files of Easy Harvest but no settings. OneDrive may still be loading it: then wait and try again. If the settings are really gone, choose an empty folder.";
 
+/// The settings can be on their way behind the other files, and those of this app would be in their
+/// place.
 #[test]
-fn a_folder_without_settings_gets_the_own_history_with_them() {
-    let (old, new) = (old_folder(), team_folder());
-    let mut app = started(old.path());
-    plan(&mut app, Person::Own, d(2025, 1, 10), 40.0);
-    let before = [2024, 2025].map(|year| figures(&app, Person::Own, year));
-    let old_files = state_of(old.path());
-    go(&mut app, new.path());
+fn a_folder_without_settings_is_not_used_until_they_arrive() {
+    let there = signed_out_folder();
+    drop(started(there.path()));
+    let names = ["team_settings.json", "schema.json", FACTS];
+    for arrived in 1..=names.len() {
+        let old = old_folder();
+        let mut app = started(old.path());
+        plan(&mut app, Person::Own, d(2025, 7, 1), 60.0);
+        let entered = app.change_facts(Person::Own, |own| {
+            own.extra_vacation.add(2025, 2.0, "Cake".into());
+        });
+        entered.unwrap();
+        let own = app.facts_of(Person::Own).cloned();
+        let new = tempfile::tempdir().unwrap();
+        copy(there.path(), new.path(), &names[..arrived]);
+        let before = [old.path(), new.path()].map(state_of);
 
-    assert_eq!(app.notices.text(), None);
-    for app in [app, started(new.path())] {
-        let after = [2024, 2025].map(|year| figures(&app, Person::Own, year));
-        assert_eq!(after, before);
-        assert_eq!(app.pensum_changed_outside(Person::Own), None);
-        assert_eq!(app.pensum_today(SAM), pct(60.0), "from its own team file");
+        app.settings_form.data_dir_input = new.path().display().to_string();
+        let pointer = old.path().join("bootstrap.json");
+        assert!(app.change_data_folder_now(&pointer).is_none());
+        assert_eq!(app.notices.text().as_deref(), Some(NO_SETTINGS));
+        assert_eq!([old.path(), new.path()].map(state_of), before);
+        assert_eq!(app.settings.data_dir, old.path());
+        for app in [&app, &started(old.path())] {
+            assert_eq!(app.facts_of(Person::Own), own.as_ref());
+        }
+
+        copy(there.path(), new.path(), &names);
+        copy(there.path(), new.path(), &["settings.json"]);
+        go(&mut app, new.path());
+        assert_eq!(app.known_pensum(Person::Own), pct(50.0));
+        assert_eq!(read(new.path(), FACTS), read(there.path(), FACTS));
     }
-    assert_eq!(state_of(old.path()), old_files);
 }
 
-#[test]
-fn a_history_in_a_folder_without_settings_is_used() {
-    let (old, new) = (old_folder(), signed_out_folder());
-    drop(started(new.path()));
-    std::fs::remove_file(new.path().join("settings.json")).unwrap();
-    let history = read(new.path(), HISTORY);
-    let mut app = started(old.path());
-    go(&mut app, new.path());
-    assert_eq!(app.pensum_today(Person::Own), pct(50.0));
-    assert_eq!(app.pensum_changed_outside(Person::Own), None);
-    assert_eq!(json(new.path(), "settings.json")["work_percentage"], 0.5);
-    assert_eq!(read(new.path(), HISTORY), history);
-}
-
-/// Without it the new folder would silently start with today's pensum for all days.
-#[test]
-fn a_history_that_was_missing_is_still_missed_in_a_folder_without_settings() {
-    let (old, new) = (old_folder(), team_folder());
-    drop(started(old.path()));
-    std::fs::remove_file(old.path().join(HISTORY)).unwrap();
-    let mut app = started(old.path());
-    go(&mut app, new.path());
-    assert!(!app.has_usable_history());
-    assert!(!new.path().join(HISTORY).exists());
-}
-
+/// The app has only defaults, which say nothing about anybody.
 #[test]
 fn people_are_taken_over_after_a_change_only_from_real_settings() {
-    let nowhere = || {
-        let dir = old_folder();
-        std::fs::remove_file(dir.path().join("settings.json")).unwrap();
-        dir
-    };
-    let (old, new) = (nowhere(), old_folder());
+    let (old, new) = (team_folder(), old_folder());
     let mut app = started(old.path());
     go(&mut app, new.path());
-    assert_eq!(json(new.path(), HISTORY)["own"]["initial"], 0.8);
-
-    let new = team_folder();
-    let mut app = started(old.path());
-    go(&mut app, new.path());
-    assert!(app.has_usable_history());
-    assert!(!new.path().join(HISTORY).exists(), "defaults say nothing");
+    assert_eq!(json(new.path(), FACTS)["own"]["pensum"]["initial"], 0.8);
 }
 
 /// Its settings in memory are older than the ones it copies.
@@ -152,22 +121,30 @@ fn a_copied_folder_keeps_what_another_computer_saved() {
     let [mut here, mut there] = [(); 2].map(|()| started(old.path()));
     there.settings_form.first_work_day_input = "01.06.2024".into();
     send(&mut there, Message::Settings(SettingsMsg::SaveProfile));
-    let saved = json(old.path(), HISTORY)["own"].clone();
+    let saved = json(old.path(), FACTS)["own"].clone();
     let root = tempfile::tempdir().unwrap();
     let new = root.path().join("new");
     go(&mut here, &new);
-    assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
-    assert_eq!(json(&new, HISTORY)["own"], saved);
+    assert_eq!(here.first_work_day(Person::Own), Some(d(2024, 6, 1)));
+    assert_eq!(json(&new, FACTS)["own"], saved);
 }
 
-/// The next start would otherwise take the pensum of today for all days.
+/// What was told of a file of the folder before says nothing about the one here.
 #[test]
-fn an_own_history_that_could_not_go_along_is_missed_at_the_next_start() {
-    let old = old_folder();
+fn a_file_that_cannot_be_read_is_told_again_in_the_next_folder() {
+    let (old, new) = (old_folder(), signed_out_folder());
     let mut app = started(old.path());
-    // A folder that is gone: the history is missing there and cannot be written.
-    app.settings.data_dir = old.path().join("gone");
-    app.reload_history_for_kept_settings();
-    assert!(app.notices.text().is_some());
-    assert!(app.settings.pensum_history_since.is_some());
+    let is_told = |app: &EasyHarvest| {
+        let banner = app.notices.text().unwrap_or_default();
+        banner.contains("The file team_settings.json cannot be read right now")
+    };
+    for dir in [old.path(), new.path()] {
+        if dir != old.path() {
+            go(&mut app, dir);
+        }
+        assert!(!is_told(&app));
+        std::fs::write(dir.join("team_settings.json"), "damaged").unwrap();
+        app.follow_other_computers();
+        assert!(is_told(&app));
+    }
 }

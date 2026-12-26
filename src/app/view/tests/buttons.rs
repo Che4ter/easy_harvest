@@ -132,7 +132,7 @@ async fn the_buttons_of_a_members_card_have_a_visible_border() {
     let mut app = connected(dir.path(), NOBODY);
     app.settings.team_lead_mode = true;
     app.team_settings.members = vec![team_member(11, "Chell")];
-    app.reload_history();
+    app.reload_facts();
     app.page = Page::Settings;
     let chell = Person::Member(11);
     let closed = [

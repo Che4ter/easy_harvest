@@ -1,6 +1,7 @@
 //! A member removed on another computer while something of theirs is on its way here.
 
 use super::form::{act, fill};
+use super::two_files::while_locked;
 use super::*;
 use crate::app::NavMsg;
 
@@ -29,7 +30,7 @@ fn remove_sam(app: &mut EasyHarvest) {
 fn assert_gone(dir: &Path, app: &EasyHarvest, what: &str) {
     let team = json(dir, "team_settings.json");
     assert_eq!(team["members"], serde_json::json!([]), "{what}");
-    let history = json(dir, HISTORY);
+    let history = json(dir, FACTS);
     assert_eq!(history["members"], serde_json::json!({}), "{what}");
     assert!(app.team_settings.members.is_empty(), "{what}");
     assert!(!app.pensum.is_list_busy(), "{what}");
@@ -133,20 +134,6 @@ fn nothing_saved_on_their_card_brings_them_back() {
     }
 }
 
-#[test]
-fn ignoring_a_change_from_outside_does_not_bring_them_back() {
-    let (dir, _, mut there) = two_computers();
-    edit(dir.path(), "team_settings.json", |team| {
-        team["members"][0]["work_percentage"] = 0.3.into();
-    });
-    let mut here = started(dir.path());
-    assert_eq!(here.pensum_changed_outside(SAM), Some(pct(30.0)));
-    remove_sam(&mut there);
-    act(&mut here, PensumMsg::IgnoreOutside(SAM));
-    assert_gone(dir.path(), &here, "ignore");
-    assert_eq!(here.notices.text().as_deref(), Some(GONE));
-}
-
 /// Another save of the team notices it while something is typed for them.
 #[test]
 fn an_open_form_of_theirs_is_closed_and_says_so() {
@@ -192,17 +179,55 @@ fn viewing_them_ends() {
     assert_eq!(here.notices.text().as_deref(), Some("Something else"));
 }
 
-/// Whether Sam has an entry in the history file.
-fn is_in_history(dir: &Path) -> bool {
-    json(dir, HISTORY)["members"].get("9").is_some()
+/// Whether Sam has an entry in the facts file.
+fn is_in_file(dir: &Path) -> bool {
+    json(dir, FACTS)["members"].get("9").is_some()
 }
 
-/// The reviewer's sequence: two saves here before the team is read again write Sam back.
+/// The save of an own change is the first look at the files after that.
+#[test]
+fn a_member_removed_there_does_not_come_back_with_an_own_change() {
+    let actions: [Press; 3] = [
+        ("delete a carryover", |app| {
+            app.on_carryover_delete(Person::Own, 2025);
+        }),
+        ("save the pensum", |app| {
+            drop(set_in_force(app, Person::Own, "70"));
+        }),
+        ("save twice", |app| {
+            plan(app, Person::Own, d(2025, 2, 1), 70.0);
+            plan(app, Person::Own, d(2025, 3, 1), 60.0);
+        }),
+    ];
+    for (name, action) in actions {
+        for is_team_late in [false, true] {
+            let (dir, mut here, mut there) = two_computers();
+            let file = dir.path().join("team_settings.json");
+            let old_team = std::fs::read(&file).unwrap();
+            remove_sam(&mut there);
+            let new_team = std::fs::read(&file).unwrap();
+            if is_team_late {
+                std::fs::write(&file, old_team).unwrap();
+            }
+            action(&mut here);
+            let what = format!("{name}, {is_team_late}");
+            assert!(!is_in_file(dir.path()), "{what}");
+            assert_eq!(here.facts_of(SAM), None, "{what}");
+            here.follow_other_computers();
+            assert!(!is_in_file(dir.path()), "{what}: a look");
+            std::fs::write(&file, new_team).unwrap();
+            here.follow_other_computers();
+            assert_gone(dir.path(), &here, &what);
+        }
+    }
+}
+
+/// Two saves here before the team is read again.
 #[test]
 fn an_entry_written_back_goes_as_soon_as_they_are_found_gone() {
     let (dir, mut here, mut there) = two_computers();
     remove_sam(&mut there);
-    assert!(!is_in_history(dir.path()));
+    assert!(!is_in_file(dir.path()));
     plan(&mut here, Person::Own, d(2025, 2, 1), 70.0);
     plan(&mut here, Person::Own, d(2025, 3, 1), 60.0);
     read_clock_on(&mut here, d(2025, 1, 16));
@@ -210,10 +235,24 @@ fn an_entry_written_back_goes_as_soon_as_they_are_found_gone() {
     assert_eq!(here.notices.text(), None);
 }
 
-/// Kim is added on the other computer and gets two changes. The history is synced first, and this
+/// The team is saved and the entry cannot be deleted yet: each look tries it again.
+#[test]
+fn a_removal_whose_entry_could_not_be_deleted_is_tried_again() {
+    let (dir, mut here, _) = two_computers();
+    while_locked(dir.path(), FACTS, || remove_sam(&mut here));
+    assert!(here.team_settings.members.is_empty());
+    let told = here.notices.text().unwrap();
+    assert!(told.starts_with("Failed to save employment.json"), "{told}");
+    assert!(is_in_file(dir.path()));
+    here.follow_other_computers();
+    assert_gone(dir.path(), &here, "a look");
+    assert_eq!(here.notices.text(), None);
+}
+
+/// Kim is added on the other computer and gets two changes. The facts are synced first, and this
 /// app saves its own before the team file is there.
 #[test]
-fn a_history_that_arrives_before_the_team_file_is_kept() {
+fn facts_that_arrive_before_the_team_file_are_kept() {
     let kim = Person::Member(10);
     for is_restarted in [false, true] {
         let (dir, mut here, mut there) = two_computers();
@@ -225,7 +264,7 @@ fn a_history_that_arrives_before_the_team_file_is_kept() {
         plan(&mut there, kim, d(2025, 1, 10), 80.0);
         plan(&mut there, kim, d(2025, 6, 1), 60.0);
         let new_team = std::fs::read(&file).unwrap();
-        let entry = json(dir.path(), HISTORY)["members"]["10"].clone();
+        let entry = json(dir.path(), FACTS)["members"]["10"].clone();
 
         std::fs::write(&file, old_team).unwrap();
         if is_restarted {
@@ -234,20 +273,19 @@ fn a_history_that_arrives_before_the_team_file_is_kept() {
         for month in [2, 3] {
             send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Stats)));
             plan(&mut here, Person::Own, d(2025, month, 1), 70.0);
-            let kept = &json(dir.path(), HISTORY)["members"]["10"];
+            let kept = &json(dir.path(), FACTS)["members"]["10"];
             assert_eq!(*kept, entry, "restarted {is_restarted}");
         }
         assert!(here.team_settings.member(10).is_none());
 
         std::fs::write(&file, new_team).unwrap();
         send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Stats)));
-        let changes = &here.person_pensum(kim).unwrap().pensum.changes;
+        let changes = &here.facts_of(kim).unwrap().pensum.changes;
         let shares: Vec<_> = changes
             .iter()
             .map(|(&day, change)| (day, change.percentage.share()))
             .collect();
         assert_eq!(shares, [(d(2025, 1, 10), 0.8), (d(2025, 6, 1), 0.6)]);
-        assert_eq!(here.pensum_changed_outside(kim), None);
     }
 }
 
@@ -267,21 +305,25 @@ fn a_team_file_that_cannot_be_read_removes_nobody() {
                 assert!(here.team_settings.members.is_empty());
             }
             read_clock_on(&mut here, d(2025, 1, 16));
-            for month in [2, 3] {
-                plan(&mut here, Person::Own, d(2025, month, 1), 70.0);
-                let sam = &json(dir.path(), HISTORY)["members"]["9"];
-                let share = &sam["changes"]["2025-01-10"]["percentage"];
+            for percent in [70.0, 60.0] {
+                let percentage = pct(percent);
+                drop(
+                    here.change_facts(Person::Own, |own| own.pensum = Pensum::constant(percentage)),
+                );
+                let sam = &json(dir.path(), FACTS)["members"]["9"];
+                let share = &sam["pensum"]["changes"]["2025-01-10"]["percentage"];
                 assert_eq!(*share, 0.6, "{damage:?} {is_restarted}");
             }
         }
     }
 }
 
-/// A half synced history file is not written over because somebody is gone.
+/// A half synced file is not written over because somebody is gone, and their entry in one that
+/// arrives later stays there and counts nowhere.
 #[test]
-fn a_history_that_cannot_be_read_waits() {
+fn a_file_that_cannot_be_read_waits() {
     let (dir, mut here, mut there) = two_computers();
-    let file = dir.path().join(HISTORY);
+    let file = dir.path().join(FACTS);
     // With Sam, as a computer that did not know of the removal writes it.
     let synced = std::fs::read_to_string(&file).unwrap();
     remove_sam(&mut there);
@@ -292,26 +334,20 @@ fn a_history_that_cannot_be_read_waits() {
     assert_eq!(left, half_of(&synced));
     std::fs::write(&file, &synced).unwrap();
     send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Stats)));
-    assert_gone(dir.path(), &here, "later");
-
-    // Done once: an entry that arrives afterwards is of somebody who was added again.
-    edit(dir.path(), HISTORY, |history| {
-        history["members"]["9"] = serde_json::json!({ "initial": 0.7, "mirrored": 0.7 });
-    });
-    send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Stats)));
     plan(&mut here, Person::Own, d(2025, 2, 1), 70.0);
-    assert!(is_in_history(dir.path()));
+    assert!(is_in_file(dir.path()));
+    assert!(here.team_settings.members.is_empty());
 }
 
-/// Removed here while the history cannot be used: the entry goes once it can be.
+/// Removed here while the facts cannot be used: the entry goes once it can be.
 #[test]
-fn a_member_removed_without_a_usable_history_leaves_it_later() {
+fn a_member_removed_without_usable_facts_leaves_them_later() {
     let (dir, _, _) = two_computers();
-    let file = dir.path().join(HISTORY);
+    let file = dir.path().join(FACTS);
     let synced = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, half_of(&synced)).unwrap();
     let mut here = started(dir.path());
-    assert!(!here.has_usable_history());
+    assert!(!here.has_usable_facts());
     remove_sam(&mut here);
     std::fs::write(&file, synced).unwrap();
     act(&mut here, PensumMsg::TryAgain);

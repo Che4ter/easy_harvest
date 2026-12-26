@@ -344,12 +344,12 @@ impl EasyHarvest {
         self.cached_project_options = self.favorites.sorted_options(&self.assignments);
     }
 
-    /// The day target of the shown date for the shown person.
+    /// The day target of the shown date for the shown person; none while their pensum is not known.
     pub(super) fn recompute_expected_hours(&mut self) {
         let date = self.current_date;
-        self.cached_expected_hours = self
-            .work_hours(self.shown_person())
-            .target(date, &swiss_public_holidays(date.year()));
+        let hours = self.work_hours(self.shown_person());
+        self.cached_expected_hours =
+            hours.map(|hours| hours.target(date, &swiss_public_holidays(date.year())));
     }
 
     /// Loads the entries that count for the manual budgets of the shown year. Without a budget there

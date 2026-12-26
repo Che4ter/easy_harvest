@@ -4,9 +4,9 @@
 
 use super::{SetupReason, SetupStep, Since, StartForm};
 use crate::app::{EasyHarvest, Message, Page, Person, Task};
+use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::carryover::YearStart;
 use easy_harvest_core::state::cache::CacheOwner;
-use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 
 /// Whose carryovers the app has.
@@ -55,7 +55,9 @@ impl EasyHarvest {
 
     /// Whether the bar about a missing start day is shown.
     pub(crate) fn asks_for_start(&self) -> bool {
-        self.settings.first_work_day.is_none()
+        // While nothing is known of them their start day can be on its way too.
+        let own = self.facts_of(Person::Own);
+        own.is_some_and(|own| own.first_work_day.is_none())
             && !self.setup.is_question_closed
             && self.can_open_question()
     }
@@ -75,9 +77,9 @@ impl EasyHarvest {
     /// before, otherwise the one in which a version that notes it ran for the first time.
     pub(super) fn start_year_to_ask(&self) -> i32 {
         let this = self.now.date().year();
-        let own = self.employment_of(Person::Own);
+        let own = self.facts_of(Person::Own);
         let has_figure = |year| {
-            let figures = own.as_ref().map(|own| &own.figures);
+            let figures = own.map(|own| &own.figures);
             figures.is_some_and(|figures| figures.contains_key(&year))
         };
         let mut known = [this, this - 1].into_iter();
@@ -181,7 +183,7 @@ impl EasyHarvest {
 
     /// The text beside "Counts from" in the settings. The figures of another person are not kept.
     pub(crate) fn start_day_text(&self) -> &'static str {
-        if self.settings.first_work_day.is_some() || self.has_figures_of_another() {
+        if self.first_work_day(Person::Own).is_some() || self.has_figures_of_another() {
             "The day you started, or 1 January of the year from which the app shall count."
         } else {
             "The day you started, or 1 January of the year from which the app shall count. 1 January keeps what is carried into that year. You can change or delete it under Carryover below."
@@ -200,7 +202,7 @@ impl EasyHarvest {
     fn open_question(&mut self, form: StartForm) {
         self.fill_work();
         self.setup.start = form;
-        self.setup.replaced_start = self.settings.first_work_day;
+        self.setup.replaced_start = self.first_work_day(Person::Own);
         self.setup.reason = SetupReason::StartDay;
         self.setup.step = Some(SetupStep::Start);
         self.setup.opened_on = Some(std::mem::replace(&mut self.page, Page::Settings));
@@ -219,7 +221,7 @@ impl EasyHarvest {
 
     /// Whether another computer has saved a start day since the pages were opened.
     pub(super) fn is_question_answered(&self) -> bool {
-        self.is_start_question() && self.settings.first_work_day != self.setup.replaced_start
+        self.is_start_question() && self.first_work_day(Person::Own) != self.setup.replaced_start
     }
 
     /// After each message: closes the pages when another computer has answered, and forgets the

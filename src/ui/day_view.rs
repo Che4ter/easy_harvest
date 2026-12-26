@@ -121,16 +121,6 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let worked_h = work_day.worked_hours(state.now_stamp, &state.zone);
     let phase = work_day.phase();
 
-    // Bar target: at least `expected`, or all worked time and vacation if longer.
-    let target = (worked_h + booked - booked_work).max(expected);
-    let share_of_target = |hours: f64| {
-        if target > 0.0 {
-            (hours / target).min(1.0)
-        } else {
-            1.0
-        }
-    };
-
     // Left label: how long you've actually been working.
     let (worked_text, font, worked_color) = if phase == WorkPhase::NotStarted {
         ("Not started".to_owned(), FONT_REGULAR, TEXT_MUTED)
@@ -146,15 +136,20 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     let labels = row![worked_label, Space::new().width(Length::Fill), right_label,]
         .align_y(Alignment::Center);
 
-    strip(
-        column![
-            labels,
-            // The tick is the daily target, where more than that is worked.
-            progress_bar_with_marker(share_of_target(booked), color, share_of_target(expected), 6)
-        ]
-        .spacing(ITEM_GAP),
-    )
-    .into()
+    let bar = expected.map(|expected| {
+        // At least `expected`, or all worked time and vacation if longer.
+        let target = (worked_h + booked - booked_work).max(expected);
+        let share_of_target = |hours: f64| {
+            if target > 0.0 {
+                (hours / target).min(1.0)
+            } else {
+                1.0
+            }
+        };
+        // The tick is the daily target, where more than that is worked.
+        progress_bar_with_marker(share_of_target(booked), color, share_of_target(expected), 6)
+    });
+    strip(column![labels, bar].spacing(ITEM_GAP)).into()
 }
 
 /// What the booked hours are against the worked ones, and the colour of the text and the bar.

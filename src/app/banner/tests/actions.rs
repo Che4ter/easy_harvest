@@ -111,9 +111,9 @@ fn a_start_day_of_one_member_leaves_the_line_about_another() {
     assert_eq!(lines(&app).len(), 2, "two members");
 }
 
-/// A folder in the place of the history file, which cannot be written then.
-fn with_history_blocked(app: &mut EasyHarvest, act: impl FnOnce(&mut EasyHarvest)) {
-    let file = app.settings.data_dir.join("pensum_history.json");
+/// A folder in the place of the facts file, which cannot be written then.
+fn with_facts_blocked(app: &mut EasyHarvest, act: impl FnOnce(&mut EasyHarvest)) {
+    let file = app.settings.data_dir.join("employment.json");
     let aside = app.settings.data_dir.join("aside.json");
     std::fs::rename(&file, &aside).unwrap();
     std::fs::create_dir(&file).unwrap();
@@ -122,14 +122,15 @@ fn with_history_blocked(app: &mut EasyHarvest, act: impl FnOnce(&mut EasyHarvest
     std::fs::rename(&aside, &file).unwrap();
 }
 
-/// A change of the history that the app makes by itself.
+/// A change of the facts that the app makes by itself.
 fn upkeep(app: &mut EasyHarvest, month: u32) {
-    app.change_history_or_warn(|history| {
-        let own = history.own.as_mut().unwrap();
+    let saved = app.save_facts(crate::app::pensum::Changer::App, |facts| {
+        let own = facts.own.as_mut().unwrap();
         let percentage = Percentage::new(0.5).unwrap();
         let day = Date::new(2025, month, 1).unwrap();
         own.pensum.changes.insert(day, PensumChange { percentage });
     });
+    app.warn_facts_not_saved(&saved, crate::app::pensum::Changer::App);
 }
 
 fn delete(app: &mut EasyHarvest, month: u32) {
@@ -144,7 +145,7 @@ fn a_change_of_the_user_that_was_not_saved_is_told_until_a_change_of_theirs_is_s
     let mut app = connected(dir.path(), NOBODY);
     upkeep(&mut app, 2);
     upkeep(&mut app, 3);
-    with_history_blocked(&mut app, |app| delete(app, 2));
+    with_facts_blocked(&mut app, |app| delete(app, 2));
     let failed = lines(&app);
     assert_eq!(failed.len(), 1, "{failed:?}");
     upkeep(&mut app, 4);
@@ -158,7 +159,7 @@ fn what_the_app_could_not_save_by_itself_is_over_with_a_change_of_the_user() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     upkeep(&mut app, 2);
-    with_history_blocked(&mut app, |app| upkeep(app, 3));
+    with_facts_blocked(&mut app, |app| upkeep(app, 3));
     assert_eq!(lines(&app).len(), 1);
     delete(&mut app, 2);
     assert_eq!(app.notices.text(), None);

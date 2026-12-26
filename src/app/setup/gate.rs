@@ -141,7 +141,6 @@ impl PensumMsg {
             | Self::DeleteAsk(..)
             | Self::DeleteCancel
             | Self::Delete(..)
-            | Self::IgnoreOutside(_)
             | Self::BookingsRead(..)
             | Self::ReadBookingsAgain(_)
             | Self::CorrectBookings(_)

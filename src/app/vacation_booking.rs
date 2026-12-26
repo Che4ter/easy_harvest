@@ -9,7 +9,6 @@ use super::{
 use crate::app::Topic;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::{ROUNDING_HOURS, WorkHours};
-use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::HarvestClient;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,10 +40,10 @@ pub(super) struct DayRule<'a> {
 
 impl<'a> DayRule<'a> {
     /// The rule for the signed-in user's own booking.
-    pub(super) fn new(settings: &Settings, hours: &'a WorkHours, full_day: bool) -> Self {
+    pub(super) fn new(first_work_day: Option<Date>, hours: &'a WorkHours, full_day: bool) -> Self {
         Self {
             hours,
-            first_work_day: settings.first_work_day,
+            first_work_day,
             full_day,
         }
     }
@@ -340,8 +339,8 @@ impl EasyHarvest {
     pub(crate) fn planned_vacation(&self) -> Option<PlannedVacation> {
         let form = self.vacation.form.as_ref()?;
         let (from, to) = form.range()?;
-        let hours = self.work_hours(Person::Own);
-        let rule = DayRule::new(&self.settings, &hours, form.full_day);
+        let hours = self.work_hours(Person::Own)?;
+        let rule = DayRule::new(self.first_work_day(Person::Own), &hours, form.full_day);
         let days = days_to_book(from, to, self.vacation.year, &rule).ok()?;
         Some(PlannedVacation {
             days: days.iter().map(|day| hours.days(day.hours, day.date)).sum(),
@@ -351,13 +350,14 @@ impl EasyHarvest {
     }
 
     /// The labels of the "Full day" and "Half day" buttons: with hours only for a single date
-    /// that is booked, because the days of a range can differ.
+    /// that is booked, because the days of a range can differ, and while the pensum is known.
     pub(crate) fn day_type_labels(&self) -> (String, String) {
         let range = self.vacation.form.as_ref().and_then(VacationForm::range);
         let hours = self.work_hours(Person::Own);
         let label = |name: &str, full_day| {
             let booked = range.filter(|(from, to)| from == to).and_then(|(day, _)| {
-                let rule = DayRule::new(&self.settings, &hours, full_day);
+                let rule =
+                    DayRule::new(self.first_work_day(Person::Own), hours.as_ref()?, full_day);
                 days_to_book(day, day, self.vacation.year, &rule).ok()
             });
             match booked.as_deref() {

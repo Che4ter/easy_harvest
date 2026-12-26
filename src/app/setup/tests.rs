@@ -13,12 +13,14 @@ use crate::app::harvest_stub::{
 use crate::app::leaving::tests::download;
 use crate::app::pensum::tests::{d, old_folder};
 use crate::app::startup::{load_token, setup_start};
+use crate::app::tests::known::own_in;
 use crate::app::{
     Clock, ConnectMsg, HarvestClient, NavMsg, PensumMsg, Person, SettingsMsg, TeamMsg,
     UnsubmittedMsg, load_start,
 };
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
+use easy_harvest_core::state::employment::FigureOrigin;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::{Date, Time, Timestamp, Zone};
 use easy_harvest_store::settings as settings_file;
@@ -37,6 +39,7 @@ mod people;
 mod question;
 mod second_computer;
 mod stored_token;
+mod two_files;
 mod work_page;
 
 /// The width of the card of the setup.
@@ -51,7 +54,12 @@ pub(in crate::app) fn open_work(app: &mut EasyHarvest) {
     app.page = Page::Settings;
     app.open_work_page();
     // Who has none is asked for it on the page after this one.
-    app.settings.first_work_day.get_or_insert(d(2025, 1, 1));
+    let day = d(2025, 1, 1);
+    if app.has_no_own_pensum() {
+        app.settings.old_first_work_day.get_or_insert(day);
+    } else if app.has_usable_facts() {
+        app.own_mut().first_work_day.get_or_insert(day);
+    }
     app.setup.task = TaskChoice::NotInTheList;
 }
 
@@ -117,8 +125,8 @@ fn booked(hours: &WorkHours, start: Date, end: Date, days_off: usize) -> Vec<(Da
 }
 
 /// A computer of Chell with its own pointer file and credential store.
-struct Computer {
-    root: tempfile::TempDir,
+pub(in crate::app) struct Computer {
+    pub(in crate::app) root: tempfile::TempDir,
     store: MemoryStore,
     url: String,
     log: Log,
@@ -129,7 +137,7 @@ struct Computer {
 }
 
 impl Computer {
-    fn new() -> Self {
+    pub(in crate::app) fn new() -> Self {
         Self::with(
             vec![accounts(&[SCIENCE])],
             vec![tasks(&[(1, "Testing"), (7, "Vacation")])],
@@ -196,7 +204,7 @@ impl Computer {
             .collect()
     }
 
-    fn connected(self) -> Self {
+    pub(in crate::app) fn connected(self) -> Self {
         Self {
             store: MemoryStore::with_token(TOKEN),
             ..self
@@ -205,7 +213,7 @@ impl Computer {
 
     /// The app right after a start with the data folder `dir`, before anything is asked for.
     /// `is_chosen` is whether the pointer names it.
-    fn begin(&self, dir: &Path, is_chosen: bool) -> EasyHarvest {
+    pub(in crate::app) fn begin(&self, dir: &Path, is_chosen: bool) -> EasyHarvest {
         let bootstrap = BootstrapConfig {
             data_dir: dir.to_path_buf(),
         };
@@ -235,7 +243,7 @@ impl Computer {
     }
 
     /// The app after a start, with everything that follows from it.
-    async fn start(&self, dir: &Path, is_chosen: bool) -> EasyHarvest {
+    pub(in crate::app) async fn start(&self, dir: &Path, is_chosen: bool) -> EasyHarvest {
         let mut app = self.begin(dir, is_chosen);
         if app.is_setup_open() {
             let task = app.resume_setup();
@@ -249,7 +257,7 @@ impl Computer {
     }
 
     /// The setup of somebody new up to the page with the values, in the folder `dir`.
-    async fn at_work(&self, dir: &Path) -> EasyHarvest {
+    pub(in crate::app) async fn at_work(&self, dir: &Path) -> EasyHarvest {
         let mut app = self.start(&self.root.path().join("default"), false).await;
         choose(&mut app, dir).await;
         connect(&mut app).await;
@@ -258,7 +266,7 @@ impl Computer {
     }
 }
 
-async fn send(app: &mut EasyHarvest, msg: SetupMsg) {
+pub(in crate::app) async fn send(app: &mut EasyHarvest, msg: SetupMsg) {
     run(app, Message::Setup(msg)).await;
 }
 
@@ -303,7 +311,7 @@ async fn say_before(app: &mut EasyHarvest, overtime: &str, vacation: &str) {
 }
 
 /// Confirms the values, counts from `day` with nothing brought along, and ends the setup.
-async fn finish_from(app: &mut EasyHarvest, day: &str) {
+pub(in crate::app) async fn finish_from(app: &mut EasyHarvest, day: &str) {
     for msg in [
         SetupMsg::FitsMe,
         SetupMsg::Since(Since::ThisYear),
@@ -351,12 +359,12 @@ fn files(dir: &Path) -> BTreeMap<String, String> {
     found
 }
 
-/// 60 % from March 2027, as another computer writes it into the history. Returns the whole file.
+/// 60 % from March 2027, as another computer writes it into the facts. Returns the whole file.
 fn plan_60_percent(dir: &Path) -> serde_json::Value {
-    let file = dir.join("pensum_history.json");
+    let file = dir.join("employment.json");
     let text = std::fs::read_to_string(&file).unwrap();
     let mut history: serde_json::Value = serde_json::from_str(&text).unwrap();
-    history["own"]["changes"]["2027-03-01"] = serde_json::json!({ "percentage": 0.6 });
+    history["own"]["pensum"]["changes"]["2027-03-01"] = serde_json::json!({ "percentage": 0.6 });
     std::fs::write(file, history.to_string()).unwrap();
     history
 }
@@ -412,7 +420,7 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
     assert_eq!((app.page.clone(), app.notices.text()), (Page::Day, None));
     let saved = settings_file::read(&dir).unwrap();
     assert_eq!(saved.account_id, "10254");
-    assert_eq!(saved.first_work_day, Some(d(2026, 7, 1)));
+    assert_eq!(own_in(&dir).first_work_day, Some(d(2026, 7, 1)));
     assert_eq!(saved.holiday_task_ids, [7]);
     assert!(saved.midnight_split_since.is_some());
 
@@ -429,7 +437,7 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
 
     let app = computer.begin(&dir, true);
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
-    assert_eq!(app.pensum_today(Person::Own).share(), 0.8);
+    assert_eq!(app.known_pensum(Person::Own).share(), 0.8);
     assert_eq!(app.notices.text(), None);
     assert_tabs(&app, true).await;
 }

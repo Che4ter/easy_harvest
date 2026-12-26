@@ -214,7 +214,7 @@ pub(super) fn chosen(answer: button::Button<'_, Message>) -> button::Button<'_, 
 }
 
 fn work(state: &EasyHarvest) -> Element<'_, Message> {
-    let is_changing = state.setup.is_changing;
+    let is_changing = state.setup.is_changing();
     let work = state.work();
     let values = if is_changing {
         fields(state)
@@ -401,7 +401,7 @@ fn check(state: &EasyHarvest) -> Element<'_, Message> {
         connected_as(state),
         problem.map(|problem| caption(problem).color(WARNING)),
         state
-            .history_notice_here()
+            .facts_notice_here()
             .map(|notice| caption(notice).color(WARNING)),
         column(sentences.map(|line| sentence(line).into())).spacing(ITEM_GAP),
         state.known_start().map(sentence),

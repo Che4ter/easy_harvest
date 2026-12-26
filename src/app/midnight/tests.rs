@@ -230,23 +230,18 @@ fn startup_reports_a_failed_settings_save() {
     let stores = startup_at_jan13(dir.path());
     mode(0o700);
     let text = stores.notices.text().unwrap_or_default();
-    // The number of the folder could not be written either.
-    let lines: Vec<_> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "{text}");
-    let of_file = |line: &str, what: &str| {
-        let begin = format!("Failed to save {what}: ");
-        line.starts_with(&begin) && line.contains("Permission denied")
-    };
-    assert!(of_file(lines[0], "schema.json"), "{text}");
-    assert!(of_file(lines[1], "settings"), "{text}");
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.starts_with("Failed to save settings: "), "{text}");
+    assert!(text.contains("Permission denied"), "{text}");
 }
 
 #[test]
 fn a_split_never_writes_settings() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = started_jan14(dir.path());
-    app.start_with_loaded_history();
+    app.start_with_loaded_facts();
     app.settings.midnight_split_since = None;
+    app.save_settings().unwrap();
     let before = std::fs::read(dir.path().join("settings.json")).unwrap();
     app.work_day_edit.edit_mode = true;
     app.clock = fixed(JAN15_0030);
@@ -922,7 +917,7 @@ fn a_hidden_window_still_reads_the_clock() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = asleep_over_midnight(dir.path());
     app.window.visible = false;
-    app.settings.first_work_day = Some(d(2024, 1, 1));
+    app.own_mut().first_work_day = Some(d(2024, 1, 1));
     tick(&mut app);
     assert_eq!(app.current_date, d(2025, 1, 15));
     assert_eq!(

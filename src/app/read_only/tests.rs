@@ -133,7 +133,6 @@ fn pensum() -> (Vec<PensumMsg>, Vec<PensumMsg>) {
             PensumMsg::Delete(..) => PensumMsg::Delete(OWN, day()),
             PensumMsg::TryAgain => PensumMsg::TryAgain,
             PensumMsg::StartNew => PensumMsg::StartNew,
-            PensumMsg::IgnoreOutside(_) => PensumMsg::IgnoreOutside(OWN),
             PensumMsg::BookingsRead(..) => PensumMsg::BookingsRead(OWN, 1, Err(text())),
             PensumMsg::ReadBookingsAgain(_) => PensumMsg::ReadBookingsAgain(OWN),
             PensumMsg::CorrectionStep(..) => {

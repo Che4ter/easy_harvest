@@ -71,7 +71,7 @@ async fn an_answer_of_another_computer_loads_the_page_before() {
     let dir = computer.root.path().join("Portal");
     let mut app = question_before_the_user(&mut computer, &dir, &Page::Day, false).await;
     assert_eq!(app.day_loaded, None);
-    app.settings.first_work_day = Some(d(2024, 5, 1));
+    app.own_mut().first_work_day = Some(d(2024, 5, 1));
     run(&mut app, Message::Setup(SetupMsg::Since(Since::Before))).await;
     assert_eq!((app.setup.step, &app.page), (None, &Page::Day));
     assert!(is_loaded(&app));

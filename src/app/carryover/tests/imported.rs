@@ -249,11 +249,11 @@ async fn behind_a_typed_figure_only_a_change_that_lasts_is_named() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = with_figures(dir.path()).await;
         for who in BOTH {
-            let mut known = app.employment_of(who).unwrap();
+            let mut known = app.facts_of(who).unwrap().clone();
             let mut figure = known.figures[&2024];
             figure.origin = FigureOrigin::Typed;
             known.figures.insert(2023, figure);
-            assert!(app.store_employment(who, &known));
+            assert!(app.store_known(who, &known));
         }
         (change.first)(&mut app);
         app.notices.clear();
@@ -283,7 +283,7 @@ async fn without_a_figure_that_was_taken_over_no_change_is_named() {
 async fn a_pensum_that_ends_before_the_start_day_is_not_named() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_figures(dir.path()).await;
-    let mut known = app.employment_of(Person::Own).unwrap();
+    let mut known = app.facts_of(Person::Own).unwrap().clone();
     let now = known.pensum.at(d(2021, 1, 1));
     for (date, percentage) in [(d(2020, 3, 1), pct(30.0)), (d(2020, 9, 1), now)] {
         known
@@ -291,9 +291,9 @@ async fn a_pensum_that_ends_before_the_start_day_is_not_named() {
             .changes
             .insert(date, PensumChange { percentage });
     }
-    assert!(app.store_employment(Person::Own, &known));
+    assert!(app.store_known(Person::Own, &known));
     act(&mut app, PensumMsg::Delete(Person::Own, d(2020, 3, 1)));
-    let left = app.person_pensum(Person::Own).unwrap().pensum.changes.len();
+    let left = app.facts_of(Person::Own).unwrap().pensum.changes.len();
     assert_eq!((left, app.notices.text()), (1, None));
 }
 
@@ -319,8 +319,8 @@ async fn the_line_about_the_full_time_week_names_only_those_who_are_left() {
 async fn without_a_start_day_the_line_asks_for_the_right_figure() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = with_figures(dir.path()).await;
-    app.settings.first_work_day = None;
-    app.team_settings.members[0].first_work_day = None;
+    app.own_mut().first_work_day = None;
+    app.member_facts(0).first_work_day = None;
     assert!(app.save_settings_or_warn() && app.save_team_or_warn());
     app.follow_own_booking(d(2023, 3, 1));
     let own = format!(
@@ -407,17 +407,18 @@ async fn recalculating_all_replaces_every_one_but_that_of_the_first_year() {
             who,
             &[2022, 2023, 2025].map(|year| (year, (9.0, 9.0))),
         );
-        let mut known = app.employment_of(who).unwrap();
+        let mut known = app.facts_of(who).unwrap().clone();
         let typed = Figure {
             origin: FigureOrigin::Typed,
             vacation: CarriedVacation::Days(2.0),
             overtime_hours: 4.0,
         };
         known.figures.insert(2024, typed);
-        assert!(app.store_employment(who, &known));
+        assert!(app.store_known(who, &known));
         run(&mut app, reset).await;
         assert_carried_into_all(&app, who, [(9.0, 9.0), (9.0, 10.0), (2.0, 4.0), (2.0, 5.0)]);
-        assert!(old_field(&app, who)[&2024].is_user_defined);
+        let kept = app.facts_of(who).unwrap().figures[&2024];
+        assert_eq!(kept.origin, FigureOrigin::Typed);
     }
 }
 
@@ -442,8 +443,8 @@ async fn a_start_day_after_1_january_removes_the_one_into_its_year() {
     for (day, into_2024) in [("01.03.2024", (0.0, 0.0)), ("01.01.2024", KEPT)] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = with_figures(dir.path()).await;
-        app.settings.first_work_day = None;
-        app.team_settings.members[0].first_work_day = None;
+        app.own_mut().first_work_day = None;
+        app.member_facts(0).first_work_day = None;
         assert!(app.save_settings_or_warn() && app.save_team_or_warn());
         save_profile(&mut app, |form| form.first_work_day_input = day.into());
         app.team.first_work_day_inputs.insert(9, day.into());
@@ -452,7 +453,7 @@ async fn a_start_day_after_1_january_removes_the_one_into_its_year() {
             assert_carried(&app, who, 2024, into_2024.0, into_2024.1);
             assert_carried(&app, who, 2025, KEPT.0, KEPT.1);
             // One that is carried into a 1 January entered for the first time counts as entered.
-            let known = app.employment_of(who).unwrap();
+            let known = app.facts_of(who).unwrap().clone();
             let origin = known.figures.get(&2024).map(|figure| figure.origin);
             let is_kept = into_2024 == KEPT;
             assert_eq!(origin, is_kept.then_some(FigureOrigin::Typed), "{who:?}");
@@ -472,4 +473,69 @@ async fn the_same_figure_typed_again_is_no_change() {
     assert_eq!(app.notices.text(), None);
     type_in_form(&mut app, 2022, "-2", "9");
     assert!(app.notices.text().is_some());
+}
+
+/// This computer has not looked at the folder since the other one entered it.
+#[tokio::test]
+async fn recalculating_all_leaves_a_figure_that_was_typed_elsewhere_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, _) = one_hour_more(25);
+    let [mut here, mut there] = super::two_computers::two_computers(dir.path(), &url).await;
+    take_over(&mut here, Person::Own, &[(2024, KEPT), (2025, KEPT)]);
+    look(&mut there).await;
+    type_in_form(&mut there, 2024, "2", "77");
+    here.on_carryover_reset(Person::Own);
+    for app in [&mut here, &mut there] {
+        look(app).await;
+        assert_carried(app, Person::Own, 2024, 2.0, 77.0);
+        assert_carried(app, Person::Own, 2025, 2.0, 78.0);
+    }
+}
+
+/// It counts in its own year only, so no later figure misses it.
+#[tokio::test]
+async fn deleting_one_before_the_start_day_names_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_figures(dir.path()).await;
+    for who in BOTH {
+        take_over(&mut app, who, &[(2020, KEPT), (2022, KEPT), (2024, KEPT)]);
+        delete(&mut app, who, 2020);
+        assert!(!app.facts_of(who).unwrap().figures.contains_key(&2020));
+        assert_eq!(app.notices.text(), None, "{who:?}");
+        delete(&mut app, who, 2022);
+        assert!(app.notices.text().is_some(), "{who:?}");
+        app.notices.clear();
+    }
+}
+
+/// The user and two members, all with what v1.13.0 had: the figures of [`super::late_files`], and
+/// for Wheatley a zero that it wrote after a failed request.
+#[tokio::test]
+async fn everybody_is_taken_over_at_the_first_start_without_a_question() {
+    let url = super::late_files::harvest();
+    let dir = super::late_files::old_folder(&url);
+    edit_file(dir.path(), "team_settings.json", |team| {
+        let mut wheatley = team["members"][0].clone();
+        wheatley["harvest_user_id"] = 7.into();
+        wheatley["display_name"] = "Wheatley".into();
+        wheatley["carryover"]["2024"] = serde_json::json!({
+            "holiday_hours": 0.0, "overtime_hours": 0.0, "is_user_defined": false
+        });
+        team["members"].as_array_mut().unwrap().push(wheatley);
+    });
+    let app = super::late_files::started(dir.path(), &url, d(2025, 1, 15)).await;
+    assert_eq!((app.setup.step, app.notices.text()), (None, None));
+    let wheatley = Person::Member(7);
+    for who in [Person::Own, SAM, wheatley] {
+        for year in [2022, 2023, 2024, 2025] {
+            if (who, year) != (wheatley, 2024) {
+                assert_carried(&app, who, year, 3.0, f64::from(year - 2000));
+            }
+        }
+        // v1.13.0: the vacation days of a year and what is carried into this one.
+        let days = app.year_inputs(who, 2025).unwrap().entitlement;
+        assert!((days - 28.0).abs() < 1e-9, "{who:?}: {days}");
+    }
+    // 25 days with 20 taken, and an hour too much.
+    assert_carried(&app, wheatley, 2024, 8.0, 24.0);
 }

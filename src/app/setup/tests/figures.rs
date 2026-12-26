@@ -2,7 +2,7 @@
 
 use super::last_page::UNUSUAL;
 use super::people::{assert_figures, new_person, start_and_compare};
-use super::second_computer::HISTORY;
+use super::second_computer::FACTS;
 use super::*;
 
 /// Goes on with the usual values and enters `day` as the first one.
@@ -89,14 +89,13 @@ async fn somebody_who_has_not_started_yet() {
         begin_on(&mut app, &first.swiss()).await;
         assert_not_shown(&app, UNUSUAL).await;
         assert_figures(start_and_compare(&mut app).await, 0.0, days);
-        let saved = settings_file::read(&dir).unwrap();
-        assert_eq!(saved.first_work_day, Some(first));
+        assert_eq!(own_in(&dir).first_work_day, Some(first));
     }
 }
 
-/// The settings are lost. The history knows 100 % until June and 60 % since, and 4 h were paid out.
+/// The settings are lost. The facts know 100 % until June and 60 % since, and 4 h were paid out.
 #[tokio::test]
-async fn a_history_with_another_pensum_before_and_an_adjustment() {
+async fn facts_with_another_pensum_before_and_an_adjustment() {
     let computer = Computer::new();
     let mut entries = booked(&hours(41.0, 100.0), d(2026, 1, 1), d(2026, 6, 30), 0);
     entries.extend(booked(
@@ -108,8 +107,8 @@ async fn a_history_with_another_pensum_before_and_an_adjustment() {
     computer.book(entries);
     let dir = computer.root.path().join("Portal");
     std::fs::create_dir(&dir).unwrap();
-    let history = r#"{"own":{"initial":1.0,"changes":{"2026-07-01":{"percentage":0.6}},"mirrored":0.6},"members":{}}"#;
-    std::fs::write(dir.join(HISTORY), history).unwrap();
+    let history = r#"{"own":{"pensum":{"initial":1.0,"changes":{"2026-07-01":{"percentage":0.6}}},"vacation_days_per_year":{"initial":25,"changes":{}},"figures":{}},"members":{}}"#;
+    std::fs::write(dir.join(FACTS), history).unwrap();
     super::last_page::write_adjustment(&dir, -4.0);
     let default = computer.root.path().join("default");
     let mut app = computer.start(&default, false).await;

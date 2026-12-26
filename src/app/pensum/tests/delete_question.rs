@@ -67,7 +67,7 @@ pub(super) fn lists() -> [List; 8] {
             button: "\u{d7}",
             entry: |id| ListEntry::Carryover(carried_into(id)),
             delete: |id| Message::Settings(SettingsMsg::CarryoverDelete(carried_into(id))),
-            left: |app| app.settings.carryover.len(),
+            left: |app| app.facts_of(Person::Own).unwrap().figures.len(),
         },
         List {
             name: "carryovers of a member",
@@ -76,7 +76,7 @@ pub(super) fn lists() -> [List; 8] {
             button: "\u{d7}",
             entry: |id| ListEntry::Carryover(carried_into(id)),
             delete: |id| Message::Team(TeamMsg::CarryoverDelete(9, carried_into(id))),
-            left: |app| app.team_settings.member(9).unwrap().carryover.len(),
+            left: |app| app.facts_of(SAM).unwrap().figures.len(),
         },
         List {
             name: "planned vacation",
@@ -153,7 +153,7 @@ pub(super) fn opened(dir: &Path, list: &List) -> EasyHarvest {
         easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore,
     >::load(dir)
     .0;
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let extra = &mut entry_mut(history, Person::Own).unwrap().extra_vacation;
         extra.add(2025, 5.0, LONG.into());
         extra.add(2025, 1.0, "cake".into());
@@ -558,7 +558,7 @@ fn it_closes_when_its_entry_is_gone() {
     let question = PensumMsg::DeleteAsk(SAM, ListEntry::PensumChange(change));
     act(&mut app, question);
     assert!(app.pensum.question.is_some());
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let changes = &mut entry_mut(history, SAM).unwrap().pensum.changes;
         changes.clear();
     })
@@ -572,7 +572,7 @@ fn delete_elsewhere(app: &mut EasyHarvest, list: &List, id: u64) {
     let id_of = |a: &OvertimeAdjustment| a.id == id;
     match (list.entry)(id) {
         ListEntry::ExtraVacation(id) => {
-            app.change_history(|history| {
+            app.write_facts_with(|history| {
                 entry_mut(history, Person::Own)
                     .unwrap()
                     .extra_vacation
@@ -589,12 +589,11 @@ fn delete_elsewhere(app: &mut EasyHarvest, list: &List, id: u64) {
             let own = app.overtime_adjustments.adjustments_for_mut(2025);
             own.retain(|a| !id_of(a));
         }
-        ListEntry::Carryover(year) if list.who == SAM => {
-            let sam = app.team_settings.member_mut(9).unwrap();
-            sam.carryover.remove(&year);
-        }
         ListEntry::Carryover(year) => {
-            app.settings.carryover.remove(&year);
+            app.write_facts_with(|facts| {
+                entry_mut(facts, list.who).unwrap().figures.remove(&year);
+            })
+            .unwrap();
         }
         ListEntry::Budget(id) => {
             let own = app.project_tracking.budgets.budgets_for_mut(2025);

@@ -106,9 +106,10 @@ async fn tick(app: &mut EasyHarvest, date: Date, minute: i8) {
 fn folder(first_year: i32) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), NOBODY, first_year);
-    app.settings.first_work_day = Date::new(first_year, 1, 1);
+    app.own_mut().first_work_day = Date::new(first_year, 1, 1);
     easy_harvest_store::settings::save(&app.settings).unwrap();
     assert!(app.save_team_or_warn());
+    app.write_facts();
     dir
 }
 
@@ -393,7 +394,7 @@ async fn a_deletion_that_harvest_refuses_says_nothing_about_the_carryover() {
 async fn before_a_typed_carryover_and_in_this_year_a_booking_changes_no_figure() {
     let (url, _) = harvest(&Late::default());
     let (_dir, mut app) = started_in_2026(&url).await;
-    app.settings.carryover.insert(2025, typed_entry(8.2, 100.0));
+    app.put_old_figure(Person::Own, 2025, typed_entry(8.2, 100.0));
     app.save_settings_or_warn();
     let before = into(&app, Person::Own, 2026);
     for date in [d(OLD.0, OLD.1, OLD.2), d(2023, 5, 2), d(2026, 1, 5)] {

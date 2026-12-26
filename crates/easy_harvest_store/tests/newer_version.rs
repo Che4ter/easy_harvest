@@ -8,8 +8,8 @@ use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::Date;
+use easy_harvest_store::employment::{self, EmploymentFile};
 use easy_harvest_store::io::{LoadProblem, problem_banner};
-use easy_harvest_store::pensum_history::{self, HistoryFile};
 use easy_harvest_store::persistence::WorkDayStore;
 use easy_harvest_store::settings::{self, SettingsFile};
 use easy_harvest_store::tracked::Stored;
@@ -104,14 +104,14 @@ fn settings_with_an_unknown_value_are_left_alone() {
 }
 
 #[test]
-fn a_history_with_an_unknown_value_is_left_alone() {
-    let text = r#"{"own":"full time"}"#;
-    let dir = folder("pensum_history.json", text);
-    let (_, file) = pensum_history::load(dir.path());
-    let HistoryFile::Unusable(LoadProblem::Unreadable(_)) = file else {
+fn facts_with_an_unknown_value_are_left_alone() {
+    let text = r#"{"own":"full time","members":{}}"#;
+    let dir = folder("employment.json", text);
+    let (_, file) = employment::load(dir.path());
+    let EmploymentFile::Unusable(LoadProblem::Unreadable(_)) = file else {
         panic!("{file:?}");
     };
-    assert_untouched(dir.path(), "pensum_history.json", text);
+    assert_untouched(dir.path(), "employment.json", text);
 }
 
 /// The first value it does not know can come before the place where the file breaks off.

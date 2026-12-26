@@ -4,9 +4,7 @@
 use super::super::person::hours_at;
 use super::super::profile::{is_plausible_year, parse_percentage};
 use super::extra_vacation::{ExtraVacationError, ExtraVacationForm};
-use super::{
-    EasyHarvest, HistorySaveError, Message, Page, Person, Task, entry_mut, percentage_text,
-};
+use super::{Changer, EasyHarvest, FactsSaveError, Message, Page, Person, Task, percentage_text};
 use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
 use easy_harvest_core::show::month_name;
 use easy_harvest_core::time::Date;
@@ -54,10 +52,19 @@ pub(super) enum PensumSaveError {
     #[error(transparent)]
     ExtraVacation(#[from] ExtraVacationError),
     #[error("Save failed: {0}")]
-    History(#[from] HistorySaveError),
-    /// Nothing is known of the person while the settings are defaults.
-    #[error("Save your work profile first.")]
-    NoProfile,
+    Facts(#[source] FactsSaveError),
+    /// The user has to do something else first.
+    #[error(transparent)]
+    NobodyKnown(FactsSaveError),
+}
+
+impl From<FactsSaveError> for PensumSaveError {
+    fn from(e: FactsSaveError) -> Self {
+        match e {
+            FactsSaveError::NobodyKnown => Self::NobodyKnown(e),
+            e => Self::Facts(e),
+        }
+    }
 }
 
 /// How a row relates to today. `Display` is the mark beside it.
@@ -108,8 +115,8 @@ pub(crate) enum ListEntry {
     Template(usize),
     /// The team member with everything that is stored of them.
     Member,
-    /// The user's pensum history that is missing: a new one takes its place.
-    MissingHistory,
+    /// The file with the facts that is missing: a new one takes its place.
+    MissingFacts,
 }
 
 /// The form that is open on a list of one person; one at a time.
@@ -383,9 +390,18 @@ impl PensumEffect {
 }
 
 impl EasyHarvest {
+    /// The rows of the list; none while it is not known.
     pub(crate) fn pensum_rows(&self, who: Person) -> Vec<ListedPensum> {
         let first_work_day = self.first_work_day(who);
-        listed(&self.work_hours(who), first_work_day, self.now.date())
+        let hours = self.hours_to_change(who);
+        let rows = hours.map(|hours| listed(&hours, first_work_day, self.now.date()));
+        rows.unwrap_or_default()
+    }
+
+    /// The hours of `who` for what changes their pensum; `None` while nothing can be saved.
+    fn hours_to_change(&self, who: Person) -> Option<WorkHours> {
+        self.facts_of(who)?;
+        self.work_hours(who)
     }
 
     /// The open form of `who`.
@@ -449,15 +465,15 @@ impl EasyHarvest {
         };
         match entry {
             ListEntry::PensumChange(date) => self
-                .person_pensum(who)
-                .is_some_and(|person| person.pensum.changes.contains_key(&date)),
+                .facts_of(who)
+                .is_some_and(|known| known.pensum.changes.contains_key(&date)),
             ListEntry::ExtraVacation(id) => {
                 let year = self.extra_vacation(who).and_then(|list| list.year_of(id));
                 year.is_some_and(|year| who != Person::Own || year == self.vacation.year)
             }
             ListEntry::Adjustment(id) => self.lists_adjustment(who, id),
             ListEntry::Carryover(year) => self
-                .employment_of(who)
+                .facts_of(who)
                 .is_some_and(|known| known.figures.contains_key(&year)),
             ListEntry::DayEntry(id) => self.entries.iter().any(|entry| entry.id == id),
             ListEntry::Booking(id) => {
@@ -472,7 +488,7 @@ impl EasyHarvest {
             }
             ListEntry::Template(place) => place < self.templates.entries.len(),
             ListEntry::Member => member.is_some(),
-            ListEntry::MissingHistory => self.asks_before_new_history(),
+            ListEntry::MissingFacts => self.asks_before_new_facts(),
         }
     }
 
@@ -481,7 +497,7 @@ impl EasyHarvest {
         let Some(PensumEdit::Form(form)) = &self.pensum.edit else {
             return None;
         };
-        let before = self.work_hours(form.who).pensum;
+        let before = self.hours_to_change(form.who)?.pensum;
         let first_work_day = self.first_work_day(form.who);
         let (row, percentage) = form.checked(&before, first_work_day).ok()?;
         let mut after = before.clone();
@@ -495,7 +511,7 @@ impl EasyHarvest {
 
     /// What deleting the pensum change of `who` from `date` on does to the days.
     pub(crate) fn deletion_effect(&self, who: Person, date: Date) -> Option<PensumEffect> {
-        let mut after = self.work_hours(who).pensum;
+        let mut after = self.hours_to_change(who)?.pensum;
         after.changes.remove(&date);
         self.effect_of(who, &after, NO_DAY_CHANGES.to_owned())
     }
@@ -507,7 +523,7 @@ impl EasyHarvest {
             Person::Member(id) => format!("{} works", self.team_settings.member(id)?.display_name),
         };
         let (first_work_day, today) = (self.first_work_day(who), self.now.date());
-        let hours = self.work_hours(who);
+        let hours = self.hours_to_change(who)?;
         Some(PensumEffect::of(
             &hours,
             after,
@@ -526,7 +542,8 @@ impl EasyHarvest {
 
     /// Opens the form for `row`; one that is gone meanwhile only closes what is open.
     pub(super) fn open_pensum_row(&mut self, who: Person, row: Row) {
-        let percentage = row.percentage_in(&self.work_hours(who).pensum);
+        let hours = self.hours_to_change(who);
+        let percentage = hours.and_then(|hours| row.percentage_in(&hours.pensum));
         self.pensum.edit = percentage.map(|p| PensumEdit::Form(PensumForm::of_row(who, row, p)));
     }
 
@@ -582,21 +599,19 @@ impl EasyHarvest {
         if !self.is_still_in_team_or_warn(who) {
             return Ok(Task::none());
         }
-        let before = self.work_hours(who);
+        // The list can have changes of another computer that nobody has looked at yet.
+        self.facts_before_save(Changer::User)?;
+        let before = self.hours_to_change(who);
+        let before = before.ok_or_else(|| self.no_entry(who))?;
         let (row, percentage) = form.checked(&before.pensum, self.first_work_day(who))?;
         let mut after = before.pensum.clone();
         form.apply(&mut after, row, percentage);
         if after == before.pensum {
             return Ok(Task::none());
         }
-        self.by_user().change_history(|history| {
-            if let Some(person) = entry_mut(history, who) {
-                form.apply(&mut person.pensum, row, percentage);
-            }
+        self.change_facts(who, |known| {
+            form.apply(&mut known.pensum, row, percentage);
         })?;
-        if self.person_pensum(who).is_none() {
-            return Err(PensumSaveError::NoProfile);
-        }
         Ok(self.follow_changed_pensum(who, before))
     }
 
@@ -605,11 +620,9 @@ impl EasyHarvest {
         if !self.is_still_in_team_or_warn(who) {
             return Task::none();
         }
-        let before = self.work_hours(who);
-        let is_deleted = self.by_user().change_history_or_warn(|history| {
-            if let Some(person) = entry_mut(history, who) {
-                person.pensum.changes.remove(&date);
-            }
+        let before = self.hours_to_change(who);
+        let is_deleted = self.change_facts_or_warn(who, |known| {
+            known.pensum.changes.remove(&date);
         });
         if !is_deleted {
             return Task::none();
@@ -620,18 +633,17 @@ impl EasyHarvest {
             matches!(edit, PensumEdit::Form(form)
                 if form.who == who && form.edited_row() == Some(Row::From(date)))
         });
-        self.follow_changed_pensum(who, before)
+        before.map_or_else(Task::none, |before| self.follow_changed_pensum(who, before))
     }
 
-    /// After a saved change of `who`, whose hours were `before`: the old fields follow, the banner
-    /// says which figure does not count it, and the bookings that no longer fit are looked for.
+    /// After a saved change of `who`, whose hours were `before`: the banner says which figure does not
+    /// count it, and the bookings that no longer fit are looked for.
     fn follow_changed_pensum(&mut self, who: Person, before: WorkHours) -> Task<Message> {
-        self.copy_pensum_to_old_fields();
         self.recompute_expected_hours();
-        let after = self.work_hours(who).pensum;
-        let periods = before
-            .pensum
-            .changed_periods(&after, self.first_work_day(who));
+        let after = self.work_hours(who);
+        let start = self.first_work_day(who);
+        let periods =
+            after.map_or_default(|after| before.pensum.changed_periods(&after.pensum, start));
         for period in periods {
             if self.note_not_counted(who, period.years()) {
                 break;

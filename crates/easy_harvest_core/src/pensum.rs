@@ -51,7 +51,6 @@ pub struct Pensum {
     /// In force before the first change.
     pub initial: Percentage,
     /// The changes by the first date each one is in force.
-    #[serde(default)]
     pub changes: BTreeMap<Date, PensumChange>,
 }
 
@@ -339,7 +338,6 @@ pub fn stale_bookings(
 
 #[cfg(test)]
 mod tests {
-    use serde::{Deserialize, Serialize};
 
     use super::CorrectHours::{FullOrHalf, MaybeRight, Sure};
     use super::*;
@@ -476,19 +474,14 @@ mod tests {
     }
 
     #[test]
-    fn serde_keeps_the_changes_by_date_also_when_flattened() {
-        #[derive(Serialize, Deserialize)]
-        struct Holder {
-            #[serde(flatten)]
-            pensum: Pensum,
-        }
+    fn serde_keeps_the_changes_by_date_and_needs_them() {
         let json = r#"{"initial":1.0,"changes":{"2026-07-01":{"percentage":0.8}}}"#;
-        let holder: Holder = serde_json::from_str(json).unwrap();
-        assert_eq!(holder.pensum, pensum(1.0, &[(date(7, 1), 0.8)]));
-        assert_eq!(serde_json::to_string(&holder).unwrap(), json);
+        let read: Pensum = serde_json::from_str(json).unwrap();
+        assert_eq!(read, pensum(1.0, &[(date(7, 1), 0.8)]));
+        assert_eq!(serde_json::to_string(&read).unwrap(), json);
 
-        let bare: Pensum = serde_json::from_str(r#"{"initial":0.6}"#).unwrap();
-        assert_eq!(bare, Pensum::constant(pct(0.6)));
+        // They are always written, so without them the file is damaged.
+        serde_json::from_str::<Pensum>(r#"{"initial":0.6}"#).unwrap_err();
         serde_json::from_str::<Pensum>(
             r#"{"initial":1.0,"changes":{"2026-07-01":{"percentage":0}}}"#,
         )

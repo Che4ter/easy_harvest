@@ -122,7 +122,7 @@ impl SettingsFormState {
 #[derive(Debug)]
 pub(crate) struct ValidatedProfile {
     pub weekly_hours: f64,
-    /// Where the history of someone without one starts; any other pensum is changed in its list.
+    /// Where the facts of someone without one starts; any other pensum is changed in its list.
     pub first_pensum: Option<Percentage>,
     pub holidays: u32,
     pub first_work_day: Option<Date>,
@@ -393,12 +393,26 @@ impl EasyHarvest {
     }
 
     /// Validates and saves the profile.
+    ///
+    /// What other computers wrote is read first: a field that nobody has touched shows it then.
     fn on_settings_save_profile(&mut self) -> Task<Message> {
+        let arrived = self.follow_other_computers_on_page();
+        self.save_typed_profile();
+        arrived
+    }
+
+    fn save_typed_profile(&mut self) {
+        // Without the facts the fields for them are empty, and nobody has to fill them.
+        if let Err(problem) = &self.pensum.facts {
+            let problem = problem.notice();
+            self.settings_form.profile_error = Some(format!("Save failed: {problem}"));
+            return;
+        }
         let profile = match self.typed_profile() {
             Ok(p) => p,
             Err(e) => {
                 self.settings_form.profile_error = Some(e.to_string());
-                return Task::none();
+                return;
             }
         };
         match self.save_profile(&profile) {
@@ -408,7 +422,6 @@ impl EasyHarvest {
             }
             Err(e) => self.settings_form.profile_error = Some(format!("Save failed: {e}")),
         }
-        Task::none()
     }
 
     fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {

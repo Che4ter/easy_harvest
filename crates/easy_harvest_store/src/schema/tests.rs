@@ -2,11 +2,13 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+use easy_harvest_core::pensum::{Pensum, Percentage};
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::cache::test_data::{assignments, owner};
+use easy_harvest_core::state::employment::{DaysPerYear, Employment};
+use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::favorites::Favorites;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_core::state::project_budgets::ProjectBudgetStore;
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::team::TeamSettings;
@@ -15,9 +17,10 @@ use easy_harvest_core::state::work_day::WorkDay;
 use easy_harvest_core::time::{Date, Timestamp};
 
 use super::*;
+use crate::migrate;
 use crate::persistence::WorkDayStore;
 use crate::tracked::{Stored, Tracked};
-use crate::{cache, leftovers, pensum_history, settings, token};
+use crate::{cache, leftovers, settings, token};
 
 fn at(seconds: i64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds).unwrap()
@@ -61,6 +64,64 @@ fn a_folder_without_the_file_gets_the_number_of_this_version() {
     assert_eq!(written, serde_json::json!({"version": 1}));
 }
 
+/// A sync program can still be on its way with a higher number.
+#[test]
+fn without_a_number_the_file_counts_as_1_and_none_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(Employments::FILE_NAME), "{\"members\": {}}").unwrap();
+    assert_eq!(read(dir.path()).unwrap(), FolderSchema::Current);
+    write(dir.path()).unwrap();
+    let mut facts = Tracked::<Employments>::default();
+    facts.members.insert(7, chell());
+    facts.save(dir.path()).unwrap();
+    save::<Favorites>(dir.path()).unwrap();
+    let names: Vec<_> = contents(dir.path()).into_keys().collect();
+    let expected = ["employment.json", "favorites.json"].map(|name| dir.path().join(name));
+    assert_eq!(names, expected);
+}
+
+/// Until the facts are there a folder without a number is one of an older version, and the next
+/// start takes them over.
+#[test]
+fn the_number_comes_right_before_the_first_facts() {
+    let dir = tempfile::tempdir().unwrap();
+    save::<Favorites>(dir.path()).unwrap();
+    assert_eq!(read(dir.path()).unwrap(), FolderSchema::Missing);
+
+    // The temporary file cannot be made, so there is nothing yet that could get its name.
+    let facts = dir.path().join(Employments::FILE_NAME);
+    let refused = write_file(
+        dir.path(),
+        &dir.path().join("missing/employment.json"),
+        "{}",
+    );
+    assert!(
+        matches!(refused, Err(StoreError::Write { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(read(dir.path()).unwrap(), FolderSchema::Missing);
+
+    // The number cannot be written, so neither are the facts.
+    #[cfg(unix)]
+    {
+        let number = dir.path().join(FILE_NAME);
+        std::os::unix::fs::symlink("nowhere", &number).unwrap();
+        save::<Employments>(dir.path()).unwrap_err();
+        assert!(!facts.exists());
+        fs::remove_file(number).unwrap();
+    };
+
+    save::<Employments>(dir.path()).unwrap();
+    assert!(facts.exists());
+    assert_eq!(text(dir.path()), of_this_version(&facts).unwrap());
+
+    // The number has come from another computer meanwhile, and is a higher one.
+    let dir = folder(r#"{"version":2}"#);
+    let refused = save::<Employments>(dir.path()).unwrap_err();
+    assert!(matches!(refused, StoreError::NewerFolder { found: 2 }));
+    assert_eq!(contents(dir.path()).len(), 1);
+}
+
 #[test]
 fn a_folder_with_the_number_of_this_version_stays_as_it_is() {
     let dir = folder(r#"{"version":1}"#);
@@ -75,19 +136,23 @@ fn a_lower_number_is_raised() {
     let dir = folder(r#"{"version":0}"#);
     assert_eq!(read(dir.path()).unwrap(), FolderSchema::Older(0));
     check(dir.path()).unwrap();
-    write(dir.path()).unwrap();
+    raise(dir.path()).unwrap();
     assert_eq!(read(dir.path()).unwrap(), FolderSchema::Current);
+}
+
+/// Only the facts bring a number into a folder that has none.
+#[test]
+fn a_folder_without_a_number_is_not_raised() {
+    let dir = tempfile::tempdir().unwrap();
+    raise(dir.path()).unwrap();
+    assert_eq!(contents(dir.path()).len(), 0);
 }
 
 #[test]
 fn a_number_is_never_lowered() {
     let dir = folder(r#"{"version":2}"#);
     assert_eq!(read(dir.path()).unwrap(), FolderSchema::Newer(2));
-    let writes: [Writer; 3] = [
-        check,
-        |dir| write(dir).map(drop),
-        |dir| replace_damaged(dir).map(drop),
-    ];
+    let writes: [Writer; 4] = [check, raise, |dir| write(dir).map(drop), replace_damaged];
     for write in writes {
         let refused = write(dir.path()).unwrap_err();
         assert!(
@@ -169,9 +234,10 @@ fn a_number_that_arrives_during_a_write_stops_it() {
         fs::write(dir.path().join(FILE_NAME), r#"{"version":1}"#).unwrap();
         let count = contents(dir.path()).len();
         let refused = write_file_if(&path, "Wheatley", &|| {
-            let looked = check(dir.path());
+            let files = contents(dir.path()).len();
+            assert_eq!(files, count + 1, "the temporary file is ready");
             fs::write(dir.path().join(FILE_NAME), r#"{"version":2}"#).unwrap();
-            looked
+            check(dir.path())
         });
         assert!(
             matches!(refused, Err(StoreError::NewerFolder { found: 2 })),
@@ -190,7 +256,7 @@ fn a_number_that_has_become_whole_is_not_replaced() {
         let result = replace(dir.path(), &dir.path().join(FILE_NAME), b"{");
         match result {
             Err(StoreError::NewerFolder { found: 2 }) if is_newer => {}
-            Ok(false) if !is_newer => {}
+            Ok(()) if !is_newer => {}
             other => panic!("{arrived}: {other:?}"),
         }
         assert_eq!(text(dir.path()), arrived);
@@ -235,7 +301,7 @@ fn a_damaged_number_is_replaced_only_when_asked() {
         }
         assert_eq!(text(dir.path()), damaged);
 
-        assert!(!replace_damaged(dir.path()).unwrap());
+        replace_damaged(dir.path()).unwrap();
         let copy = dir.path().join("schema.json.corrupt");
         assert_eq!(fs::read_to_string(copy).unwrap(), damaged);
         assert_eq!(read(dir.path()).unwrap(), FolderSchema::Current);
@@ -264,7 +330,7 @@ fn a_number_that_cannot_be_read_stops_each_write() {
         |dir| read(dir).map(drop),
         check,
         |dir| write(dir).map(drop),
-        |dir| replace_damaged(dir).map(drop),
+        replace_damaged,
         save::<Favorites>,
     ];
     for write in writes {
@@ -276,6 +342,16 @@ fn a_number_that_cannot_be_read_stops_each_write() {
 
 fn save<T: Stored>(dir: &Path) -> Result<(), StoreError> {
     Tracked::<T>::default().save(dir).map(drop)
+}
+
+fn chell() -> Employment {
+    Employment {
+        first_work_day: None,
+        pensum: Pensum::constant(Percentage::FULL),
+        vacation_days_per_year: DaysPerYear::constant(25),
+        extra_vacation: ExtraVacationDays::default(),
+        figures: BTreeMap::new(),
+    }
 }
 
 fn day() -> WorkDay {
@@ -303,7 +379,7 @@ fn in_use() -> tempfile::TempDir {
         save::<ProjectBudgetStore>,
         save::<ProjectTrackingLayout>,
         save::<TeamSettings>,
-        save::<PensumHistory>,
+        save::<Employments>,
     ] {
         save(path).unwrap();
     }
@@ -326,14 +402,14 @@ fn in_use() -> tempfile::TempDir {
 type Writer = fn(&Path) -> Result<(), StoreError>;
 
 /// Each way to write into the folder that can say why it did not.
-const WRITERS: [(&str, Writer); 20] = [
+const WRITERS: [(&str, Writer); 18] = [
     ("favorites", save::<Favorites>),
     ("templates", save::<Templates>),
     ("corrections", save::<OvertimeAdjustmentStore>),
     ("budgets", save::<ProjectBudgetStore>),
     ("layout", save::<ProjectTrackingLayout>),
     ("team", save::<TeamSettings>),
-    ("history", save::<PensumHistory>),
+    ("facts", save::<Employments>),
     ("settings", |dir| {
         let (mut own, _) = settings::load_checked(dir);
         let mut seen = settings::seen_in_file(&own);
@@ -348,11 +424,8 @@ const WRITERS: [(&str, Writer); 20] = [
     }),
     ("projects", |dir| cache::save_projects(&projects(), dir)),
     ("projects of a log out", cache::clear),
-    ("copy of the history", |dir| {
-        pensum_history::back_up(dir).map(drop)
-    }),
-    ("history taken back", |dir| {
-        pensum_history::take_back(dir, &PensumHistory::default()).map(drop)
+    ("copy of the facts", |dir| {
+        employment::back_up(dir).map(drop)
     }),
     ("a folder to move into", |dir| {
         migrate::create_writable(dir).map(drop)
@@ -370,8 +443,7 @@ const WRITERS: [(&str, Writer); 20] = [
         let result = migrate::Copied::default().add_data_files(old.path(), dir);
         result.map(drop).map_err(|mut errors| errors.remove(0))
     }),
-    ("the number", |dir| write(dir).map(drop)),
-    ("the number taken back", |dir| take_back(dir).map(drop)),
+    ("the number", raise),
 ];
 
 #[test]
@@ -387,48 +459,6 @@ fn every_way_to_write_refuses_a_newer_folder() {
         );
         assert_eq!(contents(dir.path()), before, "{name}");
     }
-}
-
-/// A number that another computer has written meanwhile, or that has more beside it, is not ours.
-#[test]
-fn only_the_number_of_a_folder_that_had_none_is_taken_back() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(write(dir.path()).unwrap());
-    assert!(!write(dir.path()).unwrap());
-    take_back(dir.path()).unwrap();
-    assert_eq!(contents(dir.path()).len(), 0);
-    take_back(dir.path()).unwrap();
-    fs::write(
-        dir.path().join(FILE_NAME),
-        r#"{"version":1,"cake":"a lie"}"#,
-    )
-    .unwrap();
-    let before = contents(dir.path());
-    take_back(dir.path()).unwrap();
-    assert_eq!(contents(dir.path()), before);
-}
-
-/// A newer version on another computer can have saved under this number meanwhile.
-#[test]
-fn a_number_with_files_beside_it_is_not_taken_back() {
-    for name in ["favorites.json", "portals.json", "work_days/2026-12.json"] {
-        let dir = tempfile::tempdir().unwrap();
-        write(dir.path()).unwrap();
-        let file = dir.path().join(name);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, "{}").unwrap();
-        take_back(dir.path()).unwrap();
-        assert_eq!(read(dir.path()).unwrap(), FolderSchema::Current, "{name}");
-    }
-    // What the failed save and the system leave is nobody's data.
-    let dir = tempfile::tempdir().unwrap();
-    write(dir.path()).unwrap();
-    fs::create_dir(dir.path().join("work_days")).unwrap();
-    for name in ["settings.4711-1.tmp", ".DS_Store"] {
-        fs::write(dir.path().join(name), "").unwrap();
-    }
-    take_back(dir.path()).unwrap();
-    assert_eq!(read(dir.path()).unwrap(), FolderSchema::Missing);
 }
 
 /// Those that go on without what they could not do.
@@ -478,19 +508,6 @@ fn the_rights_in_a_newer_folder_stay() {
     assert_eq!(rights(), 0o600);
 }
 
-/// The save of two that belong together that is taken back when the other one fails.
-#[test]
-fn a_number_that_arrives_between_two_saves_stops_the_second_one() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut store = Tracked::<TeamSettings>::default();
-    let (_, replaced) = store.save_for_now(dir.path()).unwrap();
-    fs::write(dir.path().join(FILE_NAME), r#"{"version":2}"#).unwrap();
-    let before = contents(dir.path());
-    let refused = store.take_back(dir.path(), replaced).unwrap_err();
-    assert!(matches!(refused, StoreError::NewerFolder { found: 2 }));
-    assert_eq!(contents(dir.path()), before);
-}
-
 /// The first file of a new folder: an app that is too old must not take the rest for its own.
 #[test]
 fn a_copy_of_a_folder_begins_with_the_number() {
@@ -504,19 +521,25 @@ fn a_copy_of_a_folder_begins_with_the_number() {
     assert_eq!(read(new.path()).unwrap(), FolderSchema::Current);
 }
 
-/// A folder of a version before the numbers that could not be written to.
+/// The facts are taken over there, or a higher number is still on its way to the old folder.
 #[test]
-fn a_copy_of_a_folder_without_a_number_gets_one() {
-    let old = tempfile::tempdir().unwrap();
-    save::<Favorites>(old.path()).unwrap();
-    let new = tempfile::tempdir().unwrap();
-    let target = new.path().join("lab");
-    let copied = migrate::create_writable(&target).unwrap();
-    let copied = copied.add_data_files(old.path(), &target).unwrap();
-    assert_eq!(read(&target).unwrap(), FolderSchema::Current);
-    assert_eq!(read(old.path()).unwrap(), FolderSchema::Missing);
-    copied.undo();
-    assert!(!target.exists(), "it goes with the copies");
+fn a_copy_of_a_folder_without_a_number_has_none_either() {
+    for save in [save::<Favorites>, save::<Employments>] {
+        let old = tempfile::tempdir().unwrap();
+        save(old.path()).unwrap();
+        let number = old.path().join(FILE_NAME);
+        if number.exists() {
+            fs::remove_file(number).unwrap();
+        }
+        let new = tempfile::tempdir().unwrap();
+        let target = new.path().join("lab");
+        let copied = migrate::create_writable(&target).unwrap();
+        let copied = copied.add_data_files(old.path(), &target).unwrap();
+        assert!(!target.join(FILE_NAME).exists());
+        assert_eq!(read(&target).unwrap(), read(old.path()).unwrap());
+        assert!(copied.undo());
+        assert!(!target.exists());
+    }
 }
 
 /// Another computer has used the new folder before the move was given up.
@@ -532,8 +555,9 @@ fn a_move_that_is_taken_back_leaves_the_number_of_another_computer() {
         let copied = migrate::create_writable(new.path()).unwrap();
         let copied = copied.add_data_files(old.path(), new.path()).unwrap();
         fs::write(new.path().join(FILE_NAME), r#"{"version":2}"#).unwrap();
-        copied.undo();
+        assert!(!copied.undo(), "the copies are left");
         assert_eq!(text(new.path()), r#"{"version":2}"#);
+        assert!(new.path().join("favorites.json").exists());
     }
 }
 

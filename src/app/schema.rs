@@ -78,11 +78,11 @@ impl FolderProblem {
     }
 }
 
-/// Gives the folder `dir`, which is in use from now on, the number of this version before anything
-/// else is written there. Without one the folder is used all the same, as one of a version before the
-/// numbers.
+/// Gives the folder `dir`, which is in use from now on, the number of this version in place of a lower
+/// one, before anything else is written there. When that fails the folder is used all the same. One
+/// without a number gets it with the facts.
 pub(super) fn begin_folder(dir: &Path, notices: &mut Notices) {
-    let begun = schema::write(dir).map_err(|e| {
+    let begun = schema::raise(dir).map_err(|e| {
         notices.note_refusal(&e, Changer::App);
         report(&e)
     });

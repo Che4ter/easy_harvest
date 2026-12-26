@@ -108,15 +108,15 @@ fn only_a_change_replaced_before_the_first_work_day_is_inactive() {
         rows.map(|row| row.mark.map_or_default(|mark| mark.to_string()))
             .collect::<Vec<_>>()
     };
-    app.settings.first_work_day = Some(d(2024, 1, 1));
+    app.own_mut().first_work_day = Some(d(2024, 1, 1));
     assert_eq!(marks(&app), ["", "inactive", "", "now"]);
     // A change on the first work day itself decides it.
-    app.settings.first_work_day = Some(d(2023, 9, 1));
+    app.own_mut().first_work_day = Some(d(2023, 9, 1));
     assert_eq!(marks(&app), ["", "inactive", "", "now"]);
-    app.settings.first_work_day = Some(d(2024, 10, 1));
+    app.own_mut().first_work_day = Some(d(2024, 10, 1));
     assert_eq!(marks(&app), ["", "inactive", "inactive", "now"]);
     // Nothing is in force before a first work day that is still to come.
-    app.settings.first_work_day = Some(d(2025, 6, 1));
+    app.own_mut().first_work_day = Some(d(2025, 6, 1));
     assert_eq!(marks(&app), ["", "inactive", "inactive", "planned"]);
     plan(&mut app, Person::Own, d(2025, 5, 1), 50.0);
     plan(&mut app, Person::Own, d(2025, 7, 1), 60.0);
@@ -231,7 +231,7 @@ fn the_days_before_the_first_work_day_do_not_count() {
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2023, 6, 1), 60.0);
     plan(&mut app, Person::Own, d(2024, 9, 1), 100.0);
-    app.settings.first_work_day = Some(d(2024, 1, 1));
+    app.own_mut().first_work_day = Some(d(2024, 1, 1));
     assert_eq!(
         effect_of(&mut app, Row::From(d(2023, 6, 1)), "01.06.2023", "70"),
         "past: From 1 January 2024 to 31 August 2024 you work 5.74 h per day instead of 4.92 h. All other days stay as they are."
@@ -241,7 +241,7 @@ fn the_days_before_the_first_work_day_do_not_count() {
         "No work day changes."
     );
     // With no first work day the start counts from the beginning.
-    app.settings.first_work_day = None;
+    app.own_mut().first_work_day = None;
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
         "past: Until 31 May 2023 you work 4.10 h per day instead of 6.56 h. All other days stay as they are."
@@ -256,12 +256,12 @@ fn another_start_can_change_every_day() {
         effect_of(&mut app, Row::Start, "", "50"),
         "past: From 1 March 2023 you work 4.10 h per day instead of 6.56 h."
     );
-    app.settings.first_work_day = None;
+    app.own_mut().first_work_day = None;
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
         "past: You work 4.10 h per day instead of 6.56 h on all days."
     );
-    app.settings.first_work_day = Some(d(2023, 3, 1));
+    app.own_mut().first_work_day = Some(d(2023, 3, 1));
     plan(&mut app, Person::Own, d(2026, 7, 1), 60.0);
     assert_eq!(
         effect_of(&mut app, Row::Start, "", "50"),
@@ -306,7 +306,7 @@ fn a_date_before_the_first_work_day_names_the_row_that_decides_it() {
         (d(2024, 1, 1), "from 01.06.2023"),
         (d(2023, 6, 1), "from 01.06.2023"),
     ] {
-        app.settings.first_work_day = Some(first);
+        app.own_mut().first_work_day = Some(first);
         add(&mut app, Person::Own, &first.swiss(), "50");
         assert_eq!(
             error(&app, Person::Own).unwrap(),

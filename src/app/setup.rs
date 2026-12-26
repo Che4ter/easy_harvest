@@ -3,7 +3,7 @@
 //!
 //! The data folder may be that of another computer whose files are still on their way. So nothing
 //! is written there before the last button of the setup, and nothing but the settings, the pensum
-//! history and, for the balance, the adjustments is read. The folder in the pointer file and the
+//! facts and, for the balance, the adjustments is read. The folder in the pointer file and the
 //! token are kept at once; the rest is asked again when the app ends in the middle.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::secret::ApiToken;
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::token::{self, TokenLoad};
 
@@ -94,13 +95,23 @@ pub(crate) enum TaskChoice {
     NotInTheList,
 }
 
+/// The fields for week, pensum and days.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum WorkFields {
+    /// The sentences with the usual values are shown.
+    #[default]
+    Closed,
+    Open,
+    /// Opened while nobody knew what to put into them.
+    OpenWithoutFacts,
+}
+
 /// What the setup shows and what was typed there.
 #[derive(Default)]
 pub(crate) struct SetupState {
     pub step: Option<SetupStep>,
     pub reason: SetupReason,
-    /// The usual values do not fit, so their fields are open.
-    pub is_changing: bool,
+    pub work_fields: WorkFields,
     pub week_input: String,
     pub pensum_input: String,
     pub days_input: String,
@@ -123,8 +134,10 @@ pub(crate) struct SetupState {
     folder_account: String,
     /// The folders the user has chosen. One of them that is missing is not created again.
     chosen: BTreeSet<PathBuf>,
-    /// The user starts a new pensum history in place of one that cannot be used.
-    starts_new_history: bool,
+    /// The settings as this run saved them before the facts could not be saved.
+    half_saved: Option<Settings>,
+    /// The user starts new facts in place of one that cannot be used.
+    starts_new_facts: bool,
     /// The bar about a missing start day is closed until the next start.
     is_question_closed: bool,
     /// The start day that the question replaces.
@@ -137,6 +150,13 @@ pub(crate) struct SetupState {
     pub schema: SchemaState,
     /// That of the folder in the field, here and in the settings.
     pub number: TypedNumber,
+}
+
+impl SetupState {
+    /// The usual values do not fit, so their fields are open.
+    pub(crate) fn is_changing(&self) -> bool {
+        self.work_fields != WorkFields::Closed
+    }
 }
 
 /// Leaves out what was typed and the folders, whose paths can name a person.
@@ -280,6 +300,11 @@ impl EasyHarvest {
         self.setup.step.is_some() && is_setup
     }
 
+    /// Whether a folder is set up that has no settings yet.
+    pub(super) fn is_first_setup(&self) -> bool {
+        self.setup.step.is_some() && self.setup.reason == SetupReason::First
+    }
+
     /// What is wrong with the chosen folder, for the pages after the first one.
     pub(crate) fn setup_folder_problem(&self) -> Option<String> {
         let dir = &self.settings.data_dir;
@@ -306,7 +331,7 @@ impl EasyHarvest {
             return;
         }
         if start.unfinished.is_none() {
-            self.start_with_loaded_history();
+            self.start_with_loaded_facts();
         }
         self.apply_token_load(loaded);
         self.open_setup(start);
@@ -460,9 +485,7 @@ impl EasyHarvest {
         {
             return look;
         }
-        if self.setup.number.is_to_replace(&self.settings.data_dir)
-            && self.write_number_or_say().is_none()
-        {
+        if self.setup.number.is_to_replace(&self.settings.data_dir) && !self.write_number_or_say() {
             return look;
         }
         self.setup.step = None;
@@ -471,11 +494,14 @@ impl EasyHarvest {
 
     /// Ends the setup: reads the whole data folder, as a start does, and opens the day page.
     fn start_with_folder(&mut self) -> Task<Message> {
+        // Its files are new, so a missing mark is no trace of an older version.
+        let is_new = self.setup.reason == SetupReason::First;
+        self.setup.half_saved = None;
         // From now on it is as after any other start, also for a log out.
         self.setup.reason = SetupReason::Login;
         self.setup.error = None;
         self.setup.number = TypedNumber::Fine;
-        self.setup.is_changing = false;
+        self.setup.work_fields = WorkFields::Closed;
         let account = self.account_id_in_use().to_owned();
         let bootstrap = BootstrapConfig {
             data_dir: self.settings.data_dir.clone(),
@@ -483,7 +509,8 @@ impl EasyHarvest {
         let at = (self.now_stamp, &self.zone);
         let stores = load_startup_stores(&bootstrap, None, at, self.settings.autostart);
         self.use_stores(stores);
-        self.start_with_loaded_history();
+        self.pensum.is_new_file |= is_new;
+        self.start_with_loaded_facts();
         // Moves a token out of the plaintext file of an older version.
         self.with_stored_token(|_, _| Task::none());
         self.take_figures_of_folder();

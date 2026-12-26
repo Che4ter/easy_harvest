@@ -25,11 +25,11 @@ async fn they_are_found_from_the_bookings_without_a_request_or_a_write() {
     }
     load_years(&mut app).await;
     let requests = log.all().len();
-    let history = std::fs::read(dir.path().join("pensum_history.json")).unwrap();
+    let history = std::fs::read(dir.path().join("employment.json")).unwrap();
     for who in BOTH {
         assert_eq!(app.empty_years_text(who).as_deref(), Some(TEXT), "{who:?}");
     }
     assert_eq!(log.all().len(), requests);
-    let after = std::fs::read(dir.path().join("pensum_history.json")).unwrap();
+    let after = std::fs::read(dir.path().join("employment.json")).unwrap();
     assert_eq!(after, history);
 }

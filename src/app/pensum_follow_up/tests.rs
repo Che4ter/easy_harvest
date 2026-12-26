@@ -7,8 +7,8 @@ use super::listed::{UnsureGroup, booking_lines};
 use super::*;
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{CorrectHours, Pensum, PensumChange, Percentage};
+use easy_harvest_core::state::employment::{CarriedVacation, Figure, FigureOrigin};
 use easy_harvest_core::state::overtime_adjustments::{OvertimeAdjustment, OvertimeAdjustmentStore};
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Time, Zone};
 use std::collections::BTreeMap;
@@ -119,18 +119,19 @@ fn app(dir: &Path, url: &str) -> EasyHarvest {
     let mut app = connected(dir, url);
     app.page = Page::Settings;
     app.settings.team_lead_mode = true;
-    app.settings.first_work_day = Some(d(2024, 1, 1));
+    app.own_mut().first_work_day = Some(d(2024, 1, 1));
     app.settings.holiday_task_ids = vec![VACATION];
     app.team_settings.members.push(TeamMember {
         harvest_user_id: 9,
         display_name: "Sam".into(),
-        work_percentage: 1.0,
-        total_holiday_days_per_year: 25,
+        old_work_percentage: 1.0,
+        old_vacation_days_per_year: 25,
         holiday_task_ids: vec![VACATION],
-        first_work_day: Some(d(2024, 1, 1)),
-        carryover: BTreeMap::new(),
+        old_first_work_day: Some(d(2024, 1, 1)),
+        old_carryover: BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     });
+    app.know_everybody();
     app
 }
 
@@ -323,17 +324,15 @@ fn a_run_ends_at_a_work_day_without_vacation_and_at_other_hours() {
 #[tokio::test]
 async fn each_year_up_to_next_year_is_read_once_from_the_first_changed_day() {
     let known = |app: &mut EasyHarvest, first_work_day| {
-        app.settings.first_work_day = first_work_day;
-        app.change_history(|history| {
+        app.own_mut().first_work_day = first_work_day;
+        app.write_facts_with(|history| {
             let own = history.own.as_mut().unwrap();
-            own.carryover.insert(
-                2023,
-                ComputedCarryover {
-                    vacation_days: 1.0,
-                    overtime_hours: 1.0,
-                    adopted: true,
-                },
-            );
+            let taken_over = Figure {
+                origin: FigureOrigin::Imported,
+                vacation: CarriedVacation::Days(1.0),
+                overtime_hours: 1.0,
+            };
+            own.figures.insert(2023, taken_over);
         })
         .unwrap();
     };
@@ -454,14 +453,16 @@ async fn what_was_entered_by_hand_in_the_affected_years_is_named_with_year_and_v
         store
     };
     *app.overtime_adjustments = adjusted(-12.5, 2024);
-    app.settings.carryover = BTreeMap::from([
+    for (year, entry) in [
         (2023, typed(8.2, 1.0, true)),
         (2024, typed(16.4, 5.5, true)),
         (2025, typed(16.4, -3.0, true)),
-    ]);
+    ] {
+        app.put_old_figure(OWN, year, entry);
+    }
+    app.put_old_figure(SAM, 2025, typed(8.2, 1.0, false));
     let sam = &mut app.team_settings.members[0];
     sam.overtime_adjustments = adjusted(4.0, 2024);
-    sam.carryover.insert(2025, typed(8.2, 1.0, false));
 
     changed(&mut app, OWN, "01.07.2024", "80").await;
     let expected = ListedFollowUp {
@@ -474,7 +475,6 @@ async fn what_was_entered_by_hand_in_the_affected_years_is_named_with_year_and_v
     };
     assert_eq!(app.pensum_follow_up(OWN), Some(expected));
     assert_eq!(app.overtime_adjustments.adjustments_total(2024), -12.5);
-    assert!(app.settings.carryover[&2025].is_user_defined);
 
     changed(&mut app, SAM, "01.07.2024", "80").await;
     let sam = app.pensum_follow_up(SAM).unwrap();
@@ -491,8 +491,8 @@ async fn a_change_of_the_past_is_added_before_since_start_is_edited() {
     let bookings = [held(1, "2024-03-04", 8.2), held(2, "2024-08-05", 6.56)];
     let (url, log, _) = harvest(&bookings, None);
     let mut app = app(dir.path(), &url);
-    app.settings.work_percentage = 0.8;
-    app.change_history(|_| {}).unwrap();
+    app.set_share(Person::Own, 0.8);
+    app.write_facts();
     for msg in [
         PensumMsg::AddOpen(OWN),
         PensumMsg::DateChanged("01.07.2024".into()),
@@ -521,7 +521,7 @@ async fn a_change_of_the_past_is_added_before_since_start_is_edited() {
     ] {
         app.current_date = day;
         app.recompute_expected_hours();
-        let target = app.cached_expected_hours;
+        let target = app.target();
         assert!((target - hours).abs() < 1e-9, "{day:?}: {target}");
     }
     assert_eq!(app.pensum_follow_up(OWN), None, "every booking is right");
@@ -656,7 +656,7 @@ async fn a_corrected_booking_is_never_corrected_again() {
             let two = [held(1, "2025-03-03", booked), held(2, "2025-03-04", booked)];
             let (url, log, _) = harvest(&two, fault);
             let mut app = app(dir.path(), &url);
-            app.settings.work_percentage = start.parse::<f64>().unwrap() / 100.0;
+            app.set_share(Person::Own, start.parse::<f64>().unwrap() / 100.0);
             changed(&mut app, OWN, "01.02.2025", percent).await;
             press(&mut app).await;
             let once = [patch(1, correct), patch(2, correct)];
@@ -812,7 +812,7 @@ async fn the_reason_names_the_part_of_the_day_before_and_now() {
         let dir = tempfile::tempdir().unwrap();
         let (url, log, _) = harvest(&[held(1, "2025-03-04", 4.1)], None);
         let mut app = app(dir.path(), &url);
-        app.settings.work_percentage = start;
+        app.set_share(Person::Own, start);
         changed(&mut app, OWN, "01.02.2025", percent).await;
         let one = (
             reason.to_owned(),
@@ -1101,7 +1101,7 @@ async fn a_corrected_booking_has_nothing_to_do_with_any_earlier_hours() {
     let bookings = [held(1, "2025-03-03", 6.56), held(2, "2025-03-10", 8.2)];
     let (url, log, _) = harvest(&bookings, None);
     let mut app = app(dir.path(), &url);
-    app.settings.work_percentage = 0.8;
+    app.set_share(Person::Own, 0.8);
     changed(&mut app, OWN, "01.02.2025", "100").await;
     assert_eq!(lines(&app, OWN).len(), 1);
     edited(&mut app, OWN, d(2025, 2, 1), "50").await;
@@ -1378,10 +1378,10 @@ const ENDS: [End; 7] = [
         drop(change.unwrap());
     }),
     ("an unusable history", OWN, |app, _| {
-        let file = app.settings.data_dir.join("pensum_history.json");
+        let file = app.settings.data_dir.join("employment.json");
         std::fs::write(file, "{").unwrap();
         drop(app.update(Message::Pensum(PensumMsg::TryAgain)));
-        assert!(!app.has_usable_history());
+        assert!(!app.has_usable_facts());
     }),
     ("other weekly hours", OWN, |app, _| {
         app.fill_profile_form();
@@ -1390,7 +1390,7 @@ const ENDS: [End; 7] = [
     }),
     ("a change of another computer", OWN, |app, _| {
         change_on_another_computer(app, |own| {
-            own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
+            own["pensum"]["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
         });
         app.follow_other_computers();
     }),
@@ -1399,9 +1399,9 @@ const ENDS: [End; 7] = [
     }),
 ];
 
-/// What another computer writes into the history file for the user.
+/// What another computer writes into the facts file for the user.
 fn change_on_another_computer(app: &EasyHarvest, change: impl FnOnce(&mut serde_json::Value)) {
-    let file = app.settings.data_dir.join("pensum_history.json");
+    let file = app.settings.data_dir.join("employment.json");
     let text = std::fs::read_to_string(&file).unwrap();
     let mut history: serde_json::Value = serde_json::from_str(&text).unwrap();
     change(&mut history["own"]);
@@ -1468,7 +1468,7 @@ async fn a_new_year_waits_for_the_correction() {
 fn a_change_that_differs_nowhere_after_the_first_work_day_is_not_followed() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path(), NOBODY);
-    app.change_history(|history| {
+    app.write_facts_with(|history| {
         let percentage = Percentage::FULL;
         let changes = &mut history.own.as_mut().unwrap().pensum.changes;
         changes.insert(d(2024, 1, 1), PensumChange { percentage });

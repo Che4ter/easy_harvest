@@ -34,7 +34,7 @@ async fn recalculating_all_keeps_and_counts_them() {
         app.on_carryover_reset(who);
         assert_days(&app, who, [2.0, 9.0, 11.0, 13.0], [27; 5]);
     }
-    let file = easy_harvest_store::pensum_history::load(dir.path()).0;
+    let file = easy_harvest_store::employment::load(dir.path()).0;
     for person in [file.own.as_ref().unwrap(), &file.members[&9]] {
         assert_eq!(person.extra_vacation.total(2022), 5.0);
     }
@@ -63,7 +63,7 @@ async fn days_another_computer_adds_are_carried_over_at_the_next_look() {
             let mut app = all_days_taken(dir.path()).await;
             assert!(app.save_settings_or_warn() && app.save_team_or_warn());
             give(&mut app, other, 2025, 1.0);
-            let mut there = easy_harvest_store::pensum_history::load(dir.path()).0;
+            let mut there = easy_harvest_store::employment::load(dir.path()).0;
             let person = entry_mut(&mut there, who).unwrap();
             person.extra_vacation.add(2022, 5.0, "gift".into());
             there.save(dir.path()).unwrap();

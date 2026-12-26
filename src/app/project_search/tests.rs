@@ -159,7 +159,7 @@ async fn the_field_is_emptied_by_its_cross_and_stands_beside_the_button() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = projects_page(dir.path());
     // Without a start day there is a bar with a cross of its own.
-    app.settings.first_work_day = Date::new(2026, 1, 1);
+    app.own_mut().first_work_day = Date::new(2026, 1, 1);
     assert!(!has(&shown(&app).await, "×"));
     search(&mut app, "chamber");
     for width in [520.0, 480.0] {

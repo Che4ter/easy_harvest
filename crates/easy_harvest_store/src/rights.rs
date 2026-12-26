@@ -144,7 +144,7 @@ mod tests {
             "settings.json",
             "team_settings.json",
             "team_settings.json.corrupt-2",
-            "pensum_history.json.before-setup",
+            "employment.json.before-setup",
             "settings.4711-1.tmp",
             "work_days/2025-01.json",
             "work_days/2025-01.json.corrupt",

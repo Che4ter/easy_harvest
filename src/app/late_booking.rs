@@ -80,7 +80,7 @@ impl EasyHarvest {
     pub(super) fn note_not_counted(&mut self, who: Person, years: RangeInclusive<i32>) -> bool {
         self.settle_not_counted();
         let year = Some(*years.start()).filter(|&year| year != i32::MIN);
-        let Some(known) = self.employment_of(who) else {
+        let Some(known) = self.facts_of(who) else {
             return false;
         };
         let Some(into) = known.imported_after(years) else {
@@ -94,7 +94,7 @@ impl EasyHarvest {
         let line = format!(
             "Your change{of_member}{in_year} is not in the carryover into {into}, which was taken over \
              from an older version. {}",
-            way_out(who, &known)
+            way_out(who, known)
         );
         self.notices.add(Topic::NotCounted { who, into }, line);
         true
@@ -136,7 +136,7 @@ impl EasyHarvest {
 
     /// The user and the members for whom `setting` counts, as far as they start with a figure that
     /// was taken over.
-    fn people_with_imported(&self, setting: SharedSetting) -> Vec<(Person, Employment)> {
+    fn people_with_imported(&self, setting: SharedSetting) -> Vec<(Person, &Employment)> {
         let members = self.team_settings.members.iter();
         let members = members
             .filter(|member| {
@@ -147,7 +147,7 @@ impl EasyHarvest {
             .map(|member| Person::Member(member.harvest_user_id));
         let known = std::iter::once(Person::Own)
             .chain(members)
-            .filter_map(|who| Some((who, self.employment_of(who)?)));
+            .filter_map(|who| Some((who, self.facts_of(who)?)));
         known
             .filter(|(_, known)| starts_with_imported(known))
             .collect()
@@ -166,14 +166,14 @@ impl EasyHarvest {
     /// Removes the lines about figures that are not there any more, and names only those who still
     /// have one.
     pub(super) fn settle_not_counted(&mut self) {
-        if !self.has_usable_history() {
+        if !self.has_usable_facts() {
             return;
         }
         let mut settled = Vec::new();
         for topic in self.notices.topics() {
             let is_settled = match topic {
                 Topic::NotCounted { who, into } => {
-                    let known = self.employment_of(who);
+                    let known = self.facts_of(who);
                     let figure = known.and_then(|known| known.figures.get(&into).copied());
                     let is_there = figure.is_some_and(|f| f.origin == FigureOrigin::Imported);
                     !is_there

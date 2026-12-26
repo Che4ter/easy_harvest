@@ -5,21 +5,12 @@ use crate::app::drawn::{click, shown};
 use crate::app::harvest_stub::{NOBODY, connected, run};
 use crate::app::{Page, SchemaMsg};
 
-/// [`files`] without the number that every folder in use gets, which has to be there.
-pub(super) fn data(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let mut found = files(dir);
-    let all = found.len();
-    found.retain(|(path, _)| *path != dir.join(schema::FILE_NAME));
-    assert_eq!(found.len() + 1, all, "no number in {}", dir.display());
-    found
-}
-
 #[test]
 fn an_empty_folder_gets_a_copy_and_the_pointer() {
     let folders = folders();
     let changed = change(&folders, &folders.new.display().to_string()).unwrap();
     assert!(matches!(changed, Change::Copied));
-    let copied = data(&folders.new);
+    let copied = files(&folders.new);
     assert_eq!(copied.len(), 2);
     for ((new, copy), (old, original)) in copied.iter().zip(files(&folders.old)) {
         assert_eq!(new.file_name(), old.file_name());
@@ -35,14 +26,14 @@ fn a_folder_with_data_is_taken_over_and_not_written() {
     add_template(&folders.new, "theirs");
     let before = files(&folders.new);
     let changed = change(&folders, &folders.new.display().to_string()).unwrap();
-    let Change::Adopted(Some(found)) = changed else {
+    let Change::Adopted(found) = changed else {
         panic!("not taken over");
     };
     assert_eq!(
         (found.account_id.as_str(), found.total_weekly_hours),
         ("2", 20.0)
     );
-    assert_eq!(data(&folders.new), before);
+    assert_eq!(files(&folders.new), before);
 }
 
 #[test]
@@ -126,10 +117,21 @@ async fn a_folder_with_a_damaged_number_can_be_tried_again() {
     assert!(!has(&app, ANYWAY).await);
     apply(&mut app, &folders.new).await;
     std::fs::write(folders.new.join(schema::FILE_NAME), r#"{"version":1}"#).unwrap();
+    std::fs::write(folders.new.join("employment.json"), r#"{"members":{}}"#).unwrap();
     assert!(has(&app, "Try again").await);
     run(&mut app, Message::Schema(SchemaMsg::TryAgain)).await;
     assert_eq!(app.settings.data_dir, folders.new);
-    assert!(!app.notices.text().unwrap_or_default().contains("folder"));
+    let banner = app.notices.text().unwrap();
+    // Nobody answers for Harvest here.
+    let lines = banner.lines();
+    let lines: Vec<_> = lines
+        .filter(|line| !line.starts_with("Could not load"))
+        .collect();
+    // The settings there have no mark beside the facts.
+    let [line] = lines[..] else {
+        panic!("{banner}");
+    };
+    assert!(line.starts_with("An older version"), "{line}");
     assert!(!folders.new.join("schema.json.corrupt").exists());
 }
 
@@ -155,9 +157,7 @@ async fn a_damaged_number_is_asked_about_after_a_log_out_too() {
     let folders = folders();
     let mut app = with_damaged_number(&folders);
     app.setup.step = Some(SetupStep::Folder);
-    let typed = SettingsMsg::DataDirChanged(folders.new.display().to_string());
-    run(&mut app, Message::Settings(typed)).await;
-    run(&mut app, Message::Setup(SetupMsg::Next)).await;
+    choose(&mut app, &folders.new).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder));
     assert!(has(&app, "Try again").await);
     click(&mut app, ANYWAY).await;
@@ -165,6 +165,57 @@ async fn a_damaged_number_is_asked_about_after_a_log_out_too() {
     assert_eq!(app.settings.data_dir, folders.new);
     assert_ne!(app.setup.step, Some(SetupStep::Folder));
     assert_eq!(schema::read(&folders.new).unwrap(), FolderSchema::Current);
+}
+
+/// Nobody stays on the page: the folder in use and an empty one lead on.
+#[tokio::test]
+async fn after_a_log_out_a_folder_without_settings_leaves_the_page_open() {
+    for is_empty in [false, true] {
+        let folders = folders();
+        std::fs::create_dir(&folders.new).unwrap();
+        add_template(&folders.new, "theirs");
+        let mut app = connected(&folders.old, NOBODY);
+        app.settings = settings(&folders.old, "1", 41.0);
+        app.setup.pointer.clone_from(&folders.pointer);
+        app.setup.step = Some(SetupStep::Folder);
+        let before = files(&folders.new);
+        choose(&mut app, &folders.new).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Folder));
+        assert!(has(&app, "has files of Easy Harvest but no settings").await);
+        assert_eq!((files(&folders.new), pointer(&folders)), (before, None));
+
+        let next = if is_empty {
+            folders.new.with_file_name("empty")
+        } else {
+            folders.old.clone()
+        };
+        choose(&mut app, &next).await;
+        assert_ne!(app.setup.step, Some(SetupStep::Folder), "{is_empty}");
+        assert_eq!(app.settings.data_dir, next);
+        assert_eq!(app.settings.total_weekly_hours, 41.0);
+    }
+}
+
+/// "Next" on the first page of the setup, with `dir` in the field.
+async fn choose(app: &mut EasyHarvest, dir: &Path) {
+    let typed = SettingsMsg::DataDirChanged(dir.display().to_string());
+    run(app, Message::Settings(typed)).await;
+    run(app, Message::Setup(SetupMsg::Next)).await;
+}
+
+/// The answer is about the number alone.
+#[tokio::test]
+async fn a_folder_with_a_damaged_number_and_no_settings_is_not_written() {
+    let folders = folders();
+    let mut app = with_damaged_number(&folders);
+    std::fs::remove_file(folders.new.join("settings.json")).unwrap();
+    let before = files(&folders.new);
+    apply(&mut app, &folders.new).await;
+    run(&mut app, Message::Schema(SchemaMsg::AskToUse)).await;
+    run(&mut app, Message::Schema(SchemaMsg::Use)).await;
+    assert!(has(&app, "has files of Easy Harvest but no settings").await);
+    assert_eq!((files(&folders.new), pointer(&folders)), (before, None));
+    assert_eq!(app.settings.data_dir, folders.old);
 }
 
 /// What was found and said is about the folder that was in the field before.

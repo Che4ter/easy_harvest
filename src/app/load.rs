@@ -11,6 +11,8 @@ pub(crate) enum Load<T> {
     LoadingYears,
     /// It is there, but those of an earlier year did not come, or nobody can ask for them.
     YearsMissing,
+    /// It is there, but nothing is known of the person, for this reason.
+    NoEntry(&'static str),
     Loaded(T),
 }
 
@@ -31,6 +33,7 @@ impl<T> Load<T> {
             Self::Loading => Load::Loading,
             Self::LoadingYears => Load::LoadingYears,
             Self::YearsMissing => Load::YearsMissing,
+            Self::NoEntry(why) => Load::NoEntry(why),
             Self::Loaded(data) => next(data),
         }
     }

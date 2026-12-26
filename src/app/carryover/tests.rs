@@ -11,9 +11,9 @@ use super::super::{
 use super::*;
 use easy_harvest_core::holidays::{YearCarryover, swiss_public_holidays};
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage, WorkHours};
+use easy_harvest_core::state::employment::Employment;
 use easy_harvest_core::state::employment::{CarriedVacation, Figure};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::pensum_history::PersonPensum;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::stats::balance_end;
 use easy_harvest_core::time::{Time, Zone};
@@ -89,25 +89,25 @@ fn one_hour_more(days_off: usize) -> (String, Log) {
 fn app(dir: &Path, url: &str, first_year: i32) -> EasyHarvest {
     let mut app = connected(dir, url);
     app.settings.team_lead_mode = true;
-    app.settings.first_work_day = Date::new(first_year, 1, 1);
+    app.own_mut().first_work_day = Date::new(first_year, 1, 1);
     app.settings.holiday_task_ids = vec![VACATION];
     app.team_settings.members.push(TeamMember {
         harvest_user_id: 9,
         display_name: "Sam".into(),
-        work_percentage: 1.0,
-        total_holiday_days_per_year: 25,
+        old_work_percentage: 1.0,
+        old_vacation_days_per_year: 25,
         holiday_task_ids: vec![VACATION],
-        first_work_day: Date::new(first_year, 1, 1),
-        carryover: BTreeMap::new(),
+        old_first_work_day: Date::new(first_year, 1, 1),
+        old_carryover: BTreeMap::new(),
         overtime_adjustments: OvertimeAdjustmentStore::default(),
     });
+    app.know_everybody();
     app
 }
 
-/// Changes the entry of `who` in the history and its file.
-fn change(app: &mut EasyHarvest, who: Person, edit: impl FnOnce(&mut PersonPensum)) {
-    app.change_history(|history| edit(entry_mut(history, who).unwrap()))
-        .unwrap();
+/// Changes what is known of `who` and saves it, as each form does.
+fn change(app: &mut EasyHarvest, who: Person, edit: impl FnOnce(&mut Employment)) {
+    app.change_facts(who, edit).unwrap();
 }
 
 /// `figures` of `who`, the vacation days and the overtime, are taken over from an older version, and
@@ -121,9 +121,9 @@ fn take_over(app: &mut EasyHarvest, who: Person, figures: &[(i32, (f64, f64))]) 
         };
         (into, figure)
     };
-    let mut known = app.employment_of(who).unwrap();
+    let mut known = app.facts_of(who).unwrap().clone();
     known.figures = figures.iter().map(imported).collect();
-    assert!(app.store_employment(who, &known));
+    assert!(app.store_known(who, &known));
 }
 
 /// Loads the past years that are missing or due to be read again.
@@ -137,14 +137,6 @@ async fn look(app: &mut EasyHarvest) {
     let look = app.follow_other_computers_on_page();
     finish(app, look).await;
     load_years(app).await;
-}
-
-/// The figures in the fields that older versions read.
-fn old_field(app: &EasyHarvest, who: Person) -> BTreeMap<i32, YearCarryover> {
-    match who {
-        Person::Own => app.settings.carryover.clone(),
-        Person::Member(id) => app.team_settings.member(id).unwrap().carryover.clone(),
-    }
 }
 
 fn is_same(a: f64, b: f64) -> bool {
@@ -229,7 +221,6 @@ async fn ten_carried_days_stay_ten_after_a_change_on_1_january() {
     let mut app = app(dir.path(), NOBODY, 2024);
     for who in BOTH {
         take_over(&mut app, who, &[(2025, (10.0, 4.0))]);
-        assert!((old_field(&app, who)[&2025].holiday_hours - 82.0).abs() < 1e-9);
         change(&mut app, who, |person| {
             let percentage = pct(50.0);
             let change = PensumChange { percentage };
@@ -248,11 +239,10 @@ fn typed_entry(holiday_hours: f64, overtime_hours: f64) -> YearCarryover {
     }
 }
 
-/// `entry` is typed for `year` in the settings and on the card of Sam, as an older version saves it.
+/// `entry` of an older version is typed for `year`, for the user and for Sam.
 fn type_for_both(app: &mut EasyHarvest, year: i32, entry: &YearCarryover) {
-    app.settings.carryover.insert(year, entry.clone());
-    let sam = &mut app.team_settings.members[0].carryover;
-    sam.insert(year, entry.clone());
+    app.put_old_figure(Person::Own, year, entry.clone());
+    app.put_old_figure(SAM, year, entry.clone());
 }
 
 #[tokio::test]
@@ -308,7 +298,7 @@ async fn a_members_years_are_calculated_with_their_own_pensum() {
     let half = Pensum::constant(pct(50.0));
     let (url, _) = stub(move |request, _| by_year(request, |year| worked(&half, year, 10.0, 20)));
     let mut app = app(dir.path(), &url, 2024);
-    app.team_settings.members[0].work_percentage = 0.5;
+    app.member_facts(0).pensum = Pensum::constant(Percentage::new(0.5).unwrap());
     load_years(&mut app).await;
     assert_carried(&app, SAM, 2025, 5.0, 10.0);
 }
@@ -347,7 +337,7 @@ async fn a_detected_first_work_day_calculates_the_years_since() {
     let (url, _) =
         stub(move |request, _| by_year(request, |year| worked(&full_time, year, 1.0, 25)));
     let mut app = app(dir.path(), &url, 2020);
-    app.team_settings.members[0].first_work_day = None;
+    app.member_facts(0).first_work_day = None;
     type_for_both(&mut app, 2024, &typed_entry(0.0, 99.0));
     let detected = TeamMsg::FirstWorkDayDetected(9, Ok(Some(d(2023, 1, 1))));
     run(&mut app, Message::Team(detected)).await;
@@ -415,12 +405,14 @@ async fn a_stored_zero_is_calculated() {
         (2024, typed_entry(0.0, 0.0)),
         (2025, auto(0.0)),
     ];
-    app.settings.carryover = entries.clone().into();
-    app.team_settings.members[0].carryover = entries.into();
+    app.settings.old_carryover = entries.clone().into();
+    app.team_settings.members[0].old_carryover = entries.into();
+    app.settings.old_first_work_day = Date::new(2021, 1, 1);
+    app.import_again();
     load_years(&mut app).await;
     for is_taken_over in [false, true] {
         if is_taken_over {
-            app.change_history(|_| {}).unwrap();
+            app.write_facts();
         }
         for who in BOTH {
             assert_carried(&app, who, 2022, 0.0, 3.0);
@@ -439,6 +431,7 @@ mod imported;
 mod late_bookings;
 mod late_files;
 mod start_day;
+mod start_day_lost;
 mod two_computers;
 mod typed;
 mod typed_days;

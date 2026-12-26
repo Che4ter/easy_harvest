@@ -1,5 +1,5 @@
-//! The pensum in the settings and on the team member card: the list with its form, what is wrong
-//! with the history, and a change made by an older version.
+//! The pensum in the settings and on the team member card: the list with its form, and what is wrong
+//! with the facts.
 
 use iced::widget::{Column, Space, button, column, container, row};
 use iced::{Alignment, Element, Length};
@@ -15,7 +15,7 @@ use super::theme::{
 };
 use crate::app::{
     EasyHarvest, Group, ListEntry, ListedPensum, Message, PensumEffect, PensumForm, PensumMsg,
-    PensumRow, Person, percentage_text,
+    PensumRow, Person,
 };
 
 // Fixed widths, so the columns line up whatever buttons a row has. Together with a date and the
@@ -25,7 +25,7 @@ const HOURS_WIDTH: f32 = 68.0;
 const EDIT_WIDTH: f32 = 42.0;
 const DELETE_WIDTH: f32 = 56.0;
 const ROW_GAP: f32 = 6.0;
-// The labels of the ways out of a history that cannot be used.
+// The labels of the ways out of facts that cannot be used.
 const TRY_AGAIN_WIDTH: f32 = 54.0;
 const START_NEW_WIDTH: f32 = 108.0;
 /// Three lines, as in the smallest window.
@@ -38,11 +38,11 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
         Person::Member(_) => column![field_label("Pensum")],
     }
     .spacing(ITEM_GAP);
-    if let Some(notice) = state.history_notice() {
+    if let Some(notice) = state.facts_notice() {
         return match who {
             Person::Own => section.push(problem_notice(state)),
             // The way out is beside the user's own pensum.
-            Person::Member(_) => section.push(history_unusable(notice)),
+            Person::Member(_) => section.push(facts_unusable(notice)),
         }
         .into();
     }
@@ -50,7 +50,7 @@ pub(super) fn pensum_section(state: &EasyHarvest, who: Person) -> Element<'_, Me
     let rows = rows.map(|listed| pensum_row(state, who, listed));
     // The notice comes and goes: in one part with the list, so that the form keeps its place.
     let list = Column::with_children(rows).spacing(LIST_ROW_SPACING);
-    section = section.push(column![outside_notice(state, who), list].spacing(ITEM_GAP));
+    section = section.push(list);
     section = match state.pensum_form(who) {
         Some(form) => section.push(form_view(state, form)),
         None => section.push(
@@ -179,25 +179,37 @@ fn effect_text(effect: PensumEffect) -> Element<'static, Message> {
     caption(effect.text).color(color).into()
 }
 
-fn history_unusable(notice: &'static str) -> Element<'static, Message> {
+fn facts_unusable(notice: &'static str) -> Element<'static, Message> {
     error_line(notice).into()
 }
 
-/// Why the history cannot be used and the ways out; nothing while it can.
+/// Why the facts cannot be used and the ways out; nothing while it can.
 pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>> {
-    let problem = state.history_problem()?;
-    let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::MissingHistory);
+    let problem = state.facts_problem()?;
+    let is_asking = state.is_asking_to_delete(Person::Own, ListEntry::MissingFacts);
     let question = is_asking
         .then(|| error_line("The folder may still be syncing. Start a new history anyway?"));
-    let asks_first = state.asks_before_new_history();
-    let notice = column![
-        history_unusable(state.history_notice_here()?),
-        caption(problem),
+    let asks_first = state.asks_before_new_facts();
+    let ways = if is_asking {
+        WaysOut::Answers
+    } else if !state.can_start_new_facts() {
+        WaysOut::TryAgain
+    } else if asks_first {
+        WaysOut::AskToStart
+    } else {
+        WaysOut::Start
+    };
+    let lost = (ways != WaysOut::TryAgain).then(|| {
         caption(
-            "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost."
-        ),
+            "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost.",
+        )
+    });
+    let notice = column![
+        facts_unusable(state.facts_notice_here()?),
+        caption(problem),
+        lost,
         // Beside the buttons and with room for its lines, so that asking moves nothing.
-        row![ways_out(is_asking, asks_first), question]
+        row![ways_out(ways), question]
             .height(if asks_first {
                 Length::Fixed(QUESTION_HEIGHT)
             } else {
@@ -210,30 +222,50 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
     Some(notice.into())
 }
 
-/// The buttons below the notice, or the answers with "Cancel" in the place of the last one.
-fn ways_out(is_asking: bool, asks_first: bool) -> Element<'static, Message> {
+/// The buttons below the notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WaysOut {
+    /// Another file is to blame, so a new history would not help.
+    TryAgain,
+    Start,
+    /// A question comes before the new history.
+    AskToStart,
+    /// The answers to that question.
+    Answers,
+}
+
+/// The buttons of `ways`; "Cancel" is in the place of the last one.
+fn ways_out(ways: WaysOut) -> Element<'static, Message> {
     const PADDING: f32 = 24.0;
     let start = Message::Pensum(PensumMsg::StartNew);
-    let buttons = if is_asking {
-        let cancel =
-            wide_btn("Cancel", START_NEW_WIDTH).on_press(Message::Pensum(PensumMsg::DeleteCancel));
-        question_with(DeleteButton::Card, None, cancel, start)
-    } else {
-        let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingHistory);
-        let pressed = if asks_first {
-            Message::Pensum(ask)
-        } else {
-            start
-        };
-        row![
-            wide_btn("Try again", TRY_AGAIN_WIDTH).on_press(Message::Pensum(PensumMsg::TryAgain)),
-            wide_btn("Start a new history", START_NEW_WIDTH).on_press(pressed),
-        ]
-        .spacing(ITEM_GAP)
-        .into()
+    let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::MissingFacts);
+    let pressed = match ways {
+        WaysOut::Answers => {
+            let cancel = wide_btn("Cancel", START_NEW_WIDTH)
+                .on_press(Message::Pensum(PensumMsg::DeleteCancel));
+            return in_place(
+                question_with(DeleteButton::Card, None, cancel, start),
+                PADDING,
+            );
+        }
+        WaysOut::TryAgain => None,
+        WaysOut::Start => Some(start),
+        WaysOut::AskToStart => Some(Message::Pensum(ask)),
     };
+    let start =
+        pressed.map(|pressed| wide_btn("Start a new history", START_NEW_WIDTH).on_press(pressed));
+    let try_again =
+        wide_btn("Try again", TRY_AGAIN_WIDTH).on_press(Message::Pensum(PensumMsg::TryAgain));
+    if start.is_none() {
+        return try_again.into();
+    }
+    in_place(row![try_again, start].spacing(ITEM_GAP).into(), PADDING)
+}
+
+/// `buttons` at the end of the room of the two buttons, each with this `padding`.
+fn in_place(buttons: Element<'static, Message>, padding: f32) -> Element<'static, Message> {
     container(buttons)
-        .width(TRY_AGAIN_WIDTH + PADDING + ITEM_GAP + START_NEW_WIDTH + PADDING)
+        .width(TRY_AGAIN_WIDTH + padding + ITEM_GAP + START_NEW_WIDTH + padding)
         .align_x(Alignment::End)
         .into()
 }
@@ -242,27 +274,6 @@ fn ways_out(is_asking: bool, asks_first: bool) -> Element<'static, Message> {
 fn wide_btn(label: &str, width: f32) -> button::Button<'_, Message> {
     let label = field_label(label).width(width).align_x(Alignment::Center);
     outlined(label, Ground::Card)
-}
-
-/// Says that an older version changed the pensum of `who`; nothing when none did.
-fn outside_notice(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
-    let outside = state.pensum_changed_outside(who)?;
-    let whose = match who {
-        Person::Own => "Your pensum",
-        Person::Member(_) => "This pensum",
-    };
-    let notice = format!(
-        "{whose} was changed to {} % outside this version. Add it with its date.",
-        percentage_text(outside)
-    );
-    let notice = row![
-        caption(notice).color(WARNING).width(Length::Fill),
-        outline_btn("Ignore", Ground::Card)
-            .on_press(Message::Pensum(PensumMsg::IgnoreOutside(who))),
-    ]
-    .spacing(ITEM_GAP)
-    .align_y(Alignment::Center);
-    Some(notice.into())
 }
 
 /// What to look at after the last change of `who`; nothing when nothing was found.

@@ -13,8 +13,8 @@ use crate::app::past_years::{PastYears, PastYearsMsg};
 use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, AdjustmentMsg, AssignmentsLoad, BookingsMsg, EasyHarvest, EntryMsg,
-    ExtraVacationMsg, Message, NavMsg, Page, PensumMsg, Period, Person, RunningSince, SettingsMsg,
-    SetupMsg, SetupStep, VacationMsg,
+    ExtraVacationMsg, Message, NavMsg, Page, Period, Person, RunningSince, SettingsMsg, SetupMsg,
+    SetupStep, VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::templates::EntryTemplate;
@@ -349,37 +349,15 @@ fn missing_years(who: Person) -> impl Fn(&mut EasyHarvest, bool) {
     }
 }
 
-/// An outside change of the pensum, as an older version makes it.
-fn outside(who: Person) -> impl Fn(&mut EasyHarvest, bool) {
-    move |app, is_there| {
-        let share = if is_there { 0.6 } else { 1.0 };
-        match who {
-            Person::Own => app.settings.work_percentage = share,
-            Person::Member(id) => app.team_settings.member_mut(id).unwrap().work_percentage = share,
-        }
-    }
-}
-
 #[tokio::test]
-async fn typing_goes_on_when_the_pensum_or_the_carryover_has_something_to_say() {
+async fn typing_goes_on_when_the_carryover_has_something_to_say() {
     let dir = || tempfile::tempdir().unwrap();
     let mut wrong = Vec::new();
 
-    let own = dir();
-    let mut app = settings(own.path());
-    let typed = [
-        PensumMsg::AddOpen(Person::Own),
-        PensumMsg::DateChanged("01.02.2025".into()),
-    ];
-    send(&mut app, typed.map(Message::Pensum));
-    let part = "outside this version";
-    let case = "outside change, pensum form";
-    wrong.push(typing_goes_on(case, &mut app, "01.02.2025", part, outside(Person::Own)).await);
-
     let carried = dir();
     let mut app = settings(carried.path());
-    app.change_history(|_| {}).unwrap();
-    app.settings.first_work_day = Date::new(2024, 1, 1);
+    app.write_facts();
+    app.own_mut().first_work_day = Date::new(2024, 1, 1);
     app.settings_form.carryover_year_input = "2025".into();
     let case = "years missing, carryover form";
     let change = missing_years(Person::Own);
@@ -390,8 +368,8 @@ async fn typing_goes_on_when_the_pensum_or_the_carryover_has_something_to_say() 
         let dir = dir();
         let mut app = settings(dir.path());
         with_lead(&mut app);
-        app.team_settings.members[0].first_work_day = Date::new(2024, 1, 1);
-        app.change_history(|_| {}).unwrap();
+        app.member_facts(0).first_work_day = Date::new(2024, 1, 1);
+        app.write_facts();
         let typed = [
             Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
             Message::Adjustment(
@@ -520,7 +498,7 @@ async fn typing_goes_on_on_the_vacation_page() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = vacation(dir.path());
         let case = format!("years missing, {name}");
-        app.settings.first_work_day = Date::new(2024, 1, 1);
+        app.own_mut().first_work_day = Date::new(2024, 1, 1);
         let change = missing_years(Person::Own);
         wrong.push(typing_goes_on(&case, &mut app, field, MISSING, change).await);
     }
@@ -561,7 +539,7 @@ async fn typing_goes_on_while_the_vacation_is_read_again() {
 fn vacation(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.settings.holiday_task_ids = vec![1];
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     open(&mut app, Page::Vacation);
     let answer = entries_of_2025(&app);
     let typed = [
@@ -577,7 +555,7 @@ fn vacation(dir: &std::path::Path) -> EasyHarvest {
 #[tokio::test]
 async fn typing_goes_on_when_the_months_arrive() {
     let months = |app: &mut EasyHarvest, is_there: bool| {
-        app.settings.first_work_day = Date::new(2025, 1, if is_there { 1 } else { 31 });
+        app.own_mut().first_work_day = Date::new(2025, 1, if is_there { 1 } else { 31 });
         drop(app.load_stats());
         overtime_arrives(app, &[]);
     };
@@ -592,7 +570,7 @@ async fn typing_goes_on_when_the_months_arrive() {
 async fn typing_goes_on_when_earlier_years_are_missing() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = adjustment_form(dir.path());
-    app.settings.first_work_day = Date::new(2024, 1, 1);
+    app.own_mut().first_work_day = Date::new(2024, 1, 1);
     let change = missing_years(Person::Own);
     all_kept([typing_goes_on("years missing", &mut app, "cake", MISSING, change).await]);
 }
@@ -600,7 +578,7 @@ async fn typing_goes_on_when_earlier_years_are_missing() {
 /// The overtime page with the form for an adjustment, a reason typed.
 fn adjustment_form(dir: &std::path::Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     open(&mut app, Page::Stats);
     let answer = not_loaded::overtime(&app);
     send(
@@ -700,13 +678,13 @@ async fn typing_goes_on_in_the_setup() {
     let mut wrong = Vec::new();
 
     let unusable = |app: &mut EasyHarvest, is_there: bool| {
-        let file = app.settings.data_dir.join("pensum_history.json");
+        let file = app.settings.data_dir.join("employment.json");
         if is_there {
             std::fs::write(file, "cake").unwrap();
         } else {
             std::fs::remove_file(file).unwrap();
         }
-        app.reload_history();
+        app.reload_facts();
     };
     for (field, name) in [("43", "week"), ("22", "days")] {
         let dir = dir();
@@ -722,13 +700,13 @@ async fn typing_goes_on_in_the_setup() {
     let other = dir();
     let mut app = setup(other.path(), SetupStep::Work);
     send(&mut app, [Message::Setup(SetupMsg::Change)]);
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     app.setup.days_input = "22".into();
     let mut mine = None;
-    app.change_history(|history| mine.clone_from(&history.own))
+    app.write_facts_with(|history| mine.clone_from(&history.own))
         .unwrap();
     let pensum = |app: &mut EasyHarvest, is_there: bool| {
-        app.change_history(|history| history.own = mine.clone().filter(|_| !is_there))
+        app.write_facts_with(|history| history.own = mine.clone().filter(|_| !is_there))
             .unwrap();
     };
     wrong.push(typing_goes_on("pensum, days", &mut app, "22", "Your pensum", pensum).await);

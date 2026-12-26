@@ -71,11 +71,17 @@ pub(super) fn computer_with_bookings() -> Computer {
 
 /// The app in `dir` on `day`, with everything a start loads.
 pub(super) async fn on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)) -> EasyHarvest {
+    let app = start_on(computer, dir, day).await;
+    assert_eq!(app.notices.text(), None);
+    app
+}
+
+/// [`on`], where the banner may have something to say.
+async fn start_on(computer: &mut Computer, dir: &Path, day: (i32, u32, u32)) -> EasyHarvest {
     computer.day = d(day.0, day.1, day.2);
     let mut app = computer.begin(dir, true);
     assert_eq!((app.setup.step, &app.page), (None, &Page::Day));
     run(&mut app, Message::LoadProfile).await;
-    assert_eq!(app.notices.text(), None);
     app
 }
 
@@ -107,7 +113,7 @@ async fn figures(app: &mut EasyHarvest, year: i32) -> Vec<String> {
         format!("{:?}", shown_vacation(app).unwrap()),
         format!("{:?}", app.vacation_entitlement(Person::Own, year)),
         format!("{:?}", inputs.hours),
-        format!("{:?}", app.cached_expected_hours),
+        format!("{:?}", app.target()),
     ];
     // Back to this year, as after a start.
     let this = app.now.date().year();
@@ -195,9 +201,10 @@ async fn whoever_confirms_the_fields_keeps_every_figure_to_the_last_bit() {
         assert_not_shown(&app, BAR).await;
         assert_eq!(figures(&mut app, 2026).await, before, "{name}: at once");
         let saved = settings_file::read(&dir).unwrap();
-        assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
         assert_eq!(saved.holiday_task_ids, [7]);
-        assert_eq!(saved.work_percentage, share, "{name}");
+        let saved = own_in(&dir);
+        assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
+        assert_eq!(saved.pensum.initial.share(), share, "{name}");
 
         let mut app = on(&mut computer, &dir, CHRISTMAS).await;
         assert_eq!(figures(&mut app, 2026).await, before, "{name}: restarted");
@@ -295,8 +302,8 @@ async fn from_v1_13_0_to_the_next_year() {
     .await;
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.step, &app.page), (None, &Page::Day));
-    let own = &json(&dir, "pensum_history.json")["own"];
-    let days = own["typed_vacation"]["2026"]["vacation_days"].as_f64();
+    let own = &json(&dir, "employment.json")["own"];
+    let days = own["figures"]["2026"]["vacation_days"].as_f64();
     assert!((days.unwrap() - 10.0).abs() < 1e-9, "{days:?}");
 
     let mut app = on(&mut computer, &dir, JANUARY).await;
@@ -461,16 +468,16 @@ async fn the_bar_is_only_for_somebody_without_a_start_day() {
     run(&mut app, Message::Settings(SettingsMsg::Disconnect)).await;
     assert_not_shown(&app, BAR).await;
 
-    // The files say nothing: the history is damaged, or the settings are.
+    // The files say nothing: the facts are damaged, or the settings are.
     write_old_folder(&dir, 0.8, CALCULATED);
-    for file in ["pensum_history.json", "settings.json"] {
+    for file in ["employment.json", "settings.json"] {
         std::fs::write(dir.join(file), "{ \"own\": ").unwrap();
         let mut app = computer.begin(&dir, true);
         app.client = Some(client("http://127.0.0.1:9"));
         app.setup.step = None;
         assert_not_shown(&app, BAR).await;
         write_old_folder(&dir, 0.8, CALCULATED);
-        drop(std::fs::remove_file(dir.join("pensum_history.json")));
+        drop(std::fs::remove_file(dir.join("employment.json")));
     }
 }
 
@@ -491,7 +498,7 @@ async fn an_answer_of_another_computer_wins() {
     assert_eq!(step(&app), (None, SetupReason::Login));
     assert_eq!(json(&dir, "settings.json"), before);
     assert_not_shown(&app, BAR).await;
-    assert_eq!(app.settings.carryover[&2026].overtime_hours, 3.0);
+    assert_eq!(own_in(&dir).figures[&2026].overtime_hours, 3.0);
 }
 
 /// Nobody is asked for the vacation task, and none is lost: one that is not in the list any more,
@@ -550,7 +557,7 @@ async fn a_wrong_week_is_corrected_on_the_way() {
     finish_question(&mut app).await;
     let saved = settings_file::read(&dir).unwrap();
     assert_eq!(saved.total_weekly_hours, 40.0);
-    assert_eq!(saved.carryover[&2026].overtime_hours, 17.6);
+    assert_eq!(own_in(&dir).figures[&2026].overtime_hours, 17.6);
 }
 
 /// Somebody else connects from the last page: that is a log in like any other.
@@ -595,39 +602,22 @@ async fn a_save_that_fails_leaves_the_figures() {
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
     let before = figures(&mut app, 2026).await;
-    let history = json(&dir, "pensum_history.json");
     answer(&mut app).await;
-    let settings = std::fs::read(dir.join("settings.json")).unwrap();
-    std::fs::remove_file(dir.join("settings.json")).unwrap();
-    std::fs::create_dir(dir.join("settings.json")).unwrap();
+    let file = dir.join("employment.json");
+    let facts = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
     drop(app.save_setup());
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     assert!(app.setup.error.is_some());
-    assert_eq!(json(&dir, "pensum_history.json"), history);
-    std::fs::remove_dir(dir.join("settings.json")).unwrap();
-    std::fs::write(dir.join("settings.json"), settings).unwrap();
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, facts).unwrap();
     for msg in [SetupMsg::Back, SetupMsg::Back] {
         send(&mut app, msg).await;
     }
     app.notices.clear();
     assert_eq!(figures(&mut app, 2026).await, before);
     assert_shown(&app, BAR).await;
-}
-
-/// Another computer has planned a pensum since the page was opened: only the answer is taken back.
-#[tokio::test]
-async fn a_save_that_fails_leaves_what_another_computer_planned() {
-    let mut computer = computer_with_bookings();
-    let dir = computer.root.path().join("Portal");
-    write_old_folder(&dir, 0.8, CALCULATED);
-    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    answer(&mut app).await;
-    let planned = plan_60_percent(&dir);
-    std::fs::remove_file(dir.join("settings.json")).unwrap();
-    std::fs::create_dir(dir.join("settings.json")).unwrap();
-    drop(app.save_setup());
-    assert!(app.setup.error.is_some());
-    assert_eq!(json(&dir, "pensum_history.json"), planned);
 }
 
 /// The bar with an error and an update that is ready, also above the smallest window: the page is

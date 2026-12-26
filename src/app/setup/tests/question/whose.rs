@@ -3,6 +3,7 @@
 
 use super::*;
 use easy_harvest_core::carryover::Origin;
+use easy_harvest_core::pensum::PensumChange;
 
 const FIGURES: [&str; 2] = ["17.6", "10"];
 
@@ -253,13 +254,50 @@ async fn the_first_of_january_brings_a_colleague_no_figures_of_somebody_else() {
         ] {
             run(&mut app, Message::Settings(msg)).await;
         }
-        assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
+        assert_eq!(app.first_work_day(Person::Own), Some(d(2026, 1, 1)));
         let found = app.year_inputs(Person::Own, 2026).unwrap().start;
         let found = [found.overtime_hours, found.vacation_days];
         for (found, carried) in found.into_iter().zip(carried) {
             assert!((found - carried).abs() < 1e-9, "{found} {carried}");
         }
         assert_eq!(app.typed_before(2026).is_some(), keeps);
+    }
+}
+
+/// The pensum is the one the page has shown.
+#[tokio::test]
+async fn a_colleague_gets_no_facts_of_the_person_before() {
+    for (user, is_kept) in [(doug(), false), (chell(), true)] {
+        let mut computer = computer_with_bookings();
+        let dir = computer.root.path().join("Portal");
+        write_old_folder(&dir, 0.8, CALCULATED);
+        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+        let half = Percentage::new(0.5).unwrap();
+        let entered = app.change_facts(Person::Own, |own| {
+            let change = PensumChange { percentage: half };
+            own.pensum.changes.insert(d(2026, 7, 1), change);
+            own.extra_vacation.add(2026, 2.0, "Cake".into());
+            own.vacation_days_per_year.enter(2026, 27, Some(2023));
+        });
+        entered.unwrap();
+        is_now(&computer, user);
+        enter_token(&mut app).await;
+        for msg in [
+            Message::Nav(NavMsg::PageChanged(Page::Settings)),
+            Message::Settings(SettingsMsg::FirstWorkDayChanged("01.07.2025".into())),
+            Message::Settings(SettingsMsg::SaveProfile),
+        ] {
+            run(&mut app, msg).await;
+        }
+        for app in [&app, &on(&mut computer, &dir, CHRISTMAS).await] {
+            let own = app.facts_of(Person::Own).unwrap();
+            let days = [2025, 2026].map(|year| own.vacation_days_per_year.of_year(year));
+            assert_eq!(days[1], 27, "what the form shows");
+            assert_eq!(days[0] != 27, is_kept);
+            assert_eq!(own.extra_vacation.years.contains_key(&2026), is_kept);
+            assert_eq!(own.pensum.at(d(2026, 12, 1)), half);
+            assert_eq!(own.pensum == Pensum::constant(half), !is_kept);
+        }
     }
 }
 
@@ -280,9 +318,9 @@ async fn an_earlier_start_day_of_a_colleague_removes_the_figures_after_it_too() 
         ] {
             run(&mut app, msg).await;
         }
-        assert_eq!(app.settings.first_work_day, Some(d(2025, 7, 1)));
+        assert_eq!(app.first_work_day(Person::Own), Some(d(2025, 7, 1)));
         for app in [&app, &on(&mut computer, &dir, CHRISTMAS).await] {
-            let known = app.employment_of(Person::Own).unwrap();
+            let known = app.facts_of(Person::Own).unwrap().clone();
             assert_eq!(known.figures.contains_key(&2026), is_kept);
             let start = app.start_into(Person::Own, 2026).unwrap();
             assert_eq!(start.origin == Origin::Imported, is_kept, "{start:?}");

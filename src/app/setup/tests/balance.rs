@@ -7,7 +7,7 @@ use crate::app::pensum::tests::{json, state_of};
 
 const LOADING: &str = "Loading your bookings from Harvest…";
 const UNUSUAL: &str = "That is unusual. Check the start day, the hours and the pensum.";
-const HISTORY: &str = "pensum_history.json";
+const FACTS: &str = "employment.json";
 
 /// Somebody new on page 4, on 23.12.2026.
 async fn start_page() -> (Computer, std::path::PathBuf, EasyHarvest) {
@@ -206,9 +206,9 @@ async fn midnight_does_not_change_the_year_of_the_page() {
     .await;
     assert_eq!(computer.years_asked(), [2026, 2027]);
     send(&mut app, SetupMsg::Finish).await;
-    let saved = settings_file::read(&dir).unwrap();
+    let saved = own_in(&dir);
     assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
-    assert!(saved.carryover[&2026].is_user_defined);
+    assert_eq!(saved.figures[&2026].origin, FigureOrigin::Typed);
     // The pages go with it. 1 January is a holiday, so today changes nothing.
     assert_eq!((app.stats.year(), app.vacation.year), (2027, 2027));
     assert_eq!((app.billable.year, app.project_tracking.year), (2027, 2027));
@@ -431,10 +431,7 @@ async fn without_harvest_the_setup_can_be_finished_all_the_same() {
     assert_shown(&app, text).await;
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    assert_eq!(
-        settings_file::read(&dir).unwrap().first_work_day,
-        Some(d(2026, 1, 1))
-    );
+    assert_eq!(own_in(&dir).first_work_day, Some(d(2026, 1, 1)));
 }
 
 #[tokio::test]
@@ -472,28 +469,26 @@ async fn nothing_is_written_before_the_last_button_and_then_everything() {
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
     assert_eq!(state_of(&dir), before);
     // What the balance was calculated from stays on its page.
-    assert_eq!(app.settings.first_work_day, None);
-    assert!(app.settings.carryover.is_empty());
-    assert!(app.person_pensum(Person::Own).is_none());
+    assert_eq!(app.first_work_day(Person::Own), None);
+    assert!(app.settings.old_carryover.is_empty());
+    assert!(app.facts_of(Person::Own).is_none());
 
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), step(&app).0), (None, None));
     assert_eq!((&app.page, app.current_date), (&Page::Day, d(2026, 12, 23)));
     let saved = settings_file::read(&dir).unwrap();
-    assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
     assert_eq!(saved.holiday_task_ids, [VACATION]);
-    let entry = &saved.carryover[&2026];
-    assert!(entry.is_user_defined);
-    assert_eq!(entry.overtime_hours, 12.5);
-    assert!((entry.holiday_hours - 24.6).abs() < 1e-9, "{entry:?}");
-    let own = &json(&dir, HISTORY)["own"];
-    assert_eq!(own["initial"], 1.0);
-    assert_eq!(own["typed_vacation"]["2026"]["vacation_days"], 3.0);
+    let own = &json(&dir, FACTS)["own"];
+    assert_eq!(own["first_work_day"], "2026-01-01");
+    assert_eq!(own["pensum"]["initial"], 1.0);
+    let typed =
+        serde_json::json!({ "origin": "typed", "vacation_days": 3.0, "overtime_hours": 12.5 });
+    assert_eq!(own["figures"], serde_json::json!({ "2026": typed }));
     let start = app.year_inputs(Person::Own, 2026).unwrap().start;
     assert_eq!((start.vacation_days, start.overtime_hours), (3.0, 12.5));
 }
 
-/// The file with the settings cannot be written after the history was: the folder is as before, and
+/// The file with the settings cannot be written after the facts were: the folder is as before, and
 /// one press saves everything as soon as it can be written.
 #[tokio::test]
 async fn a_save_that_fails_halfway_leaves_nothing_behind() {
@@ -508,8 +503,8 @@ async fn a_save_that_fails_halfway_leaves_nothing_behind() {
     assert!(is_told, "{error}");
     assert!(files(&dir).is_empty(), "{:?}", files(&dir));
     // Another answer is not mixed with the one that was not saved.
-    assert!(app.settings.carryover.is_empty());
-    assert_eq!(app.settings.first_work_day, None);
+    assert!(app.settings.old_carryover.is_empty());
+    assert_eq!(app.first_work_day(Person::Own), None);
     assert!(app.has_no_own_pensum(), "the pensum can still be corrected");
     // The reason stays, also after a look into the folder.
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
@@ -525,11 +520,11 @@ async fn a_save_that_fails_halfway_leaves_nothing_behind() {
 
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    assert_eq!(json(&dir, HISTORY)["own"]["initial"], 1.0);
+    assert_eq!(json(&dir, FACTS)["own"]["pensum"]["initial"], 1.0);
     assert_eq!(json(&dir, "settings.json")["account_id"], "10254");
 }
 
-/// The number stays beside files of the user, and the next look finds it without settings. It is ours.
+/// Nothing of the app is in the folder after the failed save, only a file of the user.
 #[tokio::test]
 async fn a_save_that_fails_beside_other_files_can_be_tried_again() {
     let (_computer, dir, mut app) = start_page().await;
@@ -544,49 +539,51 @@ async fn a_save_that_fails_beside_other_files_can_be_tried_again() {
     );
     std::fs::remove_dir(dir.join("settings.json")).unwrap();
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
-    assert_eq!(app.setup.folder, Some(FolderState::WithoutSettings));
+    assert_eq!(app.setup.folder, Some(FolderState::Empty));
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     assert_shown(&app, &error).await;
 
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));
-    let own = &json(&dir, HISTORY)["own"];
-    assert_eq!(own["typed_vacation"]["2026"]["vacation_days"], 3.0);
+    let own = &json(&dir, FACTS)["own"];
+    assert_eq!(own["figures"]["2026"]["vacation_days"], 3.0);
 }
 
-/// A history that comes from another computer in the same moment is never removed.
+/// Facts that comes from another computer in the same moment is never removed.
 #[tokio::test]
-async fn a_history_that_arrives_during_a_failed_save_stays() {
+async fn facts_that_arrive_during_a_failed_save_stay() {
     let (_computer, dir, mut app) = start_page().await;
     say_before(&mut app, "12.5", "3").await;
     let first = first_computer().await;
-    arrive(&first, &dir, &[HISTORY]);
+    arrive(&first, &dir, &[FACTS]);
     std::fs::create_dir(dir.join("settings.json")).unwrap();
     drop(app.save_setup());
-    let of_first = json(first.path(), HISTORY)["own"]["initial"].clone();
-    assert_eq!(json(&dir, HISTORY)["own"]["initial"], of_first);
+    let of_first = json(first.path(), FACTS)["own"]["pensum"]["initial"].clone();
+    assert_eq!(json(&dir, FACTS)["own"]["pensum"]["initial"], of_first);
     std::fs::remove_dir(dir.join("settings.json")).unwrap();
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder), "more may come");
 }
 
-/// The same with a history the user knows of: it is as before, and one press saves.
+/// The same over facts the user knows of: they are replaced first, and one press saves the rest.
 #[tokio::test]
-async fn a_save_that_fails_halfway_leaves_a_known_history_as_it_was() {
+async fn a_save_over_known_facts_that_fails_halfway_goes_on_with_one_press() {
     let first = first_computer().await;
     let computer = Computer::new();
     let dir = computer.root.path().join("Portal");
-    arrive(&first, &dir, &[HISTORY]);
+    arrive(&first, &dir, &[FACTS]);
     let default = computer.root.path().join("default");
     let mut app = computer.start(&default, false).await;
     choose_anew(&mut app, &dir).await;
     connect(&mut app).await;
     send(&mut app, SetupMsg::FitsMe).await;
     say_before(&mut app, "12.5", "3").await;
-    let before = json(&dir, HISTORY);
+    let before = json(&dir, FACTS);
     std::fs::create_dir(dir.join("settings.json")).unwrap();
     drop(app.save_setup());
-    assert_eq!(json(&dir, HISTORY), before);
+    assert!(app.setup.error.is_some());
+    assert_eq!(own_in(&dir).first_work_day, Some(d(2026, 1, 1)));
+    assert_eq!(json(&dir, "employment.json.before-setup"), before);
     // The usual values in memory are again nobody's settings.
     assert!(!app.can_change_carryover());
     std::fs::remove_dir(dir.join("settings.json")).unwrap();
@@ -598,11 +595,11 @@ async fn a_save_that_fails_halfway_leaves_a_known_history_as_it_was() {
 
 /// A pensum planned on another computer after the last look stays when the save fails halfway.
 #[tokio::test]
-async fn a_save_that_fails_halfway_leaves_what_arrived_in_a_known_history() {
+async fn a_save_that_fails_halfway_leaves_a_pensum_that_arrived() {
     let first = first_computer().await;
     let computer = Computer::new();
     let dir = computer.root.path().join("Portal");
-    arrive(&first, &dir, &[HISTORY]);
+    arrive(&first, &dir, &[FACTS]);
     let default = computer.root.path().join("default");
     let mut app = computer.start(&default, false).await;
     choose_anew(&mut app, &dir).await;
@@ -613,7 +610,7 @@ async fn a_save_that_fails_halfway_leaves_what_arrived_in_a_known_history() {
     std::fs::create_dir(dir.join("settings.json")).unwrap();
     drop(app.save_setup());
     assert!(app.setup.error.is_some());
-    assert_eq!(json(&dir, HISTORY), planned);
+    assert_eq!(json(&dir, FACTS)["own"]["pensum"], planned["own"]["pensum"]);
 }
 
 #[tokio::test]
@@ -629,7 +626,8 @@ async fn the_icon_is_explained_only_when_closing_hides_the_window() {
 
 // ── People who use the app already ───────────────────────────────────────────
 
-/// Somebody else logs in where a start day is known: it stays, and the page says so.
+/// Somebody else logs in where a start day is known: it stays, and the page says so. The figures of
+/// the person before go, also the typed one, and a copy of them stays.
 #[tokio::test]
 async fn a_known_start_day_is_not_asked_for_after_a_log_in() {
     let folder = crate::app::pensum::tests::old_folder();
@@ -638,12 +636,16 @@ async fn a_known_start_day_is_not_asked_for_after_a_log_in() {
     connect(&mut app).await;
     assert_eq!(step(&app), (Some(SetupStep::Work), SetupReason::Login));
     assert_shown(&app, "The app counts from 1 March 2023.").await;
-    let before = app.settings.carryover.clone();
+    let before = std::fs::read(folder.path().join(FACTS)).unwrap();
+    assert_eq!(app.facts_of(Person::Own).unwrap().figures.len(), 2);
     app.setup.task = TaskChoice::NotInTheList;
     drop(app.update(Message::Setup(SetupMsg::FitsMe)));
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
-    assert_eq!(app.settings.first_work_day, Some(d(2023, 3, 1)));
-    assert_eq!(app.settings.carryover, before);
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2023, 3, 1)));
+    let known = app.facts_of(Person::Own).unwrap();
+    assert!(known.figures.is_empty(), "{known:?}");
+    let copy = folder.path().join("employment.json.before-setup");
+    assert_eq!(std::fs::read(copy).unwrap(), before);
 }
 
 /// Without one the two pages follow, beside the tabs.
@@ -673,7 +675,7 @@ async fn a_missing_start_day_is_asked_for_after_a_log_in() {
     assert_eq!(files(folder.path()), before);
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((step(&app).0, &app.page), (None, &Page::Day));
-    let saved = settings_file::read(folder.path()).unwrap();
+    let saved = own_in(folder.path());
     assert_eq!(saved.first_work_day, Some(d(2026, 1, 1)));
-    assert_eq!(saved.carryover[&2026].overtime_hours, 12.5);
+    assert_eq!(saved.figures[&2026].overtime_hours, 12.5);
 }

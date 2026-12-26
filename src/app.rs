@@ -49,6 +49,7 @@ mod load;
 mod managed_budgets;
 mod midnight;
 mod off_thread;
+mod older_version;
 mod past_years;
 mod pensum;
 mod pensum_follow_up;
@@ -210,7 +211,7 @@ pub(crate) enum Message {
     // Team
     Team(TeamMsg),
 
-    // Pensum history
+    // Pensum facts
     Pensum(PensumMsg),
     ExtraVacation(ExtraVacationMsg),
 
@@ -367,7 +368,7 @@ pub(crate) struct EasyHarvest {
     pub bookings: Box<BookingsPageState>,
     pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
-    /// The pensum history of the user and the team members.
+    /// The facts of the user and the team members.
     pub pensum: PensumState,
     pub date_picker: DatePickerState,
 
@@ -400,7 +401,7 @@ pub(crate) struct EasyHarvest {
 
     // Cached computations
     pub cached_project_options: Vec<ProjectOption>,
-    pub cached_expected_hours: f64,
+    pub cached_expected_hours: Option<f64>,
 
     /// `None` on a system without a tray.
     pub tray: Option<TrayLink>,
@@ -565,7 +566,7 @@ impl EasyHarvest {
             templates: stores.templates,
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
-            cached_expected_hours: 0.0,
+            cached_expected_hours: None,
             tray: tray::EXISTS.then(TrayLink::default),
         };
 
@@ -683,7 +684,7 @@ impl EasyHarvest {
             now_stamp,
             zone,
             settings_seen: easy_harvest_store::settings::seen(&settings),
-            pensum: PensumState::load(&settings, true),
+            pensum: PensumState::load(&settings, &team_settings, true),
             settings,
             settings_writes: SettingsWrites::Allowed,
             client: None,
@@ -740,9 +741,10 @@ impl EasyHarvest {
             templates: Tracked::default(),
             template_overflow: iced::widget::combo_box::State::default(),
             cached_project_options: Vec::new(),
-            cached_expected_hours: 0.0,
+            cached_expected_hours: None,
             tray: Some(TrayLink::default()),
         };
+        state.know_everybody();
         state.recompute_expected_hours();
         state.sync_tray_phase();
         state

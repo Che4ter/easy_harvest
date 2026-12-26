@@ -248,27 +248,49 @@ pub(crate) fn atomic_write_if(
     } else {
         write_whole(path, data.as_bytes(), None, &may_replace)
     };
-    written.map_err(|e| {
-        e.downcast().unwrap_or_else(|source| StoreError::Write {
-            path: path.to_path_buf(),
-            source,
-        })
-    })
+    written.map_err(|e| to_write_error(path, e))
 }
 
-/// Writes `data` to the new file `path`, whole or not at all.
-///
-/// # Errors
-///
-/// - Returns [`StoreError::Write`] naming `path` when that fails, also when there is something at
-///   `path`, which stays.
-pub(crate) fn create(path: &Path, data: &str) -> Result<(), StoreError> {
-    let created = write_beside(path, data.as_bytes())
-        .and_then(|tmp| rename_new(&tmp, path).inspect_err(|_| remove_leftover(&tmp)));
-    created.map_err(|source| StoreError::Write {
+/// The error of a write to `path`; one that was refused keeps its reason.
+fn to_write_error(path: &Path, e: std::io::Error) -> StoreError {
+    e.downcast().unwrap_or_else(|source| StoreError::Write {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// [`create_if`] for a file that nothing speaks against.
+///
+/// # Errors
+///
+/// - As [`create_if`].
+pub(crate) fn create(path: &Path, data: &str) -> Result<(), StoreError> {
+    create_if(path, data, &|| Ok(()))
+}
+
+/// Writes `data` to the new file `path`, whole or not at all. `may_create` is asked right before
+/// each attempt to give it its name.
+///
+/// # Errors
+///
+/// - Returns the error of `may_create` when it refuses.
+/// - Returns [`StoreError::Write`] naming `path` when that fails, also when there is something at
+///   `path`, which stays: the kind is `AlreadyExists` then.
+pub(crate) fn create_if(
+    path: &Path,
+    data: &str,
+    may_create: &dyn Fn() -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    let name = |tmp: PathBuf| {
+        let attempt = || {
+            may_create().map_err(std::io::Error::other)?;
+            nothing_at(path)?;
+            std::fs::rename(&tmp, path)
+        };
+        retry_denied(RENAME_ATTEMPTS, attempt).inspect_err(|_| remove_leftover(&tmp))
+    };
+    let created = write_beside(path, data.as_bytes()).and_then(name);
+    created.map_err(|e| to_write_error(path, e))
 }
 
 /// Replaces the file that `link` leads to.

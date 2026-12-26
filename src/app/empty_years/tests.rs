@@ -25,7 +25,7 @@ pub(in crate::app) fn chell(dir: &Path) -> EasyHarvest {
     let at = zone.instant(d(2026, 12, 23), noon, None).unwrap();
     app.clock = Clock::Fixed(at);
     app.now = zone.local(at);
-    app.settings.first_work_day = Some(d(2022, 1, 1));
+    app.own_mut().first_work_day = Some(d(2022, 1, 1));
     app.settings.team_lead_mode = true;
     let wheatley: TeamMember = serde_json::from_value(serde_json::json!({
         "harvest_user_id": 9,
@@ -35,7 +35,7 @@ pub(in crate::app) fn chell(dir: &Path) -> EasyHarvest {
     }))
     .unwrap();
     app.team_settings.members.push(wheatley);
-    app.change_history(|_| {}).unwrap();
+    app.write_facts();
     app
 }
 
@@ -64,9 +64,9 @@ fn the_text_names_the_years() {
         is_user_defined: true,
         ..Default::default()
     };
-    app.settings.carryover.insert(2023, typed);
+    app.put_old_figure(Person::Own, 2023, typed);
     assert_eq!(app.empty_years_text(Person::Own), None);
-    app.team_settings.member_mut(9).unwrap().first_work_day = None;
+    app.known_mut(Person::Member(9)).first_work_day = None;
     assert_eq!(app.empty_years_text(WHEATLEY), None);
 }
 
@@ -177,7 +177,7 @@ async fn the_button_opens_the_page_with_that_year_and_empty_fields() {
     assert!(texts.iter().any(|shown| shown == text), "{texts:?}");
     drop(app.save_setup());
     assert_eq!((app.setup.error.clone(), app.setup.step), (None, None));
-    assert_eq!(app.settings.first_work_day, Some(d(2024, 1, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2024, 1, 1)));
     let into = app.start_into(Person::Own, 2024).unwrap();
     assert_eq!((into.overtime_hours, into.vacation_days), (12.5, 3.0));
     assert_eq!(app.empty_years_text(Person::Own), None);
@@ -199,7 +199,7 @@ fn a_first_day_in_the_year_of_the_button() {
     }
     assert_eq!(app.setup.step, Some(SetupStep::Check));
     drop(app.save_setup());
-    assert_eq!(app.settings.first_work_day, Some(d(2024, 3, 1)));
+    assert_eq!(app.first_work_day(Person::Own), Some(d(2024, 3, 1)));
 }
 
 /// "Yes" on the page behind "Change" saves nothing yet, although a start day is known.

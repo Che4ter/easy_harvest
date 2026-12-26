@@ -111,7 +111,13 @@ pub struct DaysPerYear {
     /// In force before the first change.
     initial: u32,
     /// By the first year each number counts for.
-    changes: BTreeMap<i32, u32>,
+    changes: BTreeMap<i32, DaysChange>,
+}
+
+/// What holds from the year it is stored under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct DaysChange {
+    days: u32,
 }
 
 impl DaysPerYear {
@@ -125,7 +131,7 @@ impl DaysPerYear {
 
     pub fn of_year(&self, year: i32) -> u32 {
         let change = self.changes.range(..=year).next_back();
-        change.map_or(self.initial, |(_, &days)| days)
+        change.map_or(self.initial, |(_, change)| change.days)
     }
 
     /// `days` count from `year` on, the years before keep theirs. In the first year of the person or
@@ -137,7 +143,7 @@ impl DaysPerYear {
         }
         self.changes.retain(|&from, _| from < year);
         if self.of_year(year) != days {
-            self.changes.insert(year, days);
+            self.changes.insert(year, DaysChange { days });
         }
     }
 }
@@ -175,20 +181,20 @@ struct StoredFigure {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     vacation_days: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    holiday_hours: Option<f64>,
+    vacation_hours: Option<f64>,
     overtime_hours: f64,
 }
 
 impl From<Figure> for StoredFigure {
     fn from(figure: Figure) -> Self {
-        let (vacation_days, holiday_hours) = match figure.vacation {
+        let (vacation_days, vacation_hours) = match figure.vacation {
             CarriedVacation::Days(days) => (Some(days), None),
             CarriedVacation::Hours(hours) => (None, Some(hours)),
         };
         Self {
             origin: figure.origin,
             vacation_days,
-            holiday_hours,
+            vacation_hours,
             overtime_hours: figure.overtime_hours,
         }
     }
@@ -197,12 +203,12 @@ impl From<Figure> for StoredFigure {
 impl<'de> Deserialize<'de> for Figure {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let stored = StoredFigure::deserialize(deserializer)?;
-        let vacation = match (stored.vacation_days, stored.holiday_hours) {
+        let vacation = match (stored.vacation_days, stored.vacation_hours) {
             (Some(days), None) => CarriedVacation::Days(days),
             (None, Some(hours)) => CarriedVacation::Hours(hours),
             (Some(_), Some(_)) | (None, None) => {
                 return Err(de::Error::custom(
-                    "a figure has either vacation_days or holiday_hours",
+                    "a figure has either vacation_days or vacation_hours",
                 ));
             }
         };

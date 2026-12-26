@@ -168,7 +168,7 @@ async fn members_who_fail_share_one_line_and_the_user_has_their_own() {
     load(&mut app).await;
     assert_eq!(lines(&app), [line_of("3 members")]);
     assert_eq!(app.years_progress(), None, "nothing is on its way");
-    app.settings.first_work_day = Some(start());
+    app.own_mut().first_work_day = Some(start());
     load(&mut app).await;
     let own = format!("Could not load the earlier years: {REFUSED}");
     assert_eq!(lines(&app), [line_of("3 members"), own]);
@@ -198,8 +198,7 @@ async fn a_member_who_is_removed_or_loaded_leaves_the_line() {
     let mut app = refused(dir.path(), 3).await;
     send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
     assert_eq!(lines(&app), [line_of("2 members")]);
-    let doug = app.team_settings.member_mut(10).unwrap();
-    doug.first_work_day = None;
+    app.known_mut(crate::app::Person::Member(10)).first_work_day = None;
     load(&mut app).await;
     assert_eq!(lines(&app), [line_of("Cave")]);
     send(&mut app, Message::Team(TeamMsg::RemoveMember(11)));
@@ -286,7 +285,7 @@ async fn a_closed_line_is_said_again_once_it_has_worked() {
 async fn no_line_is_left_for_the_next_account() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = refused(dir.path(), 1).await;
-    app.settings.first_work_day = Some(start());
+    app.own_mut().first_work_day = Some(start());
     load(&mut app).await;
     assert_eq!(lines(&app).len(), 2);
     app.hosts = Hosts::Stub(NOBODY.to_owned());

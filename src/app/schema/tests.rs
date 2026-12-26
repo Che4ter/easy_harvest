@@ -19,6 +19,11 @@ fn arrives(dir: &Path, text: &str) {
     std::fs::write(dir.join(schema::FILE_NAME), text).unwrap();
 }
 
+/// As before the number: the folder has no `employment.json` either.
+fn goes_again(dir: &Path) {
+    std::fs::remove_file(dir.join(schema::FILE_NAME)).unwrap();
+}
+
 /// An app in use with its window open; nobody is asked for updates.
 fn in_use(dir: &Path) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
@@ -129,7 +134,7 @@ fn every_refused_save_leads_to_the_page() {
             assert_eq!(app.setup.schema.refused_text(), Some(NOT_SAVED), "{what}");
             assert_eq!(names(dir.path()), [schema::FILE_NAME], "{what}");
             // The page goes, and what it has said stays known.
-            arrives(dir.path(), r#"{"version":1}"#);
+            goes_again(dir.path());
             looked(&mut app);
             assert_eq!(app.notices.text().as_deref(), Some(NOT_SAVED), "{what}");
         }
@@ -150,7 +155,7 @@ fn midnight_waits_for_the_folder() {
     assert!(app.is_too_old());
     let end = |app: &EasyHarvest| app.work_day_store.get(day).and_then(WorkDay::day_end);
     assert_eq!(end(&app), None);
-    arrives(dir.path(), r#"{"version":1}"#);
+    goes_again(dir.path());
     looked(&mut app);
     assert_eq!(end(&app).map(DayEnd::hh_mm).as_deref(), Some("24:00"));
     assert_eq!(app.notices.text(), None);
@@ -222,7 +227,7 @@ fn a_split_that_is_refused_during_an_end_is_a_change_of_the_user() {
 fn a_refused_pensum_is_a_change_of_the_user() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = in_use(dir.path());
-    app.start_with_loaded_history();
+    app.start_with_loaded_facts();
     arrives(dir.path(), NEWER);
     for msg in [
         PensumMsg::AddOpen(Person::Own),

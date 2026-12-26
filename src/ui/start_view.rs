@@ -144,7 +144,7 @@ pub(super) fn check(state: &EasyHarvest) -> Element<'_, Message> {
     let folder = state.setup_folder_problem();
     // The button says it again, in the place of an error.
     let folder = folder.filter(|problem| state.setup.error.as_ref() != Some(problem));
-    let history = state.history_notice_here();
+    let history = state.facts_notice_here();
     let stays = state.window.tray_available.then(|| {
         caption(
             "Closing the window does not end Easy Harvest. Its icon stays beside the clock, perhaps behind the small arrow.",
@@ -169,9 +169,9 @@ pub(super) fn check(state: &EasyHarvest) -> Element<'_, Message> {
     .into()
 }
 
-/// The balance up to yesterday, or why there is none; nothing without a connection or a history.
+/// The balance up to yesterday, or why there is none; nothing without a connection or facts.
 pub(super) fn balance(state: &EasyHarvest) -> Option<Element<'_, Message>> {
-    if state.client.is_none() || !state.has_usable_history() {
+    if state.client.is_none() || !state.has_usable_facts() {
         return None;
     }
     Some(match &state.preview() {

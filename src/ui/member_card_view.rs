@@ -38,7 +38,7 @@ pub(super) fn member_card<'a>(
         );
         Some(caption(text).color(WARNING))
     } else {
-        member.first_work_day.map(|_| {
+        state.first_work_day(who).map(|_| {
             caption(
                 "The day they started, or 1 January of the year from which the app shall count.",
             )
@@ -56,7 +56,7 @@ pub(super) fn member_card<'a>(
     let body = column![
         member_header(state, member),
         pensum_view::pensum_section(state, Person::Member(id)),
-        member_first_work_day_row(state, member, id),
+        member_first_work_day_row(state, id),
         carryovers,
         at_the_end(recalc_btn),
         title,
@@ -102,17 +102,16 @@ fn member_header<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a,
 }
 
 /// The first-work-day input row.
-fn member_first_work_day_row<'a>(
-    state: &'a EasyHarvest,
-    member: &'a TeamMember,
-    id: i64,
-) -> Row<'a, Message> {
+fn member_first_work_day_row(state: &EasyHarvest, id: i64) -> Row<'_, Message> {
     let fwd_display = state
         .team
         .first_work_day_inputs
         .get(&id)
         .cloned()
-        .unwrap_or_else(|| member.first_work_day.map_or_default(Date::swiss));
+        .unwrap_or_else(|| {
+            let saved = state.first_work_day(Person::Member(id));
+            saved.map_or_default(Date::swiss)
+        });
     let save = || Message::Team(TeamMsg::FirstWorkDaySave(id));
     row![
         field_label("Counts from"),

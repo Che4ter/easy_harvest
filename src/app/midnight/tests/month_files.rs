@@ -20,6 +20,7 @@ fn a_split_does_not_follow_into_a_folder_with_its_own_data() {
     for has_the_day in [false, true] {
         let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let december = d(2024, 12, 10);
+        easy_harvest_store::settings::save(&Settings::new(new.path().to_path_buf())).unwrap();
         write(new.path(), ended(december, (8, 0), (17, 0)));
         if has_the_day {
             write(new.path(), ended(d(2025, 1, 14), (8, 0), (17, 0)));

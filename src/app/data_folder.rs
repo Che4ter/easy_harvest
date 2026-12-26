@@ -1,6 +1,7 @@
 //! Changing the data folder, in the settings and on the way back from a log out. A folder that already
-//! holds data is taken over as it is; an empty one gets a copy. Nothing is overwritten in either,
-//! the old folder keeps its files, and the pointer in `bootstrap.json` is written last.
+//! holds data is taken over as it is, but not without settings: they may still be on their way. An
+//! empty one gets a copy. Nothing is overwritten in either, the old folder keeps its files, and the
+//! pointer in `bootstrap.json` is written last.
 
 use crate::app::Topic;
 use std::io::ErrorKind;
@@ -30,8 +31,8 @@ enum Change {
     Same,
     /// The folder held no data and got a copy.
     Copied,
-    /// The folder held data, which is used now; its settings file, if it had one.
-    Adopted(Option<Box<Settings>>),
+    /// The folder held data with these settings, which are used now.
+    Adopted(Box<Settings>),
 }
 
 /// The folder in use from now on.
@@ -65,6 +66,10 @@ pub(super) enum FolderError {
         "The folder already holds Easy Harvest data, but its settings file is damaged. Repair or remove {} and try again. The data folder was not changed.", .0.display()
     )]
     Damaged(PathBuf),
+    #[error(
+        "This folder has files of Easy Harvest but no settings. OneDrive may still be loading it: then wait and try again. If the settings are really gone, choose an empty folder."
+    )]
+    WithoutSettings,
     #[error("{TOO_OLD} The data folder was not changed.")]
     TooNew,
     #[error("{DAMAGED} The data folder was not changed.")]
@@ -77,6 +82,20 @@ pub(super) enum FolderError {
     NotCopied(String),
     #[error("The choice could not be saved, so the data folder was not changed: {0}")]
     NotSaved(StoreError),
+    /// Some of them may be the first of another computer by now, or cannot be removed.
+    #[error("{0} Some copied files are still in the new folder.")]
+    LeftFiles(Box<Self>),
+}
+
+impl FolderError {
+    /// The error after the copies that were made before it are removed again.
+    fn after_undo(self, copied: migrate::Copied) -> Self {
+        if copied.undo() {
+            self
+        } else {
+            Self::LeftFiles(Box::new(self))
+        }
+    }
 }
 
 /// The folder `text` names.
@@ -111,10 +130,11 @@ pub(super) fn point_to(dir: &Path, is_new: bool, pointer: &Path) -> Result<(), F
         data_dir: dir.to_path_buf(),
     };
     bootstrap.save(pointer).map_err(|e| {
-        if let Some(created) = created {
-            created.undo();
+        let error = FolderError::NotSaved(e);
+        match created {
+            Some(created) => error.after_undo(created),
+            None => error,
         }
-        FolderError::NotSaved(e)
     })
 }
 
@@ -150,15 +170,15 @@ fn change_folder(
     }
     if has_data {
         let (settings, file) = settings_file::load_checked(&new);
-        let settings = match file {
-            SettingsFile::Found => Some(Box::new(settings)),
-            SettingsFile::Missing => None,
+        match file {
+            SettingsFile::Found => {}
+            SettingsFile::Missing => return Err(FolderError::WithoutSettings),
             SettingsFile::Corrupt(corrupt) => return Err(FolderError::Damaged(corrupt.file)),
             SettingsFile::Unreadable(e) => return Err(FolderError::Unreadable(e)),
-        };
+        }
         save_pointer()?;
         begin(&new, uses_anyway);
-        return Ok(Change::Adopted(settings));
+        return Ok(Change::Adopted(Box::new(settings)));
     }
     let not_created = |e| FolderError::NotCopied(copy_error_text(&new, &e));
     let copied = prepare(&new, not_created)?
@@ -168,20 +188,19 @@ fn change_folder(
             FolderError::NotCopied(lines.join("; "))
         })?;
     if let Err(e) = save_pointer() {
-        copied.undo();
-        return Err(e);
+        return Err(e.after_undo(copied));
     }
     Ok(Change::Copied)
 }
 
-/// Gives the folder `new`, which is in use now, the number of this version, with `uses_anyway` also in
-/// place of a damaged one. When that fails the folder is used all the same, and the next start tries
-/// it again.
+/// Gives the folder `new`, which is in use now, the number of this version in place of a lower one,
+/// with `uses_anyway` also of a damaged one. When that fails the folder is used all the same, and the
+/// next start tries it again.
 fn begin(new: &Path, uses_anyway: bool) {
     let written = if uses_anyway {
         schema::replace_damaged(new)
     } else {
-        schema::write(new)
+        schema::raise(new)
     };
     if let Err(e) = written {
         super::report(&e);
@@ -341,7 +360,7 @@ impl EasyHarvest {
         let Ok(NewFolder { dir, change }) = changed else {
             return None;
         };
-        let Change::Adopted(Some(found)) = change else {
+        let Change::Adopted(found) = change else {
             return None;
         };
         let is_other = is_other_account(&found.account_id, &self.settings.account_id);
@@ -412,9 +431,9 @@ impl EasyHarvest {
         };
         // An earlier failure is over; what follows adds its own lines.
         self.clear_banner();
+        self.pensum.tell_loss_again();
         let old = std::mem::replace(&mut self.settings.data_dir, new.clone());
         // The token lives in the OS credential store, which does not depend on the folder.
-        let is_kept = matches!(change, Change::Adopted(None));
         let is_copy = matches!(change, Change::Copied);
         let needs_save = match change {
             Change::Same => {
@@ -431,12 +450,7 @@ impl EasyHarvest {
                     "This folder already held Easy Harvest data, which is used now. The files in {} were not changed.",
                     old.display()
                 ));
-                if let Some(settings) = found {
-                    self.use_settings(*settings, token)
-                } else {
-                    self.settings_seen = settings_file::seen(&Settings::new(new.clone()));
-                    true
-                }
+                self.use_settings(*found, token)
             }
         };
         self.impersonating = None;
@@ -449,11 +463,7 @@ impl EasyHarvest {
         // here that is the data of the old folder.
         self.reload_stores_from(&new);
         easy_harvest_store::leftovers::remove_company_users(&new);
-        if is_kept {
-            self.reload_history_for_kept_settings();
-        } else {
-            self.reload_history();
-        }
+        self.reload_facts();
         self.settings_form.saved.data_dir = !needs_save || self.save_settings_or_warn();
         self.recompute_expected_hours();
         Some(self.reload_after_folder_change())
@@ -463,7 +473,7 @@ impl EasyHarvest {
     /// the account goes along.
     fn use_settings(&mut self, mut found: Settings, token: Option<TokenLoad>) -> bool {
         self.settings_seen = settings_file::seen_in_file(&found);
-        self.pensum.set_settings_known(true);
+        self.pensum.know_settings();
         found.autostart = self.settings.autostart;
         let account = std::mem::replace(&mut self.settings, found).account_id;
         // As after a start with that folder.

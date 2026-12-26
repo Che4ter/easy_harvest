@@ -2,10 +2,12 @@
 //! not fit.
 
 use super::start::StartError;
-use super::{SetupReason, SetupStep, StartForm, TaskChoice};
+use super::{SetupReason, SetupStep, StartForm, TaskChoice, WorkFields};
 use crate::app::profile::{field_text, field_value, parse_percentage};
 use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
 use easy_harvest_core::pensum::Percentage;
+use easy_harvest_core::state::employment::Employment;
+use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
 
 /// The most hours of a full-time week.
@@ -71,41 +73,50 @@ pub(super) enum ConfirmError {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Work {
     pub week: f64,
-    pub pensum: Percentage,
-    pub days: u32,
+    /// `None` while the facts cannot be used.
+    pub pensum: Option<Percentage>,
+    pub days: Option<u32>,
 }
 
 impl Work {
-    fn hours(&self) -> String {
-        hours_text(self.week * self.pensum.share())
+    /// The pensum in percent, and the hours a week that follow from it.
+    fn part(&self) -> Option<(String, String)> {
+        let pensum = self.pensum?;
+        let hours = hours_text(self.week * pensum.share());
+        Some((percentage_text(pensum), hours))
     }
 
     /// The sentences to confirm.
-    pub(crate) fn sentences(&self) -> [String; 3] {
-        let (week, pensum) = (hours_text(self.week), percentage_text(self.pensum));
-        [
-            format!("A full-time week is {week} hours."),
-            format!(
-                "Your pensum is {pensum} %, so you work {} hours a week.",
-                self.hours()
-            ),
-            format!("You have {} vacation days a year.", self.days),
-        ]
+    pub(crate) fn sentences(&self) -> Vec<String> {
+        let mut sentences = vec![format!(
+            "A full-time week is {} hours.",
+            hours_text(self.week)
+        )];
+        sentences.extend(self.part().map(|(pensum, hours)| {
+            format!("Your pensum is {pensum} %, so you work {hours} hours a week.")
+        }));
+        let days = self.days;
+        sentences.extend(days.map(|days| format!("You have {days} vacation days a year.")));
+        sentences
     }
 
     /// The same below the fields.
     pub(crate) fn line(&self) -> String {
-        let (week, pensum) = (hours_text(self.week), percentage_text(self.pensum));
-        format!(
-            "You work {} h a week: {pensum} % of {week} h.",
-            self.hours()
-        )
+        let week = hours_text(self.week);
+        match self.part() {
+            Some((pensum, hours)) => {
+                format!("You work {hours} h a week: {pensum} % of {week} h.")
+            }
+            None => format!("A full-time week is {week} h."),
+        }
     }
 
     /// The label of the button, which names what is confirmed.
     pub(crate) fn yes(&self) -> String {
-        let pensum = percentage_text(self.pensum);
-        format!("Yes, {pensum} % and {} h a week", self.hours())
+        match self.part() {
+            Some((pensum, hours)) => format!("Yes, {pensum} % and {hours} h a week"),
+            None => "Yes".to_owned(),
+        }
     }
 }
 
@@ -130,7 +141,7 @@ impl EasyHarvest {
 
     /// Forgets what was typed on the page.
     pub(super) fn fill_work(&mut self) {
-        self.setup.is_changing = false;
+        self.setup.work_fields = WorkFields::Closed;
         self.setup.task = TaskChoice::Open;
         self.setup.task_search.clear();
         self.setup.start = StartForm::default();
@@ -145,31 +156,68 @@ impl EasyHarvest {
     /// Opens the fields, with the values of the sentences.
     pub(super) fn open_work_fields(&mut self) {
         let saved = self.saved_work();
-        self.setup.is_changing = true;
         self.setup.week_input = field_text(saved.week);
-        self.setup.pensum_input = percentage_text(saved.pensum);
-        self.setup.days_input = saved.days.to_string();
+        self.setup.pensum_input = saved.pensum.map_or_default(percentage_text);
+        self.setup.days_input = saved.days.map_or_default(|days| days.to_string());
+        self.setup.work_fields = if saved.days.is_none() {
+            WorkFields::OpenWithoutFacts
+        } else {
+            WorkFields::Open
+        };
         self.setup.error = None;
     }
 
-    fn saved_work(&self) -> Work {
-        Work {
-            week: self.settings.total_weekly_hours,
-            pensum: self.pensum_today(Person::Own),
-            days: self.settings.total_holiday_days_per_year,
+    /// Fills the fields that are empty because the facts could not be used, once they can.
+    pub(in crate::app) fn fill_unknown_work(&mut self) {
+        let saved = self.saved_work();
+        let (Some(pensum), Some(days)) = (saved.pensum, saved.days) else {
+            return;
+        };
+        if self.setup.work_fields != WorkFields::OpenWithoutFacts {
+            return;
+        }
+        self.setup.work_fields = WorkFields::Open;
+        let known = [
+            (&mut self.setup.pensum_input, percentage_text(pensum)),
+            (&mut self.setup.days_input, days.to_string()),
+        ];
+        for (input, text) in known.into_iter().filter(|(input, _)| input.is_empty()) {
+            *input = text;
         }
     }
 
-    /// Whether the page asks for the pensum. Somebody with a history changes it in its list, and
-    /// while the history cannot be used nobody knows whether there is one.
+    fn saved_work(&self) -> Work {
+        let (own, today) = (self.own_or_imported(), self.now.date());
+        let days = |own: &Employment| own.vacation_days_per_year.of_year(today.year());
+        Work {
+            week: self.settings.total_weekly_hours,
+            pensum: own.as_ref().map(|own| own.pensum.at(today)),
+            days: own.as_ref().map(days),
+        }
+    }
+
+    /// Whether the page about the start is open for an answer: the first setup asks also when the
+    /// folder has a start day, because nobody knows whose it is.
+    pub(super) fn asks_when_to_start(&self) -> bool {
+        self.is_start_question() || self.is_first_setup()
+    }
+
+    /// The start day of the user, also one that the next save takes over from an older version.
+    fn start_day_for_page(&self) -> Option<Date> {
+        self.own_or_imported()?.first_work_day
+    }
+
+    /// Whether the page asks for the pensum. Somebody with facts of their own changes it in its
+    /// list, and while the facts cannot be used nobody knows whether there is one.
     pub(crate) fn asks_for_pensum(&self) -> bool {
-        self.setup.is_changing && self.has_no_own_pensum()
+        let is_of_another = self.is_start_question() && self.has_figures_of_another();
+        self.setup.is_changing() && (self.has_no_own_pensum() || is_of_another)
     }
 
     /// The values to confirm, or what is wrong with a field.
     pub(crate) fn work(&self) -> Result<Work, WorkError> {
         let saved = self.saved_work();
-        if !self.setup.is_changing {
+        if !self.setup.is_changing() {
             return Ok(saved);
         }
         let setup = &self.setup;
@@ -177,7 +225,7 @@ impl EasyHarvest {
             .filter(|week| *week >= 1.0 && *week <= MOST_HOURS)
             .ok_or(WorkError::Week)?;
         let pensum = if self.asks_for_pensum() {
-            parse_percentage(&setup.pensum_input).ok_or(WorkError::Pensum)?
+            Some(parse_percentage(&setup.pensum_input).ok_or(WorkError::Pensum)?)
         } else {
             saved.pensum
         };
@@ -185,9 +233,10 @@ impl EasyHarvest {
         Ok(Work {
             week: field_value(&setup.week_input, week, saved.week),
             pensum,
-            days: days
-                .filter(|days| *days <= MOST_DAYS)
-                .ok_or(WorkError::Days)?,
+            days: Some(
+                days.filter(|days| *days <= MOST_DAYS)
+                    .ok_or(WorkError::Days)?,
+            ),
         })
     }
 
@@ -199,16 +248,14 @@ impl EasyHarvest {
 
     /// The pensum on the page; `None` where it is not asked for and while the field is wrong.
     pub(in crate::app) fn shown_pensum(&self) -> Option<Percentage> {
-        self.confirms_work()
-            .then(|| self.work().ok())?
-            .map(|work| work.pensum)
+        self.confirms_work().then(|| self.work().ok())??.pensum
     }
 
-    /// Says that a history has arrived with another pensum than the one `shown` before.
+    /// Says that facts have arrived with another pensum than the one `shown` before.
     pub(in crate::app) fn tell_other_pensum(&mut self, shown: Option<Percentage>) {
-        let is_known = self.has_usable_history() && !self.has_no_own_pensum();
-        let now = self.pensum_today(Person::Own);
-        if let Some(before) = shown.filter(|before| is_known && *before != now)
+        let is_known = self.has_usable_facts() && !self.has_no_own_pensum();
+        if let Some(now) = self.pensum_today(Person::Own).filter(|_| is_known)
+            && let Some(before) = shown.filter(|before| *before != now)
             && self.confirms_work()
         {
             self.setup.error = Some(format!(
@@ -245,7 +292,7 @@ impl EasyHarvest {
         match self.missing_tasks() {
             Some(reason) if !is_without => return VacationTask::NoList(reason),
             // With the fields open the list is there to correct the answer.
-            None if self.setup.is_changing => return VacationTask::Asked,
+            None if self.setup.is_changing() => return VacationTask::Asked,
             _ => {}
         }
         match self.setup.task {
@@ -315,7 +362,7 @@ impl EasyHarvest {
     /// Whether everything is answered, so that the values can be confirmed.
     pub(crate) fn can_confirm_work(&self) -> bool {
         self.client.is_some()
-            && self.has_usable_history()
+            && self.has_usable_facts()
             && (self.has_vacation_task()
                 || self.setup.task != TaskChoice::Open
                 || self.is_start_question())
@@ -328,8 +375,8 @@ impl EasyHarvest {
     /// - A [`ConfirmError`] when a field is wrong or an answer is missing.
     pub(super) fn confirmed_profile(&self) -> Result<ValidatedProfile, ConfirmError> {
         let work = self.work()?;
-        let (start, brought_along) = match self.settings.first_work_day {
-            Some(start) if !self.is_start_question() => (start, None),
+        let (start, brought_along) = match self.start_day_for_page() {
+            Some(start) if !self.asks_when_to_start() => (start, None),
             _ => self.setup.start.validate(self.now.date())?,
         };
         let task = match self.setup.task {
@@ -340,8 +387,8 @@ impl EasyHarvest {
         };
         Ok(ValidatedProfile {
             weekly_hours: work.week,
-            first_pensum: Some(work.pensum),
-            holidays: work.days,
+            first_pensum: work.pensum,
+            holidays: work.days.ok_or(WorkError::Days)?,
             first_work_day: Some(start),
             vacation_task_ids: task,
             brought_along,
@@ -364,7 +411,7 @@ impl EasyHarvest {
             self.setup.error = Some(e.to_string());
             return look;
         }
-        if self.settings.first_work_day.is_none() || self.is_start_question() {
+        if self.asks_when_to_start() || self.start_day_for_page().is_none() {
             self.open_start_page();
             return look;
         }
