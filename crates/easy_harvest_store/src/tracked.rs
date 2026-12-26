@@ -54,6 +54,11 @@ impl Seen {
             ..Self::without_file(value)
         }
     }
+
+    /// From now on it is about a file in another folder, which may not be there yet.
+    pub fn forget_file(&mut self) {
+        self.file = FileMark::default();
+    }
 }
 
 impl<T> Deref for Tracked<T> {
@@ -91,7 +96,20 @@ impl<T: Stored> Tracked<T> {
     /// Load the store from its file in `data_dir`, or the empty store when the file is missing
     /// or cannot be used; the second value says why it cannot.
     pub fn load(data_dir: &Path) -> (Self, Option<LoadProblem>) {
+        Self::or_empty(Self::load_existing(data_dir))
+    }
+
+    /// [`Self::load`] in a session that has read the file before: when it is missing now, it may only
+    /// be away for a moment, so the store stays as it is.
+    pub fn read_again(self, data_dir: &Path) -> (Self, Option<LoadProblem>) {
         match Self::load_existing(data_dir) {
+            Ok(None) if self.seen.file.is_seen() => (self, None),
+            loaded => Self::or_empty(loaded),
+        }
+    }
+
+    fn or_empty(loaded: Result<Option<Self>, LoadProblem>) -> (Self, Option<LoadProblem>) {
+        match loaded {
             Ok(found) => (found.unwrap_or_default(), None),
             Err(problem) => {
                 let value = T::default();
@@ -302,7 +320,11 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
         let value = serde_json::from_value::<T>(seen.value.clone()).map_err(serialize)?;
         Ok((io::to_json(path, &value)?, value))
     };
-    let (by, corrupt, (text, value)) = match read_file::<T>(path)? {
+    let file = read_file::<T>(path)?;
+    if !matches!(file, File::Missing) {
+        seen.file.found();
+    }
+    let (by, corrupt, (text, value)) = match file {
         File::Missing => {
             seen.file.may_start_anew(path, Instant::now())?;
             (io::to_json(path, mine)?, None, known()?)

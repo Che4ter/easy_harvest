@@ -1,7 +1,8 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use super::*;
-use crate::app::harvest_stub::{NOBODY, connected, messages, run};
+use crate::app::drawn::Typing;
+use crate::app::harvest_stub::{NOBODY, connected, messages, messages_and_exit, run};
 use crate::app::{NavMsg, Page, SettingsMsg};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_store::token::fake::MemoryStore;
@@ -57,7 +58,7 @@ async fn the_window_goes_on_while_the_credential_store_asks_the_user() {
 
     let log_out = app.update(Message::Settings(SettingsMsg::Disconnect));
     assert!(app.client.is_some(), "it is not done yet");
-    // What the user does meanwhile comes after it, in its order.
+    // What comes meanwhile, as from the tray menu, is handled after it, in its order.
     show(&mut app, Page::Vacation);
     show(&mut app, Page::Billable);
     assert_eq!(app.page, Page::Settings);
@@ -101,7 +102,11 @@ async fn work_that_fails_does_not_stop_the_app() {
     app.off_thread.is_real = true;
     for opens_page in [false, true] {
         app.connect.connecting = true;
-        app.off_thread(|| panic!("the cake is a lie"), |_, ()| Task::none());
+        app.off_thread(
+            "Testing.",
+            || panic!("the cake is a lie"),
+            |_, ()| Task::none(),
+        );
         let work = app.start_work();
         if opens_page {
             show(&mut app, Page::Vacation);
@@ -139,4 +144,107 @@ fn the_result_of_the_work_is_not_in_the_log() {
     });
     let done = Message::WorkDone(WorkDone::new(Some(then)));
     assert_eq!(format!("{done:?}"), "WorkDone(WorkDone { .. })");
+}
+
+/// An app whose data folder is about to be copied, with the settings page open. The second value is
+/// the copy, which goes on when its messages are handled.
+fn copying(old: &std::path::Path, new: &std::path::Path) -> (EasyHarvest, Task<Message>) {
+    let mut app = connected(old, NOBODY);
+    app.setup.pointer = old.join("bootstrap.json");
+    assert!(app.save_settings_or_warn());
+    show(&mut app, Page::Settings);
+    app.settings_form.weekly_hours_input = "4".into();
+    app.settings_form.data_dir_input = new.display().to_string();
+    app.off_thread.is_real = true;
+    let copy = app.update(Message::Settings(SettingsMsg::SaveDataDir));
+    (app, copy)
+}
+
+/// Each letter would be typed into the text of before, and only the last one stay.
+#[tokio::test]
+async fn the_window_takes_no_input_while_the_folder_is_copied() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut app, copy) = copying(old.path(), new.path());
+    let mut window = Typing::new().await;
+    window.click_into(&app, "4");
+    window.type_letter(&mut app, "1");
+    for key in [
+        Message::TabPressed { shift: false },
+        Message::Setup(SetupMsg::Next),
+    ] {
+        drop(app.update(key));
+    }
+    assert!(app.off_thread.held.is_empty(), "{:?}", app.off_thread.held);
+    assert_eq!(app.settings_form.weekly_hours_input, "4");
+    let notice = app.off_thread.notice();
+    assert_eq!(notice.as_deref(), Some("Changing the data folder."));
+
+    for message in messages(copy).await {
+        drop(app.update(message));
+    }
+    assert_eq!(app.off_thread.notice(), None);
+    // The change of the folder has filled the field with what is saved.
+    let saved = app.settings_form.weekly_hours_input.clone();
+    window.type_letter(&mut app, "1");
+    assert_eq!(app.settings_form.weekly_hours_input, format!("{saved}1"));
+}
+
+/// They come with every frame until one is answered, and each one draws the next frame.
+#[test]
+fn the_first_frame_is_answered_while_the_app_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    app.off_thread.begin_start();
+    assert!(app.update_schedule.is_window_awaited());
+    drop(app.update(Message::WindowDrawn));
+    assert!(!app.update_schedule.is_window_awaited());
+    assert!(app.off_thread.held.is_empty());
+}
+
+#[tokio::test]
+async fn the_app_can_be_closed_while_the_credential_store_never_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let close = || Message::WindowCloseRequested(iced::window::Id::unique());
+    for message in [Message::QuitApp, close()] {
+        let mut app = connected(dir.path(), NOBODY);
+        app.off_thread.begin_start();
+        assert!(messages_and_exit(app.update(message)).await.1);
+    }
+
+    let mut app = connected(dir.path(), NOBODY);
+    app.off_thread.is_real = true;
+    app.window.tray_available = false;
+    let (_unlock, locked) = Locked::new();
+    app.off_thread.credentials = Arc::new(locked);
+    let _never = app.update(Message::Settings(SettingsMsg::Disconnect));
+    // The token may still be removed, so the first wish waits and says so.
+    assert!(!messages_and_exit(app.update(close())).await.1);
+    let notice = app.off_thread.notice().unwrap();
+    assert!(notice.ends_with("Quit again to close it now."), "{notice}");
+    assert!(messages_and_exit(app.update(Message::QuitApp)).await.1);
+}
+
+#[tokio::test]
+async fn a_wish_to_quit_is_kept_until_the_work_is_done() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut app, copy) = copying(old.path(), new.path());
+    drop(app.update(Message::QuitApp));
+    let done = messages(copy).await.remove(0);
+    assert!(messages_and_exit(app.update(done)).await.1);
+    assert_eq!(app.settings.data_dir, new.path());
+}
+
+/// What this session knows of `settings.json` is about the old folder.
+#[test]
+fn a_new_folder_gets_settings_also_when_the_old_ones_are_away() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut app = connected(old.path(), NOBODY);
+    app.setup.pointer = old.path().join("bootstrap.json");
+    assert!(app.save_settings_or_warn());
+    std::fs::remove_file(old.path().join("settings.json")).unwrap();
+    app.settings_form.data_dir_input = new.path().display().to_string();
+    drop(app.update(Message::Settings(SettingsMsg::SaveDataDir)));
+    assert_eq!(app.settings.data_dir, new.path());
+    let is_there = new.path().join("settings.json").exists();
+    assert!(is_there, "{:?}", app.notices.text());
 }

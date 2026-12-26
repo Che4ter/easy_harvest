@@ -1,6 +1,7 @@
 //! Work that can block for long: the credential store of the system, which may ask the user for a
-//! password, and the copy of the data folder. It runs off the thread of the window (RSUI-08). Every
-//! message that comes meanwhile waits and is handled afterwards in its order, so nothing changes under
+//! password, and the copy of the data folder. It runs off the thread of the window (RSUI-08). The
+//! window takes no input meanwhile, and says what it waits for. Every other message, such as an answer
+//! of Harvest or the tray menu, waits and is handled afterwards in its order, so nothing changes under
 //! the work: no page saves into a folder that is being copied.
 
 use std::collections::VecDeque;
@@ -8,8 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use easy_harvest_store::token::CredentialStore;
 
-use super::tasks::on_blocking_pool;
-use super::{EasyHarvest, Message, Task, Topic, WorkDayMsg};
+use tokio::sync::oneshot;
+
+use super::{EasyHarvest, Message, SetupMsg, Task, Topic, WorkDayMsg};
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +27,16 @@ impl<F: FnOnce(&mut EasyHarvest) -> Task<Message> + Send> Then for F {
     }
 }
 
-type Work = Box<dyn FnOnce() -> Box<dyn Then> + Send>;
+type Run = Box<dyn FnOnce() -> Box<dyn Then> + Send>;
+
+struct Work {
+    /// What the window says while it runs.
+    says: &'static str,
+    run: Run,
+}
+
+pub(super) const ASKS_CREDENTIAL_STORE: &str =
+    "Waiting for the credential store of the system. It may ask for your password.";
 
 /// The end of a piece of work.
 #[derive(Clone)]
@@ -49,7 +60,8 @@ impl WorkDone {
 enum Phase {
     /// The first work of the app reads the token: until then it is not known what to show.
     Starting,
-    Working,
+    /// The window says this.
+    Working(&'static str),
     Idle,
 }
 
@@ -86,11 +98,35 @@ impl OffThread {
         self.phase == Phase::Starting
     }
 
+    /// Whether work runs or waits for the end of this message.
+    pub(super) fn is_busy(&self) -> bool {
+        self.phase != Phase::Idle || !self.waiting.is_empty()
+    }
+
+    /// What the window says while work runs.
+    pub(super) fn notice(&self) -> Option<String> {
+        let Phase::Working(says) = self.phase else {
+            return None;
+        };
+        let is_quit = |message: &Message| matches!(message, Message::QuitApp);
+        let then = if self.held.iter().any(is_quit) {
+            " The app closes when it is done. Quit again to close it now."
+        } else {
+            ""
+        };
+        Some(format!("{says}{then}"))
+    }
+
     /// Keeps `message` for later. The clock goes on for as long as the question for the password is
-    /// open, so only its first tick is kept.
+    /// open, so only its first tick is kept. The keys of the window are input, which it does not take.
     fn hold(&mut self, message: Message) {
         let is_tick = |message: &Message| matches!(message, Message::WorkDay(WorkDayMsg::Tick));
-        if !(is_tick(&message) && self.held.iter().any(is_tick)) {
+        let is_key = matches!(
+            message,
+            Message::TabPressed { .. } | Message::Setup(SetupMsg::Next)
+        );
+        let is_told_already = is_tick(&message) && self.held.iter().any(is_tick);
+        if !is_key && !is_told_already {
             self.held.push_back(message);
         }
     }
@@ -108,24 +144,27 @@ impl std::fmt::Debug for OffThread {
 
 impl EasyHarvest {
     /// Runs `work` off the thread of the window once this message is handled, and then `then` with
-    /// its result.
+    /// its result. Meanwhile the window `says` what it waits for.
     pub(super) fn off_thread<T: Send + 'static>(
         &mut self,
+        says: &'static str,
         work: impl FnOnce() -> T + Send + 'static,
         then: impl FnOnce(&mut Self, T) -> Task<Message> + Send + 'static,
     ) {
-        let work: Work = Box::new(move || {
+        let run: Run = Box::new(move || {
             let result = work();
             Box::new(move |app: &mut Self| then(app, result))
         });
-        self.off_thread.waiting.push_back(work);
+        self.off_thread.waiting.push_back(Work { says, run });
     }
 
     /// Handles `message`, or keeps it while work is on its way.
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
-        if self.off_thread.phase != Phase::Idle && !matches!(message, Message::WorkDone(_)) {
-            self.off_thread.hold(message);
+        if matches!(message, Message::Ignored) {
             return Task::none();
+        }
+        if self.off_thread.phase != Phase::Idle && !matches!(message, Message::WorkDone(_)) {
+            return self.wait_with(message);
         }
         let mut tasks = vec![self.update_now(message), self.start_work()];
         while self.off_thread.phase == Phase::Idle
@@ -137,13 +176,49 @@ impl EasyHarvest {
         Task::batch(tasks)
     }
 
+    /// What `message` does while work is on its way: it is kept, or it does not wait.
+    fn wait_with(&mut self, message: Message) -> Task<Message> {
+        match message {
+            // Asked for with every frame until it is answered.
+            Message::WindowDrawn => self.on_window_drawn(),
+            // Nothing is under way in Harvest yet.
+            Message::QuitApp | Message::WindowCloseRequested(_)
+                if self.off_thread.is_starting() =>
+            {
+                iced::exit()
+            }
+            Message::QuitApp => self.quit_after_work(),
+            // Without a tray icon the app ends with its window.
+            Message::WindowCloseRequested(_) if !self.window.tray_available => {
+                self.quit_after_work()
+            }
+            message => {
+                self.off_thread.hold(message);
+                Task::none()
+            }
+        }
+    }
+
+    /// Quits when the work is done, and at once when the user asks again: the credential store may
+    /// never answer. A copied folder is not in use before the end of the copy.
+    fn quit_after_work(&mut self) -> Task<Message> {
+        let mut held = self.off_thread.held.iter();
+        if !held.any(|message| matches!(message, Message::QuitApp)) {
+            self.off_thread.held.push_back(Message::QuitApp);
+        } else if self.change_under_way().is_none() {
+            tracing::warn!("quit without the end of the work off the thread");
+            return iced::exit();
+        }
+        self.show_window()
+    }
+
     /// Starts the next piece of work, if there is one.
     pub(super) fn start_work(&mut self) -> Task<Message> {
         #[cfg(test)]
         if !self.off_thread.is_real {
             let mut tasks = Vec::new();
             while let Some(work) = self.off_thread.waiting.pop_front() {
-                let done = WorkDone::new(Some(work()));
+                let done = WorkDone::new(Some((work.run)()));
                 tasks.push(self.update_now(Message::WorkDone(done)));
             }
             return Task::batch(tasks);
@@ -152,10 +227,22 @@ impl EasyHarvest {
             return Task::none();
         };
         if self.off_thread.phase == Phase::Idle {
-            self.off_thread.phase = Phase::Working;
+            self.off_thread.phase = Phase::Working(work.says);
         }
-        Task::perform(on_blocking_pool(work), |done| {
-            let then = done.map_err(|e| tracing::error!(error = %e, "work off the thread failed"));
+        // Not on the blocking pool: the end of the app would wait for a store that never answers.
+        let (done, result) = oneshot::channel();
+        let thread = std::thread::Builder::new().name("off_thread".into());
+        let run = move || {
+            if done.send((work.run)()).is_err() {
+                tracing::debug!("the app ended before the work off its thread");
+            }
+        };
+        if let Err(e) = thread.spawn(run) {
+            tracing::error!(error = %e, "no thread for the work");
+        }
+        // Without a thread, and when the work has crashed, `done` is gone.
+        Task::perform(result, |then| {
+            let then = then.map_err(|e| tracing::error!(error = %e, "work off the thread failed"));
             Message::WorkDone(WorkDone::new(then.ok()))
         })
     }
@@ -173,7 +260,6 @@ impl EasyHarvest {
             return iced::exit();
         }
         self.connect.connecting = false;
-        self.settings_form.data_dir_note = None;
         let text = "Something went wrong in the app, and what you did last may not be done.";
         self.notices.tell(Topic::Work, text);
         Task::none()

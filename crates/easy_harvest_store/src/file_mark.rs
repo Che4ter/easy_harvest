@@ -2,7 +2,7 @@
 //! for a moment, and it may come back with what another computer has changed.
 
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::StoreError;
@@ -14,12 +14,23 @@ pub const MISSING_WAIT: Duration = Duration::from_secs(60);
 /// What this session knows of a file. Clones share since when it is missing: a change is tried on a
 /// copy of the store, which is dropped when the save is refused.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct FileMark(Option<Arc<OnceLock<Instant>>>);
+pub(crate) struct FileMark(Option<Arc<Mutex<Option<Instant>>>>);
 
 impl FileMark {
     /// The file was there just now.
     pub(crate) fn seen() -> Self {
         Self(Some(Arc::default()))
+    }
+
+    pub(crate) fn is_seen(&self) -> bool {
+        self.0.is_some()
+    }
+
+    /// The file is there: when it goes away again, the wait begins anew.
+    pub(crate) fn found(&self) {
+        if let Some(missing_since) = &self.0 {
+            *missing_since.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
     }
 
     /// Whether the file at `path`, which is missing at `now`, may be written anew.
@@ -32,7 +43,10 @@ impl FileMark {
         let Some(missing_since) = &self.0 else {
             return Ok(());
         };
-        let since = *missing_since.get_or_init(|| now);
+        let since = *missing_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(now);
         if now.saturating_duration_since(since) < MISSING_WAIT {
             return Err(StoreError::Missing {
                 path: path.to_path_buf(),
@@ -59,5 +73,9 @@ mod tests {
         let almost = now + Duration::from_secs(59);
         mark.may_start_anew(path, almost).unwrap_err();
         mark.may_start_anew(path, now + MISSING_WAIT).unwrap();
+
+        // It came back meanwhile, and is away again.
+        copy.found();
+        mark.may_start_anew(path, now + MISSING_WAIT).unwrap_err();
     }
 }

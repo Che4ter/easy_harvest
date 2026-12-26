@@ -16,6 +16,7 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store::token::{self, TokenLoad};
 
 use super::account::Wait;
+use super::off_thread::ASKS_CREDENTIAL_STORE;
 use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
@@ -248,7 +249,7 @@ impl EasyHarvest {
                 token::load(&*credentials, &dir)
             }
         };
-        self.off_thread(load, |app, loaded| {
+        self.off_thread(ASKS_CREDENTIAL_STORE, load, |app, loaded| {
             app.keep_token_load(&loaded);
             then(app, loaded.token)
         });

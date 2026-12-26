@@ -170,6 +170,8 @@ pub(crate) enum Message {
     QuitApp,
     Leaving(LeavingMsg),
 
+    /// Pressed or typed while the window takes no input.
+    Ignored,
     /// Work off the thread of the window has ended.
     WorkDone(off_thread::WorkDone),
 
@@ -308,7 +310,7 @@ pub(crate) struct EasyHarvest {
     pub settings_writes: SettingsWrites,
     pub client: Option<HarvestClient>,
     /// Where the Harvest API token is persisted (the OS credential store).
-    pub off_thread: off_thread::OffThread,
+    pub off_thread: Box<off_thread::OffThread>,
     /// Harvest user-id of the authenticated account.
     /// Used to filter `/time_entries` requests so that managers only see their
     /// own entries and not those of every member on their projects.
@@ -513,7 +515,9 @@ impl EasyHarvest {
             settings_seen: stores.settings_seen,
             settings_writes: stores.settings_writes,
             client: None,
-            off_thread: off_thread::OffThread::new(Arc::new(easy_harvest_store::token::OsKeyring)),
+            off_thread: Box::new(off_thread::OffThread::new(Arc::new(
+                easy_harvest_store::token::OsKeyring,
+            ))),
             harvest_user_id: None,
             account_requests: Box::default(),
             harvest_user_is_admin: false,
@@ -566,6 +570,7 @@ impl EasyHarvest {
         let credentials = Arc::clone(&state.off_thread.credentials);
         let dir = state.settings.data_dir.clone();
         state.off_thread(
+            "",
             move || (load_token(&*credentials, &dir, &start), start),
             |app, (loaded, start)| {
                 app.begin(start, loaded);
@@ -673,9 +678,9 @@ impl EasyHarvest {
             settings,
             settings_writes: SettingsWrites::Allowed,
             client: None,
-            off_thread: off_thread::OffThread::new(Arc::new(
+            off_thread: Box::new(off_thread::OffThread::new(Arc::new(
                 easy_harvest_store::token::fake::MemoryStore::default(),
-            )),
+            ))),
             harvest_user_id: None,
             account_requests: Box::default(),
             harvest_user_is_admin: false,

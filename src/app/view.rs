@@ -11,7 +11,7 @@ use crate::ui::{
     billable_view, bookings_view, carryover_view, day_view, pensum_view, project_tracking_view,
     settings_view, stats_view, team_view, vacation_view,
 };
-use iced::widget::{button, center, container, row, text};
+use iced::widget::{button, center, container, row, stack, text};
 use iced::{Color, Theme};
 // Re-import `column` explicitly to avoid ambiguity with `std::column!` macro.
 use easy_harvest_core::unsubmitted::harvest_site;
@@ -50,6 +50,26 @@ impl EasyHarvest {
         if self.off_thread.is_starting() {
             return center(text("Starting\u{2026}")).into();
         }
+        // While work runs the window takes no input: a click would be about what is shown now, but
+        // be handled in what the work has changed, and a letter would get lost.
+        let notice = self.off_thread.notice();
+        let is_waiting = notice.is_some();
+        let page = self.whole_page().map(move |message| {
+            if is_waiting {
+                Message::Ignored
+            } else {
+                message
+            }
+        });
+        // Over the page, which must not move for the blink of an eye that most work takes.
+        let notice = notice.map(|text| {
+            container(action_banner(&text, ACCENT, Vec::new())).align_bottom(iced::Length::Fill)
+        });
+        stack![page, notice].into()
+    }
+
+    /// The page with the tabs and the banners.
+    fn whole_page(&self) -> Element<'_, Message> {
         let content: Element<Message> = match &self.page {
             Page::Settings => settings_view::view(self),
             Page::Day => day_view::view(self),

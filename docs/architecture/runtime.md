@@ -108,11 +108,16 @@ them out until it has worked once or another cause comes (`note_repeated` and `b
 ## Work off the thread of the window
 
 The credential store may ask the user for a password, and a change of the data folder copies all files.
-Both run on the blocking pool (`EasyHarvest::off_thread` in `src/app/off_thread.rs`), one piece at a
-time, and what follows is done with the result in the next message, `WorkDone`. Every other message
-that comes meanwhile is kept and handled afterwards in its order. So the window is drawn all the time,
-but nothing is changed or saved during the work: what is typed or clicked while a folder is copied goes
-into the new folder. Unit tests run such work at the end of `update`, unless `is_real` is set.
+Each runs on a thread of its own (`EasyHarvest::off_thread` in `src/app/off_thread.rs`), one at a time,
+and what follows is done with the result in the next message, `WorkDone`. The window is drawn all the
+time, but it takes no input and says at its bottom what it waits for. Every other message, such as an
+answer of Harvest or the tray menu, is kept and handled afterwards in its order. So nothing is changed
+or saved during the work, also not into a folder that is being copied.
+
+Quitting waits for the work, and the window says so; quitting again ends the app at once, because a
+credential store may never answer. That is why it is no thread of the blocking pool, whose end the
+runtime waits for. While the app starts, quitting ends it at once. An update is not installed during
+the work. Unit tests run such work at the end of `update`, unless `is_real` is set.
 
 ## Carryover jobs
 

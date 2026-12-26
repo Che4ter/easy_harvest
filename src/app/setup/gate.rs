@@ -18,6 +18,7 @@ impl Message {
             | Self::TrayHidden
             | Self::TrayMenuRefreshed
             | Self::QuitApp
+            | Self::Ignored
             | Self::WorkDone(_)
             | Self::Leaving(_)
             | Self::Connect(_)

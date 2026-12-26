@@ -13,6 +13,7 @@ use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 use easy_harvest_store::token;
 
 use super::account::Wait;
+use super::off_thread::ASKS_CREDENTIAL_STORE;
 use super::tasks::load_project_cache;
 use super::{EasyHarvest, Message, Task, report, without_full_stop};
 
@@ -374,7 +375,9 @@ impl EasyHarvest {
         if !self.connect.token_input.is_empty() {
             return self.look_up_accounts();
         }
+        self.connect.connecting = true;
         self.with_stored_token(|app, token| {
+            app.connect.connecting = false;
             app.connect.token_input = token.unwrap_or_default();
             app.look_up_accounts()
         });
@@ -506,7 +509,7 @@ impl EasyHarvest {
         };
         // It goes on until the token is saved.
         self.connect.connecting = true;
-        self.off_thread(save, |app, saved| {
+        self.off_thread(ASKS_CREDENTIAL_STORE, save, |app, saved| {
             app.connect.connecting = false;
             // On failure the client still uses the token for this session; the notice says so until
             // it is fixed.

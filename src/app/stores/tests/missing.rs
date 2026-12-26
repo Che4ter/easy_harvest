@@ -1,6 +1,6 @@
 //! A file of the data folder that a sync tool has taken away for a moment.
 
-use crate::app::{EasyHarvest, Message, SettingsMsg};
+use crate::app::{EasyHarvest, Message, SettingsMsg, Topic};
 use easy_harvest_core::state::templates::EntryTemplate;
 
 const TOLD: &str = "its file is missing, it may still be syncing. Try again in a minute. If it is still missing then, it is written anew with what you see here.";
@@ -64,4 +64,25 @@ fn settings_whose_file_is_away_are_not_written_anew_at_once() {
             app.settings.team_lead_mode != before
         },
     );
+}
+
+/// A log out reads the budgets again, for the next account.
+#[test]
+fn budgets_that_are_away_at_the_log_out_are_not_written_anew_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    assert!(app.save_settings_or_warn());
+    let change = |app: &mut EasyHarvest, id| {
+        app.change_store(
+            |app| &mut app.project_tracking.budgets,
+            (Topic::Budgets, "Failed to save budgets"),
+            |budgets| budgets.next_id = id,
+        )
+    };
+    assert!(change(&mut app, 42));
+    let file = dir.path().join("project_budgets.json");
+    std::fs::remove_file(&file).unwrap();
+    drop(app.update(Message::Settings(SettingsMsg::Disconnect)));
+    assert_eq!(app.project_tracking.budgets.next_id, 42);
+    assert!(!change(&mut app, 7) && !file.exists());
 }

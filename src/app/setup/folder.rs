@@ -414,7 +414,10 @@ impl EasyHarvest {
     /// Finds the account of the stored token, as after a restart in the middle of the setup. The
     /// page for the token opens when there is none or when that fails.
     pub(in crate::app) fn connect_with_stored_token(&mut self) -> Task<Message> {
+        // The page stays as it is until the store has answered.
+        self.connect.connecting = true;
         self.with_stored_token(|app, token| {
+            app.connect.connecting = false;
             let Some(token) = token else {
                 app.setup.step = Some(SetupStep::Connect);
                 return Task::none();

@@ -3,7 +3,7 @@
 use super::entry_save::{QuickChange, failed_entry};
 use super::{
     BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
-    TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, setup,
+    TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, off_thread, setup,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::time::Timestamp;
@@ -226,6 +226,7 @@ impl EasyHarvest {
         let credentials = Arc::clone(&self.off_thread.credentials);
         let dir = self.settings.data_dir.clone();
         self.off_thread(
+            off_thread::ASKS_CREDENTIAL_STORE,
             move || token::clear(&*credentials, &dir),
             |app, cleared| {
                 app.log_out(cleared);
@@ -320,7 +321,8 @@ impl EasyHarvest {
             };
             (empty, Vec::new())
         } else {
-            ProjectTrackingPageState::new(&self.settings.data_dir, cur_year)
+            let known = std::mem::take(&mut self.project_tracking);
+            known.read_again(&self.settings.data_dir, cur_year)
         };
         self.project_tracking = project_tracking;
         *self.bookings = self.bookings.for_next_account();

@@ -35,6 +35,7 @@ mod other_account;
 mod people;
 mod question;
 mod second_computer;
+mod stored_token;
 mod work_page;
 
 /// The width of the card of the setup.

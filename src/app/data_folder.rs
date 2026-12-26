@@ -276,8 +276,7 @@ impl EasyHarvest {
         then: impl FnOnce(&mut Self) + Send + 'static,
     ) {
         if let Some(change) = self.folder_change(pointer) {
-            self.settings_form.data_dir_note = Some("Changing the data folder\u{2026}".into());
-            self.off_thread(change, |app, changed| {
+            self.off_thread("Changing the data folder.", change, |app, changed| {
                 let Some(task) = app.use_new_folder(changed) else {
                     return Task::none();
                 };
@@ -360,7 +359,10 @@ impl EasyHarvest {
                 return Some(Task::none());
             }
             // Also writes a change to the old folder that could not be saved before.
-            Change::Copied => true,
+            Change::Copied => {
+                self.settings_seen.forget_file();
+                true
+            }
             Change::Adopted(found) => {
                 self.settings_form.data_dir_note = Some(format!(
                     "This folder already held Easy Harvest data, which is used now. The files in {} were not changed.",

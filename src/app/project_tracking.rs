@@ -92,6 +92,19 @@ impl ProjectTrackingPageState {
         };
         (state, backup.into_iter().chain(layout_backup).collect())
     }
+
+    /// [`Self::new`] for the same folder: a file that is only away for a moment keeps its data.
+    pub(crate) fn read_again(self, data_dir: &Path, year: i32) -> (Self, Vec<LoadProblem>) {
+        let (budgets, backup) = self.budgets.read_again(data_dir);
+        let (layout, layout_backup) = self.layout.read_again(data_dir);
+        let state = Self {
+            budgets,
+            year,
+            layout,
+            ..Default::default()
+        };
+        (state, backup.into_iter().chain(layout_backup).collect())
+    }
 }
 
 /// Title of a managed card: `"{project} · {client}"`.

@@ -132,7 +132,8 @@ impl EasyHarvest {
     pub(super) fn must_update_wait(&self) -> bool {
         let is_typed = self.page_with_form().is_some() || self.has_unsaved_field();
         let is_held = self.is_setup_open() || self.leaving.is_update_left_to_user;
-        self.change_under_way().is_some() || is_held || is_typed
+        let is_busy = self.change_under_way().is_some() || self.off_thread.is_busy();
+        is_busy || is_held || is_typed
     }
 
     /// The page on which a form is open that can be closed. The forms of members are on the
@@ -239,7 +240,7 @@ impl EasyHarvest {
         if let Some((topic, failure)) = self.leaving.failure.take() {
             return self.stay_open(topic, &failure);
         }
-        if self.change_under_way().is_some() {
+        if self.change_under_way().is_some() || self.off_thread.is_busy() {
             return Task::none();
         }
         if self.leaving.wish.is_some() {

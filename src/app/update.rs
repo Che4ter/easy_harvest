@@ -184,7 +184,7 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            Message::TrayMenuRefreshed => Task::none(),
+            Message::TrayMenuRefreshed | Message::Ignored => Task::none(),
 
             Message::TrayUnavailable => self.on_tray_unavailable(),
 
