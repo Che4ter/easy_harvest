@@ -226,9 +226,9 @@ pub(crate) enum Message {
     LoadProfile,
     CurrentUserLoaded(Result<CurrentUserInfo, String>),
     /// The answer to the request of this kind with this number.
-    Answer(AccountRequest, u64, Box<Message>),
+    Answer(AccountRequest, u64, Box<Self>),
     /// What came of a change in Harvest, in the account with this number.
-    OfAccount(u64, Box<Message>),
+    OfAccount(u64, Box<Self>),
 
     // How the release check on this channel ended.
     UpdateCheckResult(Channel, UpdateCheck),

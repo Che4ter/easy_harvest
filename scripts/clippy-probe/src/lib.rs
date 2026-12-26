@@ -29,6 +29,18 @@ fn tls_accept_hostnames() {
 async fn reqwest_get() {
     let _ = reqwest::get("http://localhost").await;
 }
+async fn response_bytes(r: reqwest::Response) {
+    let _ = r.bytes().await;
+}
+async fn response_text(r: reqwest::Response) {
+    let _ = r.text().await;
+}
+async fn response_json(r: reqwest::Response) {
+    let _ = r.json::<()>().await;
+}
+fn unbounded_channel() {
+    let _ = tokio::sync::mpsc::unbounded_channel::<()>();
+}
 fn client_new() {
     let _ = reqwest::Client::new();
 }

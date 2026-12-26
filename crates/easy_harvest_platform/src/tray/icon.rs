@@ -3,7 +3,7 @@
 use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 
 use tokio::sync::Notify;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -286,12 +286,21 @@ mod platform {
     }
 }
 
+/// The channel on which the tray thread reports to the app.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the thread runs the system's message loop and may not wait for room; each message is a click, or the desktop's place for icons that came or went"
+)]
+fn event_channel() -> (UnboundedSender<TrayEvent>, UnboundedReceiver<TrayEvent>) {
+    tokio::sync::mpsc::unbounded_channel()
+}
+
 /// Run the tray thread's event loop until the `Tray` is dropped or the platform
 /// event source quits (`platform::wait_for_event` returns `false`: message loop or GTK quit).
 fn run_event_loop(
     tray_icon: &TrayIcon,
     mut ids: MenuIds,
-    event_tx: &tokio::sync::mpsc::UnboundedSender<TrayEvent>,
+    event_tx: &UnboundedSender<TrayEvent>,
     cmd_rx: &std::sync::mpsc::Receiver<TrayCommand>,
 ) {
     // Event loop: block on the platform event source, then handle what
@@ -372,7 +381,7 @@ impl Tray {
     /// - [`TrayError::ThreadSpawn`] if the tray thread cannot be spawned.
     /// - [`TrayError::InitTimedOut`] if the thread does not report back within `TRAY_INIT_TIMEOUT` (5 seconds), or ends before it does.
     pub async fn start(initial_phase: Option<WorkPhase>) -> Result<Self, TrayError> {
-        let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<TrayEvent>();
+        let (event_tx, event_rx) = event_channel();
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<TrayCommand>();
 
         // One-shot channel so the spawned thread can report success or failure.
@@ -562,7 +571,7 @@ mod tests {
         // `select!` picks a random branch first unless biased; 64 rounds make
         // an unbiased pick fail this test all but certainly.
         for _ in 0..64 {
-            let (tx, event_rx) = tokio::sync::mpsc::unbounded_channel();
+            let (tx, event_rx) = event_channel();
             let (cmds, _seen) = recording_commands();
             let mut tray = Tray { event_rx, cmds };
             let notify = Notify::new();
@@ -582,7 +591,7 @@ mod tests {
     /// Also when the phase changed at the same moment: nobody can take the new menu.
     #[tokio::test]
     async fn the_end_of_the_tray_thread_is_told() {
-        let (tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<TrayEvent>();
+        let (tx, event_rx) = event_channel();
         tx.send(TrayEvent::Action(TrayAction::ToggleWindow))
             .unwrap();
         drop(tx);
@@ -610,7 +619,7 @@ mod tests {
 
     #[test]
     fn set_phase_queues_the_command_and_wakes_the_thread() {
-        let (_tx, event_rx) = tokio::sync::mpsc::unbounded_channel::<TrayEvent>();
+        let (_tx, event_rx) = event_channel();
         let (cmds, seen) = recording_commands();
         let tray = Tray { event_rx, cmds };
         tray.set_phase(Some(WorkPhase::Working));

@@ -85,14 +85,14 @@ redundant_lifetimes = "warn"
 trivial_numeric_casts = "warn"
 unused_lifetimes = "warn"
 # Adopted by the rust stack research.
-unsafe_code = "warn"
+unsafe_code = "deny"
 unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 # Groups from M-STATIC-VERIFICATION; nursery stays off.
 cargo = { level = "warn", priority = -1 }
 complexity = { level = "warn", priority = -1 }
-correctness = { level = "warn", priority = -1 }
+correctness = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 perf = { level = "warn", priority = -1 }
 style = { level = "warn", priority = -1 }
@@ -128,6 +128,7 @@ literal_string_with_formatting_args = "allow"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 dbg_macro = "warn"
+exit = "warn"
 expect_used = "warn"
 indexing_slicing = "warn"
 let_underscore_must_use = "warn"
@@ -143,6 +144,7 @@ string_slice = "warn"
 todo = "warn"
 unimplemented = "warn"
 unwrap_used = "warn"
+use_self = "warn"
 
 # Dropped: noise for this application (reasons in ADR-0002).
 assert_is_empty = "allow"

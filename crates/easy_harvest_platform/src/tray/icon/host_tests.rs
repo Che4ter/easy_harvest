@@ -8,9 +8,9 @@ use std::time::Duration;
 use gtk::gio::prelude::*;
 use gtk::gio::{self, DBusConnection, DBusConnectionFlags, DBusMessage, DBusServer};
 use gtk::glib;
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{TrayEvent, platform};
+use super::{TrayEvent, event_channel, platform};
 
 const HOST: &str = "org.kde.StatusNotifierWatcher";
 const BUS: &str = "org.freedesktop.DBus";
@@ -112,7 +112,7 @@ async fn next(reports: &mut UnboundedReceiver<TrayEvent>) -> String {
 fn the_app_hears_whether_the_desktop_shows_tray_icons() {
     glib::MainContext::default().block_on(async {
         let bus = Bus::new("");
-        let (events, mut reports) = unbounded_channel();
+        let (events, mut reports) = event_channel();
         platform::watch_name(Ok(bus.connect().await), &events);
         assert_eq!(next(&mut reports).await, "HostGone");
         bus.hand_over(":1.9");
@@ -124,7 +124,7 @@ fn the_app_hears_whether_the_desktop_shows_tray_icons() {
         assert!(reports.recv().await.is_none());
 
         let bus = Bus::new(":1.9");
-        let (events, mut reports) = unbounded_channel();
+        let (events, mut reports) = event_channel();
         platform::watch_name(Ok(bus.connect().await), &events);
         assert_eq!(next(&mut reports).await, "HostFound");
 

@@ -17,6 +17,9 @@ excessive-nesting-threshold = 6
 # Product names that are not code; ".." keeps clippy's default list.
 doc-valid-idents = ["OneDrive", ".."]
 
+# No crate here has callers outside the workspace, so public functions are linted like the others.
+avoid-breaking-exported-api = false
+
 disallowed-methods = [
     # Memory that is never freed: the app runs in the tray for days.
     { path = "std::boxed::Box::leak", reason = "leaks memory for the life of the process", replacement = "a `static` or `std::sync::LazyLock`" },
@@ -32,6 +35,14 @@ disallowed-methods = [
     # reqwest has no timeout by default; every client is built with one.
     { path = "reqwest::get", reason = "uses a client without timeouts", replacement = "a client from `reqwest::Client::builder()` with `timeout` and `connect_timeout`" },
     { path = "reqwest::Client::new", reason = "builds a client without timeouts", replacement = "`reqwest::Client::builder()` with `timeout` and `connect_timeout`" },
+
+    # They read a body of any length into memory.
+    { path = "reqwest::Response::bytes", reason = "reads a body without a limit", replacement = "`easy_harvest_http::read_up_to`" },
+    { path = "reqwest::Response::text", reason = "reads a body without a limit", replacement = "`easy_harvest_http::read_up_to`" },
+    { path = "reqwest::Response::json", reason = "reads a body without a limit", replacement = "`easy_harvest_http::read_up_to` and `serde_json::from_slice`" },
+
+    # A queue that nobody empties grows until the memory is full.
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "a channel has a capacity, or an `#[expect]` that says what limits the sender", replacement = "`tokio::sync::mpsc::channel`" },
 
     # iced owns the tokio runtime; blocking on a future from inside it panics or deadlocks.
     # `Runtime::block_on` is not listed: `#[tokio::test]` expands to it in tests/.

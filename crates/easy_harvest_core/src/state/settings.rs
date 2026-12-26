@@ -26,6 +26,10 @@ pub enum UpdateChannel {
 
 impl UpdateChannel {
     /// Whether this is the default channel (used to omit it from the saved file).
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `skip_serializing_if` calls it with a reference"
+    )]
     pub const fn is_stable(&self) -> bool {
         matches!(self, Self::Stable)
     }
