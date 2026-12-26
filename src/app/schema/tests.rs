@@ -100,6 +100,24 @@ async fn a_newer_number_that_arrives_stops_the_open_app() {
     }
 }
 
+/// They show no other day yet, so the folder is not read for them.
+#[test]
+fn the_calendar_does_not_look_into_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = in_use(dir.path());
+    arrives(dir.path(), NEWER);
+    for msg in [
+        NavMsg::DatePickerToggle,
+        NavMsg::DatePickerMonthPrev,
+        NavMsg::DatePickerMonthNext,
+    ] {
+        drop(send(&mut app, Message::Nav(msg.clone())));
+        assert!(!is_closed(&app), "{msg:?}");
+    }
+    drop(send(&mut app, Message::Nav(NavMsg::DateNext)));
+    assert!(is_closed(&app));
+}
+
 /// Each way to save that has code of its own.
 #[test]
 fn every_refused_save_leads_to_the_page() {

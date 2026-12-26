@@ -28,7 +28,7 @@ The first start takes the pensum, start day, vacation days and carryover over by
 
 - What you change in an older version in pensum, start day, vacation days or carryover does not count in the new one. Enter it here again.
 - An older version that still runs can undo changes of the full-time week, the vacation tasks, overtime corrections and the team. A team member you removed can come back this way.
-- The new version says so when it notices it: "An older version of Easy Harvest is still used with this folder. …" An older version does not say anything about it.
+- The new version says so when it notices it: "An older version of Easy Harvest is still used with this folder. …" An older version only says that there is an update.
 
 If you update from v1.13.0 or older in January, read [Recalculate All](#recalculate-all) too.
 
@@ -71,7 +71,7 @@ If `employment.json` is damaged, cannot be read, or is not there although the fo
 **Settings → Pensum** says what is wrong:
 
 - **Try again** reads the file again. The app also looks by itself when you open a page.
-- **Start a new history** writes a new file from what the settings and the team list still hold: for an update from an older version, the values of the day of the update, with one pensum for all days. Changes and extra vacation days entered before are lost. A damaged file is kept as `employment.json.corrupt`. For a missing file the app asks first, because the folder may still be syncing.
+- **Start a new history** writes a new file from what the settings and the team list still hold: the pensum from the first start of this version, for all days. What was entered since, also extra vacation days and carryovers, is lost. A file that is damaged or not complete is kept as `employment.json.corrupt`. For a missing file the app asks first, because the folder may still be syncing.
 
 If the file only disappears while the app runs, the app goes on with what it has read and says so once. The same goes for `team_settings.json` and `overtime_adjustments.json`. When `settings.json`, `team_settings.json` or `overtime_adjustments.json` cannot be read, there is no balance either, and the app says which file it is. If `overtime_adjustments.json` is not there when the app starts, there are no corrections.
 

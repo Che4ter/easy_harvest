@@ -194,6 +194,42 @@ impl<T: Stored> Tracked<T> {
         self.value = written.value;
         Ok(written.corrupt)
     }
+
+    /// [`Self::save`] when the user has asked for a new file: one that is whole and that this version
+    /// does not understand is replaced too, after a copy of it. The folder has no higher number then,
+    /// so nothing says that a newer version has written it.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is written and the store stays as it is:
+    ///
+    /// - As [`Self::save`]; [`StoreError::NotUnderstood`] only when another such file has come
+    ///   meanwhile.
+    /// - [`StoreError::Write`] when the copy cannot be made.
+    pub fn save_anew(&mut self, data_dir: &Path) -> Result<Option<CorruptFile>, StoreError> {
+        let path = data_dir.join(T::FILE_NAME);
+        let refused = match self.save(data_dir) {
+            Err(e) if matches!(&e, StoreError::NotUnderstood { path: file } if *file == path) => e,
+            saved => return saved,
+        };
+        let Some(found) = io::read(&path)? else {
+            return Err(refused);
+        };
+        schema::check(data_dir)?;
+        let backup = io::keep_copy(&path, found.as_bytes(), io::CORRUPT)?;
+        let may_replace = || {
+            if io::read(&path)?.as_ref() != Some(&found) {
+                return Err(StoreError::NotUnderstood { path: path.clone() });
+            }
+            schema::may_get_its_name(data_dir, &path)
+        };
+        schema::write_file_if(&path, &io::to_json(&path, &self.value)?, &may_replace)?;
+        self.seen = Seen::in_file(&self.value);
+        Ok(Some(CorruptFile {
+            backup: Some(backup),
+            file: path,
+        }))
+    }
 }
 
 /// Why nothing was taken over from a file. It may be on its way from another computer.

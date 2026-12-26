@@ -298,7 +298,7 @@ impl EasyHarvest {
             self.show_window()
         } else {
             let was_open = self.window.visible;
-            let is_day = matches!(topic, Topic::WorkDaySave(..));
+            let is_day = matches!(topic, Topic::WorkDaySave(..) | Topic::WorkDayChanged(_));
             let window = if is_day {
                 self.show_window()
             } else {

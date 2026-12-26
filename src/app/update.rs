@@ -33,6 +33,20 @@ pub(crate) enum NavMsg {
     DatePickerSelect(Date),
 }
 
+impl NavMsg {
+    /// Whether another page or day is shown then, not only another part of the calendar.
+    pub(super) const fn shows_page_or_day(&self) -> bool {
+        match self {
+            Self::PageChanged(_)
+            | Self::DatePrev
+            | Self::DateNext
+            | Self::DateToday
+            | Self::DatePickerSelect(_) => true,
+            Self::DatePickerToggle | Self::DatePickerMonthPrev | Self::DatePickerMonthNext => false,
+        }
+    }
+}
+
 // ── Update ────────────────────────────────────────────────────────────────────
 
 impl EasyHarvest {

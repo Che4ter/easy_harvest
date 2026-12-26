@@ -131,6 +131,9 @@ async fn older_vacation_entries_do_not_undo_a_booking() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = connected(dir.path(), NOBODY);
     app.vacation.year = 2025;
+    // The list was there before and is loaded again.
+    app.vacation.is_loaded = true;
+    app.vacation.stale = true;
     send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Vacation)));
     let loaded = |entries| Message::Vacation(VacationMsg::EntriesLoaded(Ok(entries)));
     let older = answer_to(&app, AccountRequest::Vacation, loaded(vec![]));

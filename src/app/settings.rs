@@ -1,10 +1,11 @@
 use super::carryover_form::BroughtAlong;
-use super::profile::{PLAUSIBLE_YEARS, parse_first_work_day};
+use super::profile::parse_first_work_day;
 use super::{EasyHarvest, Message, Page, Person, Task, Templates};
 use crate::app::Topic;
 use easy_harvest_core::carryover::YearStart;
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
+use easy_harvest_core::state::employment::PLAUSIBLE_YEARS;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
 

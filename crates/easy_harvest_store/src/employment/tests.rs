@@ -166,6 +166,38 @@ fn a_file_without_a_key_that_is_always_there_is_not_used() {
     }
 }
 
+/// Only the user can say that it was not a newer version.
+#[test]
+fn a_file_that_is_not_understood_is_replaced_only_by_a_new_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let incomplete = r#"{"own": null}"#;
+    write(dir.path(), incomplete);
+    let mut facts = Tracked::from(all_are(&full_time()));
+    let refused = facts.save(dir.path()).unwrap_err();
+    assert!(matches!(refused, StoreError::NotUnderstood { .. }));
+
+    // A higher number says that a newer version has written it.
+    let number = dir.path().join("schema.json");
+    std::fs::write(&number, r#"{"version":2}"#).unwrap();
+    let refused = facts.save_anew(dir.path()).unwrap_err();
+    assert!(matches!(refused, StoreError::NewerFolder { found: 2 }));
+    let text = std::fs::read_to_string(dir.path().join(Employments::FILE_NAME)).unwrap();
+    assert_eq!(text, incomplete);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "no copy");
+
+    std::fs::remove_file(&number).unwrap();
+    let kept = facts.save_anew(dir.path()).unwrap().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(kept.backup.unwrap()).unwrap(),
+        incomplete
+    );
+    assert_eq!(*loaded(dir.path()), all_are(&full_time()));
+    // From here on it is a file like any other.
+    change(facts.own.as_mut().unwrap(), 7, 0.8);
+    assert!(facts.save(dir.path()).unwrap().is_none());
+    assert_eq!(*loaded(dir.path()), *facts);
+}
+
 /// The file is whole, so it stays: a later version may allow what this one does not.
 #[test]
 fn a_file_with_a_percentage_out_of_range_is_not_used() {

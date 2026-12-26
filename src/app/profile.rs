@@ -8,17 +8,13 @@ use super::setup::FiguresOf;
 use super::stores::note_not_taken_over;
 use super::{EasyHarvest, Person, ValidatedProfile};
 use easy_harvest_core::pensum::{Pensum, Percentage};
-use easy_harvest_core::state::employment::{DaysPerYear, Employment};
+use easy_harvest_core::state::employment::{DaysPerYear, Employment, PLAUSIBLE_YEARS};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 use easy_harvest_store::StoreError;
 use std::collections::BTreeMap;
-
-/// The years a typed first work day, pensum change or extra vacation day can be in; anything else
-/// is a typing error.
-pub(super) const PLAUSIBLE_YEARS: std::ops::RangeInclusive<i32> = 1950..=2100;
 
 /// `v` as a number field shows it: at most four decimals, without trailing zeros.
 pub(super) fn field_text(v: f64) -> String {

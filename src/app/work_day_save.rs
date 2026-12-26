@@ -234,7 +234,7 @@ impl EasyHarvest {
     /// The banner says that a change of the user was not saved, `text` about `topic`. It can come
     /// from the menu of the tray icon, so somebody has to see it, unless the page about the folder
     /// tells it.
-    fn tell_day_not_saved(&mut self, topic: Topic, text: String) {
+    pub(super) fn tell_day_not_saved(&mut self, topic: Topic, text: String) {
         if !self.notices.has_refusal() {
             self.leaving.note_failure(topic, text.clone());
         }

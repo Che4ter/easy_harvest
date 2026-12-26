@@ -201,7 +201,7 @@ pub(super) fn problem_notice(state: &EasyHarvest) -> Option<Element<'_, Message>
     };
     let lost = (ways != WaysOut::TryAgain).then(|| {
         caption(
-            "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost.",
+            "A new history starts with the pensum from the first start of this version, for all days. What was entered since, also extra vacation days and carryovers, is lost.",
         )
     });
     let notice = column![

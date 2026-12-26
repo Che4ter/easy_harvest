@@ -2,11 +2,10 @@
 //! which the user can correct in Harvest, and what was entered by hand in the years it affects.
 
 use super::pensum::is_same;
-use super::profile::PLAUSIBLE_YEARS;
 use super::{EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task};
 use easy_harvest_core::carryover::Carried;
 use easy_harvest_core::pensum::{StaleBooking, VacationScope, WorkHours, stale_bookings};
-use easy_harvest_core::state::employment::FigureOrigin;
+use easy_harvest_core::state::employment::{FigureOrigin, PLAUSIBLE_YEARS};
 use easy_harvest_core::time::Date;
 
 mod correction;

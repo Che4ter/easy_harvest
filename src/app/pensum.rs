@@ -13,7 +13,7 @@ pub(super) use import::import_missing;
 pub(super) use import::imported_user;
 
 use super::profile::percentage_text;
-use super::stores::save_store;
+use super::stores::{save_store, save_store_anew};
 use super::{CorrectionStep, EasyHarvest, Group, Message, Page, Person, SetupStep, Task, Topic};
 use easy_harvest_core::pensum::{Pensum, Percentage, StaleBooking};
 use easy_harvest_core::state::employment::{DaysPerYear, Employment, Employments};
@@ -286,7 +286,12 @@ impl EasyHarvest {
         }
         let dir = &self.settings.data_dir;
         let had_number = import::has_number(dir);
-        if let Err(e) = save_store(&mut next, whose, dir, &mut self.notices) {
+        let save = if self.pensum.stored == Stored::NotInTheirFile {
+            save_store_anew
+        } else {
+            save_store
+        };
+        if let Err(e) = save(&mut next, whose, dir, &mut self.notices) {
             let is_first = self.pensum.stored == Stored::Nowhere && !had_number;
             if is_first && import::has_number(dir) {
                 self.pensum.of_folder.trace = Trace::Mark;
@@ -483,7 +488,7 @@ impl EasyHarvest {
     }
 
     /// The one place that may replace a file that cannot be used: the user asked for
-    /// it, and the store keeps a copy of a damaged one. Without a save nothing changes.
+    /// it, and the store keeps a copy of the file. Without a save nothing changes.
     fn start_new_facts(&mut self) {
         if self.pensum.facts.is_ok() {
             return;
@@ -492,7 +497,7 @@ impl EasyHarvest {
         if self.pensum.settings_known && self.pensum.beside.is_empty() {
             import::import_missing(&mut facts, &self.settings, &self.team_settings);
         }
-        if let Err(e) = save_store(
+        if let Err(e) = save_store_anew(
             &mut facts,
             Changer::User,
             &self.settings.data_dir,

@@ -191,7 +191,7 @@ impl EasyHarvest {
                 self.save_work_month(month, Some((today, kind)));
             } else if !is_as_shown {
                 self.show_work_month(month);
-                self.notices.add(
+                self.tell_day_not_saved(
                     Topic::WorkDayChanged(today),
                     "Nothing was saved: today's work day was changed on another computer. Check it and try again.".to_owned(),
                 );

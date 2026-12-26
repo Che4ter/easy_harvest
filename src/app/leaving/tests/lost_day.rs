@@ -134,3 +134,28 @@ async fn a_lost_end_that_is_known_or_made_up_for_holds_no_quit() {
         }
     }
 }
+
+/// The other computer has ended the day already, so nothing is saved here.
+#[tokio::test]
+async fn an_end_of_a_day_that_was_changed_elsewhere_is_told_too() {
+    const CHANGED: &str = "today's work day was changed on another computer";
+    for is_open in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, month) = working(dir.path(), is_open);
+        let mut there = connected(dir.path(), NOBODY);
+        send(&mut there, Message::WorkDay(WorkDayMsg::End));
+        assert_ne!(
+            std::fs::read_to_string(month_file(dir.path())).unwrap(),
+            month
+        );
+
+        send(&mut app, Message::WorkDay(WorkDayMsg::End));
+        assert!(app.window_id.is_some(), "the window comes");
+        assert!(has(&app, CHANGED).await);
+        if !is_open {
+            assert!(!exits(app.update(Message::QuitApp)));
+            assert!(has(&app, CHANGED).await && has(&app, QUIT_AGAIN).await);
+        }
+        assert!(exits(app.update(Message::QuitApp)), "open: {is_open}");
+    }
+}

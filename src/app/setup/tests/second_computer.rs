@@ -477,13 +477,24 @@ async fn files_without_settings_that_arrive_are_told_before_the_connection() {
 
 #[tokio::test]
 async fn a_damaged_file_has_its_two_ways_out_on_the_page() {
-    for is_new in [false, true] {
+    // The second one is whole JSON, but lacks what is always written.
+    let without_members = |whole: &str| {
+        let mut facts: serde_json::Value = serde_json::from_str(whole).unwrap();
+        facts.as_object_mut().unwrap().remove("members").unwrap();
+        facts.to_string()
+    };
+    for (is_new, is_whole) in [(false, false), (true, false), (false, true), (true, true)] {
         let first = first_computer().await;
         let whole = files(first.path())[FACTS].clone();
+        let damaged = if is_whole {
+            without_members(&whole)
+        } else {
+            half(&whole).to_string()
+        };
         let computer = Computer::new();
         let dir = computer.root.path().join("Portal");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join(FACTS), half(&whole)).unwrap();
+        std::fs::write(dir.join(FACTS), &damaged).unwrap();
         let before = files(&dir);
         let mut app = computer
             .start(&computer.root.path().join("default"), false)
@@ -514,6 +525,9 @@ async fn a_damaged_file_has_its_two_ways_out_on_the_page() {
         );
         let share = app.known_pensum(Person::Own).share();
         assert_eq!(share, if is_new { 1.0 } else { 0.6 });
+        if is_new {
+            assert_eq!(files(&dir)["employment.json.corrupt"], damaged);
+        }
     }
 }
 

@@ -11,7 +11,7 @@ use super::{
 };
 use easy_harvest_core::state::employment::Employments;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_store::io::LoadProblem;
+use easy_harvest_store::io::{CorruptFile, LoadProblem};
 use easy_harvest_store::tracked::Stored;
 use easy_harvest_store::{NotTakenOver, StoreError, Tracked};
 
@@ -37,9 +37,29 @@ pub(super) fn save_store<T: Stored>(
     data_dir: &Path,
     notices: &mut Notices,
 ) -> Result<(), StoreError> {
-    let corrupt = store
-        .save(data_dir)
-        .inspect_err(|e| notices.note_refusal(e, whose))?;
+    note_saved(store.save(data_dir), whose, notices)
+}
+
+/// [`save_store`] when the user has asked for a new file.
+///
+/// # Errors
+///
+/// As [`Tracked::save_anew`]: nothing was written.
+pub(super) fn save_store_anew<T: Stored>(
+    store: &mut Tracked<T>,
+    whose: Changer,
+    data_dir: &Path,
+    notices: &mut Notices,
+) -> Result<(), StoreError> {
+    note_saved(store.save_anew(data_dir), whose, notices)
+}
+
+fn note_saved(
+    saved: Result<Option<CorruptFile>, StoreError>,
+    whose: Changer,
+    notices: &mut Notices,
+) -> Result<(), StoreError> {
+    let corrupt = saved.inspect_err(|e| notices.note_refusal(e, whose))?;
     notices.add_problems(corrupt.map(LoadProblem::Corrupt));
     Ok(())
 }

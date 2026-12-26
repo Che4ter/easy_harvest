@@ -331,6 +331,28 @@ fn a_failed_booking_reloads_the_list_when_days_may_be_left() {
     assert!(!form.submitting && form.error.is_some());
 }
 
+/// The new days alone would look like the vacation of the whole year.
+#[test]
+fn a_booking_is_not_added_to_a_list_that_could_not_be_loaded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = with_form(dir.path(), NOBODY);
+    let booked = || vec![entry(1, DAYS[0], 8.2, 1, false)];
+    drop(app.update_vacation(VacationMsg::EntriesLoaded(Err("no answer".into()))));
+    drop(app.update_vacation(VacationMsg::EntriesCreated(Ok(booked()))));
+    assert!(app.vacation.entries.is_empty());
+    assert!(shown_vacation(&app).is_none());
+    assert!(app.vacation.stale, "it is loaded again");
+
+    // An empty list is one too, also when a later answer does not come.
+    drop(app.update_vacation(VacationMsg::EntriesLoaded(Ok(Vec::new()))));
+    drop(app.update_vacation(VacationMsg::EntriesCreated(Ok(booked()))));
+    assert_eq!(app.vacation.entries.len(), 1);
+    drop(app.update_vacation(VacationMsg::EntriesLoaded(Err("no answer".into()))));
+    let next = vec![entry(2, DAYS[1], 8.2, 1, false)];
+    drop(app.update_vacation(VacationMsg::EntriesCreated(Ok(next))));
+    assert_eq!(app.vacation.entries.len(), 2);
+}
+
 // ── Half holidays ───────────────────────────────────────────────────────────
 
 /// The app with the form filled in for `from` to `to` of 2026, and a Harvest that holds `booked`

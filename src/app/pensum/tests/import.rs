@@ -53,6 +53,25 @@ fn a_missing_file_that_is_expected_gives_no_balance() {
     }
 }
 
+/// v1.13.0 takes "01.02.25" for a day of the year 25. Now it counts as unknown, so the app asks.
+#[test]
+fn a_start_day_in_an_impossible_year_is_not_taken_over() {
+    let dir = old_folder();
+    edit(dir.path(), "settings.json", |settings| {
+        settings["first_work_day"] = "0025-02-01".into();
+    });
+    edit(dir.path(), "team_settings.json", |team| {
+        team["members"][0]["first_work_day"] = "0025-02-01".into();
+    });
+    let app = started(dir.path());
+    assert!(app.has_usable_facts());
+    for who in [Person::Own, SAM] {
+        assert_eq!(app.first_work_day(who), None, "{who:?}");
+        assert!(app.year_inputs(who, 2025).is_some(), "{who:?}");
+    }
+    assert!(app.asks_for_start());
+}
+
 /// A mark without the file would mean that the file is missing, and nobody would be imported.
 #[test]
 fn employment_since_is_written_only_after_the_file() {

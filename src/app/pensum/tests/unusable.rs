@@ -5,7 +5,7 @@ use super::*;
 use crate::app::banner::Notice;
 
 /// How the facts of a folder that had one cannot be used.
-pub(super) const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
+pub(super) const WAYS: [&str; 4] = ["missing", "damaged", "incomplete", "unreadable"];
 
 /// A folder that was used by this version, whose facts then went the given way.
 pub(super) fn folder(way: &str) -> tempfile::TempDir {
@@ -17,9 +17,15 @@ pub(super) fn folder(way: &str) -> tempfile::TempDir {
 
 pub(super) fn break_facts(dir: &Path, way: &str) {
     let file = dir.join(FACTS);
+    let mut facts = json(dir, FACTS);
     std::fs::remove_file(&file).unwrap();
     match way {
         "damaged" => std::fs::write(&file, "{ \"own\": {").unwrap(),
+        // Whole JSON, but this version always writes this key.
+        "incomplete" => {
+            facts.as_object_mut().unwrap().remove("members").unwrap();
+            std::fs::write(&file, facts.to_string()).unwrap();
+        }
         // Reading a folder as a file fails for every user, root included.
         "unreadable" => std::fs::create_dir(&file).unwrap(),
         _ => {}
@@ -281,12 +287,7 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
         let history = read(dir.path(), FACTS);
         let file = dir.path().join(FACTS);
-        std::fs::remove_file(&file).unwrap();
-        match way {
-            "damaged" => std::fs::write(&file, "{").unwrap(),
-            "unreadable" => std::fs::create_dir(&file).unwrap(),
-            _ => {}
-        }
+        break_facts(dir.path(), way);
         let mut app = started(dir.path());
         send(&mut app, Message::Pensum(PensumMsg::TryAgain));
         assert!(!app.has_usable_facts(), "{way}");
@@ -301,7 +302,7 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         );
 
         match way {
-            "damaged" => std::fs::remove_file(&file).unwrap(),
+            "damaged" | "incomplete" => std::fs::remove_file(&file).unwrap(),
             "unreadable" => std::fs::remove_dir(&file).unwrap(),
             _ => {}
         }
@@ -319,15 +320,16 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
 
 #[test]
 fn a_new_history_starts_with_the_old_fields() {
-    for way in ["missing", "damaged"] {
+    for way in ["missing", "damaged", "incomplete"] {
         let dir = folder(way);
+        let (_, before) = at_file(dir.path());
         let mut app = started(dir.path());
         send(&mut app, Message::Pensum(PensumMsg::StartNew));
         // Only where the kept copy of the damaged file is.
         let banner = app.notices.text().unwrap_or_default();
         assert_eq!(
             banner.contains(".corrupt"),
-            way == "damaged",
+            way != "missing",
             "{way}: {banner}"
         );
         assert!(!banner.contains(notice(way)), "{way}: {banner}");
@@ -339,12 +341,12 @@ fn a_new_history_starts_with_the_old_fields() {
             .unwrap()
             .map(|file| file.unwrap())
             .filter(|file| file.file_name().to_string_lossy().contains("json.corrupt"))
-            .filter(|file| std::fs::read(file.path()).unwrap() == b"{ \"own\": {")
+            .filter(|file| std::fs::read(file.path()).ok() == before)
             .count();
         assert_eq!(
             backups,
-            usize::from(way == "damaged"),
-            "the damaged file is kept once"
+            usize::from(way != "missing"),
+            "{way}: the file is kept once"
         );
     }
 }

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{CarriedVacation, DaysPerYear, Employment, Figure, FigureOrigin};
+use super::{CarriedVacation, DaysPerYear, Employment, Figure, FigureOrigin, PLAUSIBLE_YEARS};
 use crate::carryover::Carried;
 use crate::holidays::YearCarryover;
 use crate::pensum::{Pensum, Percentage, WorkHours};
@@ -51,7 +51,8 @@ impl<'a> OldPerson<'a> {
 impl Employment {
     /// The facts of a person of whom only the fields of older versions are known.
     ///
-    /// A calculated zero is left out when a first work day is known: v1.13.0 wrote one for the first
+    /// A first work day outside [`PLAUSIBLE_YEARS`] is a typing error of an older version and counts
+    /// as unknown. A calculated zero is left out when a first work day is known: v1.13.0 wrote one for the first
     /// year and after a failed request, and a right one is calculated as zero again.
     pub fn imported(old: &OldPerson<'_>) -> Self {
         let percentage = Percentage::new(old.work_percentage).unwrap_or(Percentage::FULL);
@@ -59,11 +60,13 @@ impl Employment {
             weekly: old.weekly_hours,
             pensum: Pensum::constant(percentage),
         };
+        let first_work_day = old.first_work_day;
+        let first_work_day = first_work_day.filter(|day| PLAUSIBLE_YEARS.contains(&day.year()));
         let figures = old.carryover.iter();
         let figures = figures.map(|(&year, entry)| (year, figure(year, entry, &hours)));
-        let is_kept = |figure: &Figure| old.first_work_day.is_none() || !is_calculated_zero(figure);
+        let is_kept = |figure: &Figure| first_work_day.is_none() || !is_calculated_zero(figure);
         Self {
-            first_work_day: old.first_work_day,
+            first_work_day,
             figures: figures.filter(|(_, figure)| is_kept(figure)).collect(),
             pensum: hours.pensum.clone(),
             vacation_days_per_year: DaysPerYear::constant(old.vacation_days_per_year),
@@ -289,6 +292,20 @@ mod tests {
         let settings = chell(march_2024(), &[(2024, entry(0.0, 5.0, false))]);
         let person = Employment::imported(&OldPerson::user(&settings));
         assert_eq!(years(&person), [2024]);
+    }
+
+    /// "01.02.25" was stored as a day of the year 25. Without a start day nothing is calculated, so
+    /// the zeros stay.
+    #[test]
+    fn a_start_day_in_an_impossible_year_is_unknown() {
+        let zero = [(2025, entry(0.0, 0.0, false))];
+        for (year, is_known) in [(25, false), (1949, false), (1950, true), (2101, false)] {
+            let day = Date::new(year, 2, 1);
+            let settings = chell(day, &zero);
+            let person = Employment::imported(&OldPerson::user(&settings));
+            assert_eq!(person.first_work_day, day.filter(|_| is_known), "{year}");
+            assert_eq!(years(&person).is_empty(), is_known, "{year}");
+        }
     }
 
     #[test]

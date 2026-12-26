@@ -14,6 +14,10 @@ use crate::time::Date;
 mod import;
 pub use import::OldPerson;
 
+/// The years a first work day, a pensum change or an extra vacation day can be in; anything else is
+/// a typing error.
+pub const PLAUSIBLE_YEARS: RangeInclusive<i32> = 1950..=2100;
+
 /// The facts of the user and of each team member.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Employments {

@@ -473,6 +473,6 @@ async fn a_new_history_warns_of_the_days_that_are_lost() {
     let mut app = started(dir.path());
     app.page = Page::Settings;
     let texts = shown(&app).await;
-    let warning = "A new history starts with the current pensum for all days. Changes and extra vacation days entered before are lost.";
+    let warning = "A new history starts with the pensum from the first start of this version, for all days. What was entered since, also extra vacation days and carryovers, is lost.";
     assert_eq!(count(&texts, warning), 1, "{texts:?}");
 }

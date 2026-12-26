@@ -86,7 +86,7 @@ What stays where it is: the full-time week and the vacation tasks
 |---|---|
 | Two computers change it | three-way merge by field, as for all data files (`Tracked`); the merge has no rule for results |
 | Field a newer version added | stays in the file |
-| Damaged (also without a key this version always writes: `members`, `figures`, `changes`) or unreadable | no balance and no save, with "Try again" and "Start a new history" as today |
+| Damaged (also without a key this version always writes: `members`, `figures`, `changes`) or unreadable | no balance and no save, with "Try again" and "Start a new history" as today. The new one keeps a copy of the file, also of one that is whole JSON and lacks a key. A higher number in `schema.json` says that a newer version wrote it, see below |
 | Missing although the settings say it exists | the same (`employment_since`), or `schema.json` is there |
 | Missing, and neither of the two is there | first start of this version: everybody is imported |
 | The user changes to a folder with data and without `settings.json` | the folder is not used and nothing is written there, as in the setup: the settings can be on their way |
@@ -114,7 +114,7 @@ Each value has one home, and no figure depends on two saves. A form with values 
 is saved, and pressing Save again saves the rest. A value counts in memory only once it is saved. So nothing has to be rolled back.
 
 A setup in a folder without an entry for the user saves the settings first: with them alone the next start imports the same
-person. A new member is saved in `employment.json` first, then in the team; "Add" again saves the rest. Somebody added again whose entry is still
+person. So does a work profile that is saved in place of damaged settings: without them nobody is imported. A new member is saved in `employment.json` first, then in the team; "Add" again saves the rest. Somebody added again whose entry is still
 there keeps it. When the typed pensum is another one than theirs today, the banner says `The earlier entries of Wheatley count again, with a pensum of
 100 %. Change it on their card if that is wrong.` A removal whose entry could not be deleted is tried again at each look at the folder. The order is always `schema.json`, `employment.json`, `employment_since`.
 
@@ -144,7 +144,8 @@ there keeps it. When the typed pensum is another one than theirs today, the bann
 
 By itself at the first start of the new version, nobody has to do anything. Once per person without an entry, from `settings.json` or `team_settings.json`:
 
-- pensum, start day and vacation days per year as they are;
+- pensum, start day and vacation days per year as they are; a start day outside the years 1950 to 2100 (v1.13.0 stores `01.02.25` as the year 25)
+  counts as unknown, so the app asks for it;
 - carryovers entered by the user become `typed` and keep their hours, calculated ones become `imported` in days, with the pensum of
   this moment as in v1.13.0;
 - the zero of the first work year, and other zeros when a start day is known, are left out and calculated: v1.13.0 also wrote a zero after a failed

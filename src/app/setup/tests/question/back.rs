@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::app::AccountRequest;
+use crate::app::SchemaMsg;
 use crate::app::harvest_stub::{answer_to, finish as finish_task, messages};
 
 fn is_loaded(app: &EasyHarvest) -> bool {
@@ -99,4 +100,37 @@ async fn back_shows_what_was_read_meanwhile() {
     assert!((after - before - 6.0).abs() < 1e-9, "{before} {after}");
     run(&mut app, open()).await;
     assert!((after - overtime(&app)).abs() < 1e-9);
+}
+
+/// Harvest answers for the balance while the page about the folder is shown.
+#[tokio::test]
+async fn the_last_page_has_its_balance_after_the_folder_was_closed() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+    for msg in [SetupMsg::AnswerStart, SetupMsg::Since(Since::Before)] {
+        send(&mut app, msg).await;
+    }
+    let asked = app.update(Message::Setup(SetupMsg::Next));
+    assert!(!app.can_finish());
+
+    let number = dir.join("schema.json");
+    let of_this_version = std::fs::read(&number).unwrap();
+    std::fs::write(&number, r#"{"version":2}"#).unwrap();
+    run(&mut app, Message::TrayToggle).await;
+    assert!(app.is_too_old());
+    finish_task(&mut app, asked).await;
+
+    std::fs::write(&number, of_this_version).unwrap();
+    run(&mut app, Message::Schema(SchemaMsg::TryAgain)).await;
+    assert!(!app.is_too_old());
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    assert!(
+        matches!(app.preview(), Preview::Known(_)),
+        "{:?}",
+        app.preview()
+    );
+    assert!(app.can_finish());
+    finish_question(&mut app).await;
 }

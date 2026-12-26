@@ -106,6 +106,12 @@ impl VacationPageState {
             booking: false,
         }
     }
+
+    /// The entries of the year; `None` while they were never loaded. After a failure they are those
+    /// of the last answer. New ones alone would look like the whole year.
+    fn listed(&self) -> Option<&Vec<TimeEntry>> {
+        (self.is_loaded || !self.entries.is_empty()).then_some(&self.entries)
+    }
 }
 
 impl Default for VacationPageState {
@@ -366,7 +372,7 @@ impl EasyHarvest {
                         e.spent_date.starts_with(&year_prefix) && !existing_ids.contains(&e.id)
                     })
                     .collect();
-                if !matching.is_empty() {
+                if self.vacation.listed().is_some() && !matching.is_empty() {
                     self.vacation.entries.extend(matching);
                     self.vacation
                         .entries
@@ -425,8 +431,7 @@ impl EasyHarvest {
     /// The year's vacation of the shown person.
     pub(crate) fn vacation_summary(&self) -> Load<VacationSummary> {
         let state = &self.vacation;
-        let entries = (state.is_loaded || !state.entries.is_empty()).then_some(&state.entries);
-        let entries = Load::of(entries, self.is_loading(&Page::Vacation));
+        let entries = Load::of(state.listed(), self.is_loading(&Page::Vacation));
         let today = self.now.date();
         entries.and_then(|entries| {
             self.year_of(self.shown_person(), state.year)

@@ -1,9 +1,9 @@
 //! The form for extra vacation days: what is wrong with an input, saving an entry and deleting
 //! one.
 
-use super::super::profile::PLAUSIBLE_YEARS;
 use super::form::{ListEntry, PensumEdit, PensumSaveError};
 use super::{Changer, EasyHarvest, Message, Person, Task, is_same};
+use easy_harvest_core::state::employment::PLAUSIBLE_YEARS;
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
