@@ -8,6 +8,7 @@
 pub mod bootstrap;
 pub mod cache;
 pub mod error;
+mod file_mark;
 mod files;
 pub mod io;
 pub mod leftovers;
@@ -23,4 +24,5 @@ pub mod token;
 pub mod tracked;
 
 pub use error::StoreError;
+pub use file_mark::MISSING_WAIT;
 pub use tracked::{NotTakenOver, Replaced, Seen, Tracked};

@@ -1,3 +1,5 @@
+mod missing;
+
 use crate::app::harvest_stub::{NOBODY, assignment, connected, entry_msg, run};
 use crate::app::{
     EasyHarvest, EntryMsg, Message, NavMsg, Page, SettingsMsg, TeamMsg, TemplateFormState,

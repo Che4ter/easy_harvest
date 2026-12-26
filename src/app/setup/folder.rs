@@ -324,7 +324,7 @@ impl EasyHarvest {
     fn take_over_folder(&mut self, mut found: Settings) -> Task<Message> {
         let is_new = self.setup.reason != SetupReason::SecondComputer;
         self.setup.reason = SetupReason::SecondComputer;
-        self.settings_seen = settings_file::seen(&found);
+        self.settings_seen = settings_file::seen_in_file(&found);
         found.autostart = self.settings.autostart;
         self.setup.folder_account.clone_from(&found.account_id);
         self.settings = found;

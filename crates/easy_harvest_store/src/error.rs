@@ -35,6 +35,15 @@ pub enum StoreError {
         /// The file, which is left as it is.
         path: PathBuf,
     },
+    /// The file was there earlier in this session. It is not written anew before
+    /// [`super::MISSING_WAIT`] is over.
+    #[error(
+        "its file is missing, it may still be syncing. Try again in a minute. If it is still missing then, it is written anew with what you see here."
+    )]
+    Missing {
+        /// The missing file.
+        path: PathBuf,
+    },
     /// The value cannot be turned into JSON.
     #[error("{source}")]
     Serialize {
@@ -107,6 +116,7 @@ impl StoreError {
             Self::Read { path, .. }
             | Self::Write { path, .. }
             | Self::NotUnderstood { path }
+            | Self::Missing { path }
             | Self::Serialize { path, .. }
             | Self::FolderMissing { path }
             | Self::NoBackup { path }

@@ -136,7 +136,11 @@ pub(super) fn load_startup_stores(
     settings.autostart = autostart_enabled;
     let found = matches!(file, SettingsFile::Found);
     let settings_writes = SettingsWrites::after(&file);
-    let mut settings_seen = easy_harvest_store::settings::seen(&settings);
+    let mut settings_seen = if found {
+        easy_harvest_store::settings::seen_in_file(&settings)
+    } else {
+        easy_harvest_store::settings::seen(&settings)
+    };
     match file {
         SettingsFile::Found | SettingsFile::Missing => {}
         SettingsFile::Corrupt(corrupt) => problems.push(corrupt.into()),

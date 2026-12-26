@@ -397,9 +397,9 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     macro_rules! store {
         ($store:ty, $rel:expr) => {
             if src.join($rel).exists() {
-                let (mut value, backup) = Tracked::<$store>::load(src);
+                let (value, backup) = Tracked::<$store>::load(src);
                 note_corrupt($rel, backup.is_some(), &mut bad);
-                value.save(out).unwrap();
+                Tracked::from((*value).clone()).save(out).unwrap();
             }
         };
     }
@@ -407,21 +407,21 @@ fn round_trip(src: &Path, out: &Path) -> Vec<String> {
     store!(Templates, "templates.json");
     store!(OvertimeAdjustmentStore, "overtime_adjustments.json");
     if src.join("project_budgets.json").exists() {
-        let (mut value, backup) = Tracked::<ProjectBudgetStore>::load(src);
+        let (value, backup) = Tracked::<ProjectBudgetStore>::load(src);
         note_corrupt("project_budgets.json", backup.is_some(), &mut bad);
-        value.save(out).unwrap();
+        Tracked::from((*value).clone()).save(out).unwrap();
     }
     store!(TeamSettings, "team_settings.json");
     if src.join("project_tracking_layout.json").exists() {
-        let (mut layout, backup) = Tracked::<ProjectTrackingLayout>::load(src);
+        let (layout, backup) = Tracked::<ProjectTrackingLayout>::load(src);
         note_corrupt("project_tracking_layout.json", backup.is_some(), &mut bad);
-        layout.save(out).unwrap();
+        Tracked::from((*layout).clone()).save(out).unwrap();
     }
     if src.join("pensum_history.json").exists() {
-        let (mut history, file) = easy_harvest_store::pensum_history::load(src);
+        let (history, file) = easy_harvest_store::pensum_history::load(src);
         let found = matches!(file, HistoryFile::Found);
         note_corrupt("pensum_history.json", !found, &mut bad);
-        history.save(out).unwrap();
+        Tracked::from((*history).clone()).save(out).unwrap();
     }
     if src.join("settings.json").exists() {
         let (mut settings, backup) = easy_harvest_store::settings::load(src);

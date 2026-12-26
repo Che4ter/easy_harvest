@@ -114,12 +114,12 @@ fn a_start_day_of_one_member_leaves_the_line_about_another() {
 /// A folder in the place of the history file, which cannot be written then.
 fn with_history_blocked(app: &mut EasyHarvest, act: impl FnOnce(&mut EasyHarvest)) {
     let file = app.settings.data_dir.join("pensum_history.json");
-    if file.is_file() {
-        std::fs::remove_file(&file).unwrap();
-    }
+    let aside = app.settings.data_dir.join("aside.json");
+    std::fs::rename(&file, &aside).unwrap();
     std::fs::create_dir(&file).unwrap();
     act(app);
     std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
 }
 
 /// A change of the history that the app makes by itself.

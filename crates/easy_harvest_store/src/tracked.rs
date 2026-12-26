@@ -3,12 +3,14 @@
 
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
+use std::time::Instant;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::StoreError;
+use super::file_mark::FileMark;
 use super::io::{self, CorruptFile, LoadProblem};
 use super::merge::merge;
 
@@ -30,13 +32,27 @@ pub struct Tracked<T> {
 
 /// What a file held when this session last read or wrote it.
 #[derive(Debug, Clone, Default)]
-pub struct Seen(Value);
+pub struct Seen {
+    value: Value,
+    file: FileMark,
+}
 
 impl Seen {
-    /// The state in which `value` is what the file holds; a value that is no JSON counts as
-    /// nothing, and its save then reports the error.
-    pub(crate) fn of<T: Serialize>(value: &T) -> Self {
-        Self(serde_json::to_value(value).unwrap_or_default())
+    /// The state before a file was seen, in which `value` counts as saved; a value that is no JSON
+    /// counts as nothing, and its save then reports the error.
+    pub(crate) fn without_file<T: Serialize>(value: &T) -> Self {
+        Self {
+            value: serde_json::to_value(value).unwrap_or_default(),
+            file: FileMark::default(),
+        }
+    }
+
+    /// The state in which the file was just seen to hold `value`.
+    pub(crate) fn in_file<T: Serialize>(value: &T) -> Self {
+        Self {
+            file: FileMark::seen(),
+            ..Self::without_file(value)
+        }
     }
 }
 
@@ -66,7 +82,7 @@ impl<T: Stored> From<T> for Tracked<T> {
     fn from(value: T) -> Self {
         Self {
             value,
-            seen: Seen::of(&T::default()),
+            seen: Seen::without_file(&T::default()),
         }
     }
 }
@@ -77,7 +93,14 @@ impl<T: Stored> Tracked<T> {
     pub fn load(data_dir: &Path) -> (Self, Option<LoadProblem>) {
         match Self::load_existing(data_dir) {
             Ok(found) => (found.unwrap_or_default(), None),
-            Err(problem) => (Self::default(), Some(problem)),
+            Err(problem) => {
+                let value = T::default();
+                let seen = match problem {
+                    LoadProblem::Corrupt(_) => Seen::without_file(&value),
+                    LoadProblem::Unreadable(_) => Seen::in_file(&value),
+                };
+                (Self { value, seen }, Some(problem))
+            }
         }
     }
 
@@ -91,7 +114,7 @@ impl<T: Stored> Tracked<T> {
         match read_file::<T>(&path) {
             Ok(File::Missing) => Ok(None),
             Ok(File::Found(_, _, value)) => Ok(Some(Self {
-                seen: Seen::of(&value),
+                seen: Seen::in_file(&value),
                 value,
             })),
             Ok(File::Corrupt(corrupt)) => Err(LoadProblem::Corrupt(corrupt)),
@@ -126,6 +149,8 @@ impl<T: Stored> Tracked<T> {
     /// - [`StoreError::FolderMissing`] when `data_dir` does not exist.
     /// - [`StoreError::Read`] when the file exists but cannot be read.
     /// - [`StoreError::NotUnderstood`] when the file is whole but a later version wrote it.
+    /// - [`StoreError::Missing`] when the file was there earlier in this session and is missing for
+    ///   less than [`super::MISSING_WAIT`]: it may come back with changes of another computer.
     /// - [`StoreError::NoBackup`] when the file is corrupt and could not be backed up.
     /// - [`StoreError::Write`] or [`StoreError::Serialize`] when the write failed.
     pub fn save(&mut self, data_dir: &Path) -> Result<Option<CorruptFile>, StoreError> {
@@ -145,7 +170,7 @@ impl<T: Stored> Tracked<T> {
     ) -> Result<(Option<CorruptFile>, Replaced<T>), StoreError> {
         let path = data_dir.join(T::FILE_NAME);
         let written = write_changes(&path, &self.seen, &self.value)?;
-        self.seen = Seen::of(&written.value);
+        self.seen = Seen::in_file(&written.value);
         self.value = written.value;
         Ok((written.corrupt, written.replaced))
     }
@@ -165,7 +190,7 @@ impl<T: Stored> Tracked<T> {
         // Without the rules for two sessions, which can keep a result that was changed here.
         if io::read(&path)?.as_ref() == Some(&replaced.by) {
             io::atomic_write(&path, &replaced.text)?;
-            self.seen = Seen::of(&replaced.value);
+            self.seen = Seen::in_file(&replaced.value);
             self.value = replaced.value;
             return Ok(None);
         }
@@ -174,8 +199,8 @@ impl<T: Stored> Tracked<T> {
             let path = path.clone();
             StoreError::Serialize { path, source }
         })?;
-        let written = write_changes(&path, &Seen::of(&saved), &replaced.value)?;
-        self.seen = Seen::of(&written.value);
+        let written = write_changes(&path, &Seen::in_file(&saved), &replaced.value)?;
+        self.seen = Seen::in_file(&written.value);
         self.value = written.value;
         Ok(written.corrupt)
     }
@@ -219,10 +244,10 @@ pub(crate) fn read_changes<T: Serialize + DeserializeOwned>(
     mine: &T,
 ) -> Result<(T, Seen), NotTakenOver> {
     let text = io::read(path)?.ok_or(NotTakenOver::Missing)?;
-    let theirs = Seen::of(&io::parse::<T>(path, &text)??);
+    let theirs = Seen::in_file(&io::parse::<T>(path, &text)??);
     let raw = serde_json::from_str::<Value>(&text)?;
     let mine = serde_json::to_value(mine)?;
-    let value = serde_json::from_value(merge(&seen.0, &mine, raw))?;
+    let value = serde_json::from_value(merge(&seen.value, &mine, raw))?;
     Ok((value, theirs))
 }
 
@@ -274,11 +299,14 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
     };
     // A file that cannot be used goes back to what this session last knew of it.
     let known = || -> Result<_, StoreError> {
-        let value = serde_json::from_value::<T>(seen.0.clone()).map_err(serialize)?;
+        let value = serde_json::from_value::<T>(seen.value.clone()).map_err(serialize)?;
         Ok((io::to_json(path, &value)?, value))
     };
     let (by, corrupt, (text, value)) = match read_file::<T>(path)? {
-        File::Missing => (io::to_json(path, mine)?, None, known()?),
+        File::Missing => {
+            seen.file.may_start_anew(path, Instant::now())?;
+            (io::to_json(path, mine)?, None, known()?)
+        }
         File::Corrupt(corrupt) if corrupt.backup.is_none() => {
             return Err(StoreError::NoBackup {
                 path: path.to_path_buf(),
@@ -287,7 +315,7 @@ pub(crate) fn write_changes<T: Serialize + DeserializeOwned>(
         File::Corrupt(corrupt) => (io::to_json(path, mine)?, Some(corrupt), known()?),
         File::Found(text, theirs, value) => {
             let mine = serde_json::to_value(mine).map_err(serialize)?;
-            let merged = io::to_json(path, &merge(&seen.0, &mine, theirs))?;
+            let merged = io::to_json(path, &merge(&seen.value, &mine, theirs))?;
             (merged, None, (text, value))
         }
     };
@@ -481,12 +509,14 @@ mod tests {
         assert_eq!(reasons(&here), [(0, "before"), (2, "since")]);
         assert_eq!(reasons(&load(dir.path())), reasons(&here));
 
-        // Nothing is left of a file that was missing but what was known of it.
+        // Nothing is left of the first save of a file.
         std::fs::remove_file(&path).unwrap();
-        add(&mut here, "once more");
+        let mut here = load(dir.path());
+        add(&mut here, "first");
         let (_, replaced) = here.save_for_now(dir.path()).unwrap();
         here.take_back(dir.path(), replaced).unwrap();
-        assert_eq!(reasons(&load(dir.path())), [(0, "before"), (2, "since")]);
+        assert!(reasons(&here).is_empty());
+        assert!(reasons(&load(dir.path())).is_empty());
     }
 
     /// Between the two saves this session reads the file again, so it knows of the later change.

@@ -19,6 +19,11 @@ and `Touched` of the split); another data folder with data of its own starts wit
 a month file that can hold an open day or would get one is unreadable, or noted and missing, the split
 waits and tries again with every clock read; a damaged file does not hold it up.
 
+The other files of the data folder follow the same rule, in the one save they share (`file_mark.rs` of
+the store): a file that this session has read or written and that is missing is not written anew before
+a minute is over (`MISSING_WAIT`), counted from the first save that was refused, which the banner tells.
+A file that never was there is written at once.
+
 A file of the data folder is damaged only when it is no whole JSON: then it is backed up and replaced.
 One that is whole and holds something this version does not know comes from a later version on another
 computer. It counts as unreadable (`StoreError::NotUnderstood`): it is neither backed up nor written,

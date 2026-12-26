@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 
         // Another computer had more, or its file is not whole yet.
-        let mut other = history.clone();
+        let mut other = Tracked::from((*history).clone());
         other.members.insert(7, full_time());
         other.save(dir.path()).unwrap();
         let file = dir.path().join("pensum_history.json");

@@ -329,7 +329,7 @@ impl EasyHarvest {
     /// Uses the settings found in the new folder. Returns whether they have to be saved, because
     /// the account goes along.
     fn use_settings(&mut self, mut found: Settings) -> bool {
-        self.settings_seen = settings_file::seen(&found);
+        self.settings_seen = settings_file::seen_in_file(&found);
         self.pensum.set_settings_known(true);
         found.autostart = self.settings.autostart;
         let account = std::mem::replace(&mut self.settings, found).account_id;

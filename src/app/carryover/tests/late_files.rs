@@ -346,6 +346,9 @@ async fn older_versions_get_new_figures_in_a_folder_that_never_had_adjustments()
     app.settings.pensum_history_since = Some(d(2025, 1, 1));
     assert!(app.save_team_or_warn() && app.save_settings_or_warn());
     app.settings.data_dir = to.path().to_path_buf();
+    // Nothing was read from there.
+    app.settings_seen = easy_harvest_store::settings::seen(&app.settings);
+    app.team_settings = Tracked::from((*app.team_settings).clone());
     app.reload_history_for_kept_settings();
     let jobs = app.start_carryover_jobs();
     finish(&mut app, jobs).await;

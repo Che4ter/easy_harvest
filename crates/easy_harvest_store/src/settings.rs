@@ -81,10 +81,17 @@ pub fn read(data_dir: &Path) -> Result<Settings, NotTakenOver> {
     Ok(settings.normalized())
 }
 
-/// What [`save_changes`] takes as already saved: `settings` as they are now.
+/// What [`save_changes`] takes as already saved: `settings` as they are now, in a folder that has no
+/// file yet.
 #[must_use]
 pub fn seen(settings: &Settings) -> Seen {
-    Seen::of(settings)
+    Seen::without_file(settings)
+}
+
+/// [`seen`] for `settings` that were just read from their file.
+#[must_use]
+pub fn seen_in_file(settings: &Settings) -> Seen {
+    Seen::in_file(settings)
 }
 
 /// Save what changed in `settings` since `seen` to `settings.json` in their data folder.
@@ -102,7 +109,7 @@ pub fn save_changes(
     let path = settings_path(&settings.data_dir);
     let written = write_changes::<Settings>(&path, seen, settings)?;
     follow_file(settings, written.value);
-    *seen = Seen::of(settings);
+    *seen = Seen::in_file(settings);
     Ok(written.corrupt)
 }
 

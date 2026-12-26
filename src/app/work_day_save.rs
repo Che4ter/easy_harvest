@@ -4,9 +4,9 @@
 
 use super::{EasyHarvest, Topic};
 use easy_harvest_core::time::{Date, Timestamp};
-use easy_harvest_store::StoreError;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::persistence::WorkDayStore;
+use easy_harvest_store::{MISSING_WAIT, StoreError};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(test)]
@@ -36,10 +36,6 @@ pub(super) fn not_loaded(store: &WorkDayStore) -> String {
     let refusal = store.refusal();
     save_failed(&refusal.unwrap_or(StoreError::NotLoaded { year, month }))
 }
-
-/// How long the file of the shown month has to be missing before a save writes it anew. A guess: a
-/// sync tool that replaces a file is done in seconds.
-const MISSING_WAIT_SECONDS: i64 = 60;
 
 /// The month files that this session has read or written. One of them that is missing later was taken
 /// away: a sync tool does that for a moment.
@@ -77,7 +73,7 @@ impl MonthFiles {
             .or_insert(now);
         // After the clock was set back the time noted before says nothing.
         *since = now.min(*since);
-        now.seconds_since(*since) >= MISSING_WAIT_SECONDS
+        now.seconds_since(*since).unsigned_abs() >= MISSING_WAIT.as_secs()
     }
 }
 
@@ -152,7 +148,7 @@ impl EasyHarvest {
     /// missing or corrupt (and backed up) gives the shown month when that is the one, so the file
     /// is written whole again. `None` when the file cannot be read, or is missing although this
     /// session has seen it: the banner says so, and nothing may be saved. Only the shown month is
-    /// started anew, and only after [`MISSING_WAIT_SECONDS`]: until then the file may come back with
+    /// started anew, and only after [`MISSING_WAIT`]: until then the file may come back with
     /// days of another computer.
     pub(super) fn open_work_month(
         &mut self,
