@@ -4,6 +4,7 @@
 use crate::app::Topic;
 use std::collections::{BTreeSet, HashMap};
 
+use super::super::stores::note_not_taken_over;
 use super::super::{Message, Task};
 use super::due::{JustRead, complete_notes, remove_before_start, stale_years_of};
 use super::{EasyHarvest, Person, entry, everyone};
@@ -172,11 +173,7 @@ impl EasyHarvest {
             return PensumHistory::default();
         };
         let mut history = history.clone();
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a file that cannot be read says nothing new; the save will report it"
-        )]
-        let _ = history.take_over(&self.settings.data_dir);
+        note_not_taken_over(history.take_over(&self.settings.data_dir));
         (*history).clone()
     }
 

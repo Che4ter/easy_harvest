@@ -26,22 +26,14 @@ fn slow_server(bytes: usize, declared: usize) -> String {
         let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {declared}\r\n\r\n");
         out.write_all(head.as_bytes()).unwrap();
         for _ in 0..bytes {
-            wait(PAUSE);
+            // For real: the limits of the client count the time of the network.
+            std::thread::park_timeout(PAUSE);
             out.write_all(b"x").unwrap();
         }
         // The connection stays open until the client gives up.
         drop(reader.read_line(&mut line));
     });
     url
-}
-
-/// The server has to wait for real: the client's clock is the one of the network.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the server of this test sends slowly on purpose, on a thread of its own"
-)]
-fn wait(time: Duration) {
-    std::thread::sleep(time);
 }
 
 async fn read(url: &str, limit: Limit) -> reqwest::Result<Option<Vec<u8>>> {

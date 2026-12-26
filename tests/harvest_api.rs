@@ -390,13 +390,8 @@ async fn test_unauthorized_error() {
 /// not panic or produce a deserialization error.
 #[tokio::test]
 #[ignore = "calls the live Harvest API; needs HARVEST_TOKEN and HARVEST_ACCOUNT_ID"]
-async fn test_delete_nonexistent_entry_returns_api_error() {
-    let result = client().delete_time_entry(1).await;
-
-    assert!(
-        matches!(result, Err(HarvestError::Api { .. })),
-        "expected an API error for a nonexistent entry, got: {result:?}"
-    );
+async fn test_delete_nonexistent_entry_counts_as_deleted() {
+    client().delete_time_entry(1).await.unwrap();
 }
 
 // ---------------------------------------------------------------------------

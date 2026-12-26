@@ -11,10 +11,18 @@ use super::{
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::tracked::Stored;
-use easy_harvest_store::{Replaced, StoreError, Tracked};
+use easy_harvest_store::{NotTakenOver, Replaced, StoreError, Tracked};
 
 #[cfg(test)]
 mod tests;
+
+/// Notes in the log that a file was not looked at again. It says nothing new then, and the save will
+/// report it.
+pub(super) fn note_not_taken_over(result: Result<(), NotTakenOver>) {
+    if let Err(e) = result {
+        tracing::debug!(error = %e, "nothing was taken over from a file");
+    }
+}
 
 /// Saves what changed in `store`; when its file was corrupt, `banner` names the backup.
 ///
