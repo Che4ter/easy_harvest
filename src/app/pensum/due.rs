@@ -399,6 +399,12 @@ impl EasyHarvest {
         Inputs::new(who, person, files)
     }
 
+    /// Whether the user typed what is carried into `year`, also when only the history still has it.
+    pub(crate) fn is_typed_carryover(&self, who: Person, year: i32) -> bool {
+        let inputs = self.carryover_inputs(who);
+        inputs.is_some_and(|inputs| inputs.typed.contains(&year))
+    }
+
     /// The first past year of `who` whose result is known to be wrong.
     pub(in crate::app) fn outdated_from(&self, who: Person) -> Option<i32> {
         let inputs = self.carryover_inputs(who)?;
@@ -491,13 +497,17 @@ pub(in crate::app) fn remove_before_start(
             belongs_to(result).is_none_or(|then| then.first_work_day == Some(day));
         year > day.year() || (result.adopted && is_of_this_start)
     });
-    if let Some(result) = person.carryover.get_mut(&(day.year() + 1))
+    let into = day.year() + 1;
+    let typed = person.typed_vacation.get(&into).and_then(typed_figure);
+    if let Some(result) = person.carryover.get_mut(&into)
         && let Some(note) = &mut result.calculated_with
         && let Some(then) = &mut note.computed_for
         && then.first_work_day != Some(day)
     {
         then.first_work_day = Some(day);
         result.stale = true;
+        // Typed for another start day: it is none of the figures that stay with this one.
+        result.adopted &= typed != Some(Carried::from(&*result));
     }
 }
 
@@ -641,7 +651,7 @@ pub(in crate::app) fn complete_notes(
 
 /// Has every result of `who` calculated from scratch: with the vacation days per year in the
 /// settings, not the ones each year was calculated with. What was carried into the first work year
-/// or an earlier one goes, because no calculation replaces it.
+/// or an earlier one goes, because no calculation replaces it, except what the user typed.
 pub(in crate::app) fn start_over(history: &mut PensumHistory, who: Person, files: OtherFiles<'_>) {
     if let (Some(person), Some((current, old))) = (
         entry_mut(history, who),
@@ -650,7 +660,9 @@ pub(in crate::app) fn start_over(history: &mut PensumHistory, who: Person, files
         let start = current.first_work_day;
         stale_from(person, first_known_year(person, start, old));
         if let Some(first) = start {
-            person.carryover.retain(|&year, _| year > first.year());
+            let kept: BTreeSet<_> = kept_years(person, start).collect();
+            let results = &mut person.carryover;
+            results.retain(|year, _| *year > first.year() || kept.contains(year));
         }
         for result in person.carryover.values_mut() {
             result.vacation_days_per_year = None;

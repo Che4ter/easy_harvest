@@ -117,7 +117,7 @@ fn hours_into(app: &EasyHarvest, who: Person, year: i32) -> f64 {
     app.year_inputs(who, year).unwrap().carried.overtime_hours
 }
 
-fn assert_hours(app: &EasyHarvest, who: Person, year: i32, hours: f64) {
+pub(super) fn assert_hours(app: &EasyHarvest, who: Person, year: i32, hours: f64) {
     let found = hours_into(app, who, year);
     assert!((found - hours).abs() < 0.01, "{who:?} into {year}: {found}");
 }

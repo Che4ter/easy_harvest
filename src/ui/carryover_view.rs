@@ -141,7 +141,8 @@ fn carryover_row<'a>(
     .spacing(ITEM_GAP)
     .wrap()
     .vertical_spacing(LINE_GAP);
-    let typed = entry.is_user_defined.then(|| caption("entered by you"));
+    let is_typed = entry.is_user_defined || state.is_typed_carryover(Person::Own, year);
+    let typed = is_typed.then(|| caption("entered by you"));
     let edit = entry.is_user_defined.then(|| {
         // The days are not known while the history cannot be used.
         let edit = Message::Settings(SettingsMsg::CarryoverEdit(year));

@@ -2,10 +2,11 @@
 //! history still has.
 
 use super::any_order::edit_file;
-use super::late_bookings::{Late, book, harvest, started_in_2026};
+use super::late_bookings::{Late, assert_hours, book, harvest, started_in_2026};
 use super::late_files::look;
 use super::start_day_lost::lose_the_start_day;
 use super::*;
+use crate::app::drawn::texts_of;
 
 /// The user started in 2023 and typed the carryover into 2025; the one into 2026 was taken over.
 async fn typed_between(url: &str) -> (tempfile::TempDir, EasyHarvest) {
@@ -90,6 +91,82 @@ async fn a_change_is_named_although_a_year_before_the_typed_carryover_is_outdate
     assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
 }
 
+/// The user started on `first` and typed 2 days and 77 hours into 2025. An older version has written
+/// the settings back without both.
+async fn only_in_the_history(first: Option<Date>) -> (tempfile::TempDir, EasyHarvest) {
+    let (url, _) = harvest(&Late::default());
+    let (dir, mut app) = started_in_2026(&url).await;
+    app.settings.first_work_day = first;
+    app.save_settings_or_warn();
+    calculate(&mut app, Person::Own).await;
+    app.settings_form.carryover_year_input = "2025".into();
+    app.settings_form.carryover_holiday_input = "2".into();
+    app.settings_form.carryover_overtime_input = "77".into();
+    app.settings_form.carryover_overwrite_confirm = Some(2025);
+    run(&mut app, Message::Settings(SettingsMsg::CarryoverSave)).await;
+    assert_eq!(app.settings_form.carryover_error, None);
+
+    lose_the_start_day(dir.path());
+    edit_file(dir.path(), "settings.json", |settings| {
+        settings["carryover"] = serde_json::json!({});
+    });
+    look(&mut app).await;
+    assert_eq!(app.settings.first_work_day, None);
+    assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+    (dir, app)
+}
+
+/// With another start day the typed figure no longer applies, whichever year the day is in.
+#[tokio::test]
+async fn a_typed_figure_goes_with_another_start_day() {
+    for other in [d(2023, 7, 1), d(2024, 7, 1)] {
+        let (_dir, mut app) = only_in_the_history(Some(d(2023, 1, 1))).await;
+        app.settings.first_work_day = Some(other);
+        app.save_settings_or_warn();
+        calculate(&mut app, Person::Own).await;
+        assert_hours(&app, Person::Own, 2025, 0.0);
+        let into_2025 = &app.person_pensum(Person::Own).unwrap().carryover[&2025];
+        assert!(
+            !into_2025.adopted && !into_2025.stale,
+            "{other}: {into_2025:?}"
+        );
+    }
+}
+
+/// What the user brought along on the first day is a typed figure too.
+#[tokio::test]
+async fn all_again_leaves_the_typed_figure_of_the_first_work_year() {
+    let first = Some(d(2025, 1, 1));
+    let (_dir, mut app) = only_in_the_history(first).await;
+    app.settings.first_work_day = first;
+    app.save_settings_or_warn();
+    run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
+    assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+}
+
+/// Why "Recalculate All" leaves the row as it is.
+#[tokio::test]
+async fn the_row_of_a_figure_that_only_the_history_has_says_that_it_is_typed() {
+    let first = Some(d(2023, 1, 1));
+    let (_dir, mut app) = only_in_the_history(first).await;
+    app.page = Page::Settings;
+    let count = async |app: &EasyHarvest| {
+        let texts = texts_of(app, 480.0).await;
+        texts
+            .iter()
+            .filter(|(text, _)| text == "entered by you")
+            .count()
+    };
+    assert_eq!(count(&app).await, 1);
+    app.settings.first_work_day = first;
+    app.save_settings_or_warn();
+    calculate(&mut app, Person::Own).await;
+    assert_eq!(count(&app).await, 1);
+    let delete = Message::Settings(SettingsMsg::CarryoverDelete(2025));
+    run(&mut app, delete).await;
+    assert_eq!(count(&app).await, 0);
+}
+
 /// An older version writes the settings without the start day and the typed carryover, which only the
 /// history has from then on. Whatever changes until the same day is entered again and after that, the
 /// figure stays, until its delete button is pressed.
@@ -103,26 +180,8 @@ async fn a_typed_figure_stays_whatever_changes_while_the_start_day_is_lost() {
         "pensum",
         "all again",
     ] {
-        let (url, _) = harvest(&Late::default());
-        let (dir, mut app) = started_in_2026(&url).await;
         let first = Some(d(2023, 1, 1));
-        app.settings.first_work_day = first;
-        app.save_settings_or_warn();
-        calculate(&mut app, Person::Own).await;
-        app.settings_form.carryover_year_input = "2025".into();
-        app.settings_form.carryover_holiday_input = "2".into();
-        app.settings_form.carryover_overtime_input = "77".into();
-        app.settings_form.carryover_overwrite_confirm = Some(2025);
-        run(&mut app, Message::Settings(SettingsMsg::CarryoverSave)).await;
-        assert_eq!(app.settings_form.carryover_error, None);
-
-        lose_the_start_day(dir.path());
-        edit_file(dir.path(), "settings.json", |settings| {
-            settings["carryover"] = serde_json::json!({});
-        });
-        look(&mut app).await;
-        assert_eq!(app.settings.first_work_day, None);
-        assert_carried(&app, Person::Own, 2025, 2.0, 77.0);
+        let (dir, mut app) = only_in_the_history(first).await;
         match cause {
             "booking in 2024" => book(&mut app, d(2024, 3, 1), "4").await,
             "booking in 2023" => book(&mut app, d(2023, 3, 1), "4").await,
