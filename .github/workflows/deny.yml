@@ -32,6 +32,7 @@ jobs:
       # Released binary of github.com/EmbarkStudios/cargo-deny, pinned by version and SHA-256 (the
       # digest GitHub shows for the release asset, 2026-12-26). Its action downloads the program
       # without a check. The same version as in scripts/quality-gate.sh; published on 2026-12-03.
+      # Dependabot does not see it: look for a newer one when the actions are updated.
       CARGO_DENY_VERSION: 0.22.3
       CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
     steps:

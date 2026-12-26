@@ -14,8 +14,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub enum Limit {
     /// From the start until the last byte of the answer.
     Whole(Duration),
-    /// Without a byte from the server. For a long download, which on a slow line is not wrong as
-    /// long as it goes on; the reader limits its size.
+    /// From the start until the answer begins, with every redirect, and then between two reads. For a
+    /// long download, which on a slow line is not wrong as long as it goes on; the reader limits its
+    /// size.
     Silence(Duration),
 }
 
