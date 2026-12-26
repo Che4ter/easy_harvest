@@ -323,7 +323,7 @@ fn action_banner<'a>(
         line.color(Color::WHITE).into()
     });
     let lines = column(lines).spacing(6).width(iced::Length::Fill);
-    let lines = container(scrollable(lines)).max_height(BANNER_LINES_HEIGHT);
+    let lines = container(scrollable(lines).spacing(8)).max_height(BANNER_LINES_HEIGHT);
     let mut content = row![lines].spacing(8).align_y(iced::Alignment::Center);
     for action in actions {
         content = content.push(action);

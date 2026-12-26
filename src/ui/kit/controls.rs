@@ -333,3 +333,15 @@ fn suggestion_btn_style(_: &iced::Theme, status: button::Status) -> button::Styl
         ..Default::default()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_orange_button_that_is_off_does_not_look_like_one_that_works() {
+        let theme = iced::Theme::Dark;
+        let look = |status| accent_btn_style(&theme, status).background;
+        assert_ne!(look(button::Status::Disabled), look(button::Status::Active));
+    }
+}
