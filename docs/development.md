@@ -80,6 +80,8 @@ The release runs `cargo-deny` and publishes nothing if it fails. So open the wor
 
 GitHub mails a failed run only to the person who last changed its cron line. It switches the schedule off after 60 days without activity in the repository. If the last run is older than a week, enable the workflow again and start it by hand.
 
+The workflow `Latest dependencies` tests every Monday with the newest versions of the dependencies. A failure there stops no release, but it shows which update will need work.
+
 ### What the workflow does
 
 1. It accepts only `vMAJOR.MINOR.PATCH` and `vMAJOR.MINOR.PATCH-beta.N` (N ≥ 1, no leading zeros) and fails on any other tag.

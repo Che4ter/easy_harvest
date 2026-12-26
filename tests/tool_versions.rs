@@ -5,17 +5,22 @@ use std::io;
 use std::path::PathBuf;
 
 /// Tools that `scripts/quality-gate.sh` names in another version than CI. Dependabot raises only
-/// `.github/requirements-ci.txt`. The gate runs the cargo-deny that is installed, so for that one it
-/// is the version in the hint how to install it.
-fn gate_differs(requirements: &str, deny: &str, gate: &str) -> Vec<String> {
+/// `.github/requirements-ci.txt`. The gate runs the cargo-deny and the cargo-hack that are installed,
+/// so for those it is the version in the hint how to install them.
+fn gate_differs(requirements: &str, workflows: &str, gate: &str) -> Vec<String> {
     let pinned = requirements
         .lines()
         .filter_map(|line| line.trim_end_matches(" \\").split_once("=="));
-    let of_deny = deny
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("CARGO_DENY_VERSION: "));
+    let version = |name: &str| {
+        let mut lines = workflows.lines();
+        let found = lines.find_map(|line| line.trim().strip_prefix(name));
+        found.unwrap_or("missing")
+    };
     pinned
-        .chain([("cargo-deny", of_deny.unwrap_or("missing"))])
+        .chain([
+            ("cargo-deny", version("CARGO_DENY_VERSION: ")),
+            ("cargo-hack", version("CARGO_HACK_VERSION: ")),
+        ])
         .filter(|(tool, version)| {
             let calls = [
                 format!("{tool}@{version} "),
@@ -34,14 +39,16 @@ fn the_local_gate_uses_the_tool_versions_of_ci() -> io::Result<()> {
     let requirements = fs::read_to_string(root.join(".github/requirements-ci.txt"))?;
     let gate = fs::read_to_string(root.join("scripts/quality-gate.sh"))?;
     let deny = fs::read_to_string(root.join(".github/workflows/deny.yml"))?;
-    assert_eq!(gate_differs(&requirements, &deny, &gate), [""; 0]);
+    let workflows = deny + &fs::read_to_string(root.join(".github/workflows/ci.yml"))?;
+    assert_eq!(gate_differs(&requirements, &workflows, &gate), [""; 0]);
     for (tool, call) in [
         ("shellcheck-py", "shellcheck-py==0"),
         ("zizmor", "zizmor@1"),
         ("cargo-deny", "cargo-deny@0"),
+        ("cargo-hack", "cargo-hack@0"),
     ] {
         let other = gate.replacen(call, &format!("{call}9"), 1);
-        assert_eq!(gate_differs(&requirements, &deny, &other), [tool]);
+        assert_eq!(gate_differs(&requirements, &workflows, &other), [tool]);
     }
     Ok(())
 }

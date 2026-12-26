@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The local quality gate; CI runs the same steps (.github/workflows/ci.yml). Stops at the first failure.
 # Needs: rustfmt, clippy, jq (hook test), the x86_64-pc-windows-gnu target (+ mingw linker), cargo-deny
-#   (cargo install --locked cargo-deny@0.22.3), cargo-shear (cargo install cargo-shear --version 1.14.1
+#   (cargo install --locked cargo-deny@0.22.3), cargo-hack (cargo install --locked cargo-hack@0.6.48), cargo-shear (cargo install cargo-shear --version 1.14.1
 #   --locked), uvx (optional; the zizmor and shellcheck steps are skipped without it), cargo-about and
 #   cargo-cyclonedx (optional; the step with the license texts and the SBOM is skipped without them;
 #   versions and commands in the CI job `documents`).
@@ -26,6 +26,11 @@ cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu
 # `--all-targets` turns the `test-util` features on, which hides what only tests use.
 step "cargo check --workspace --locked"
 cargo check --workspace --locked
+
+# Takes the dev-dependencies out of the manifests and puts them back afterwards; cargo then warns of
+# versions in the root manifest that nobody uses, which is no fault here. Why offline: see ci.yml.
+step "cargo hack check (each crate and feature alone)"
+CARGO_BUILD_WARNINGS=warn cargo hack check --workspace --each-feature --no-dev-deps --offline
 
 step "cargo doc --workspace --no-deps --locked"
 cargo doc --workspace --no-deps --locked

@@ -18,6 +18,13 @@ jobs:
     name: Linux (fmt, clippy, probe, test, hook test)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Released binary of github.com/taiki-e/cargo-hack, pinned by version and SHA-256 (the digest
+      # GitHub shows for the release asset, 2026-12-26). The same version as in
+      # scripts/quality-gate.sh; published on 2026-12-09. Dependabot does not see it: look for a
+      # newer one when the actions are updated.
+      CARGO_HACK_VERSION: 0.6.48
+      CARGO_HACK_SHA256: 8d9e71d81bba44935eaa5fb057528bf8ed6883d43774b19129be28a7c80feaf5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +67,20 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo check --workspace --locked
+
+      - name: Download cargo-hack and verify its checksum
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/cargo-hack.tar.gz" \
+            "https://github.com/taiki-e/cargo-hack/releases/download/v${CARGO_HACK_VERSION}/cargo-hack-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_HACK_SHA256}  $RUNNER_TEMP/cargo-hack.tar.gz" | sha256sum --check -
+          tar -xzf "$RUNNER_TEMP/cargo-hack.tar.gz" -C "$RUNNER_TEMP" cargo-hack
+
+      # Each crate alone with each of its features (RSDEP-17): a build of the workspace joins the
+      # features. It takes the dev-dependencies out for the time of the check, so `--locked` would
+      # refuse the lockfile; `--offline` keeps to the versions the steps above have fetched.
+      - name: cargo hack (each crate and feature alone)
+        run: '"$RUNNER_TEMP/cargo-hack" hack check --workspace --each-feature --no-dev-deps --offline'
 
       - name: cargo doc
         # Same as scripts/quality-gate.sh: a rustdoc warning fails the step.
