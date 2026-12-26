@@ -95,7 +95,8 @@ fn a_mark_that_has_just_arrived_is_seen_by_a_save_without_a_look() {
 #[cfg(unix)]
 const NOT_SAVED: &str = "The pensum and the vacation days are not saved in this folder yet. Open another page to try again.";
 /// What stands on the page of a member whose entry has gone.
-const REMOVED_THERE: &str = "Their entries were removed on another computer. Remove them here too, or remove and add them again.";
+const REMOVED_THERE: &str =
+    "Their entries were removed. Remove them here too, or remove and add them again.";
 
 /// Refresh would never bring the years back, and there is a profile.
 async fn assert_says(app: &mut EasyHarvest, who: Person, wanted: &str) {

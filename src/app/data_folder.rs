@@ -63,7 +63,7 @@ pub(super) enum FolderError {
     )]
     Unreadable(StoreError),
     #[error(
-        "The folder already holds Easy Harvest data, but its settings file is damaged. Repair or remove {} and try again. The data folder was not changed.", .0.display()
+        "The folder already holds Easy Harvest data, but its settings file is damaged. OneDrive may still be loading it: then wait and try again. Otherwise repair {}, or choose an empty folder.", .0.display()
     )]
     Damaged(PathBuf),
     #[error(

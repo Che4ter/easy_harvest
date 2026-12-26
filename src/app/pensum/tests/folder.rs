@@ -74,7 +74,7 @@ fn a_folder_without_settings_is_not_used_until_they_arrive() {
     let there = signed_out_folder();
     drop(started(there.path()));
     let names = ["team_settings.json", "schema.json", FACTS];
-    for arrived in 1..=names.len() {
+    for arrived in [&names[..1], &names[1..2], &names[..2], &names] {
         let old = old_folder();
         let mut app = started(old.path());
         plan(&mut app, Person::Own, d(2025, 7, 1), 60.0);
@@ -84,7 +84,7 @@ fn a_folder_without_settings_is_not_used_until_they_arrive() {
         entered.unwrap();
         let own = app.facts_of(Person::Own).cloned();
         let new = tempfile::tempdir().unwrap();
-        copy(there.path(), new.path(), &names[..arrived]);
+        copy(there.path(), new.path(), arrived);
         let before = [old.path(), new.path()].map(state_of);
 
         app.settings_form.data_dir_input = new.path().display().to_string();

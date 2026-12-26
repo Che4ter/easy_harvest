@@ -62,7 +62,8 @@ const FACTS_MISSING: &str = with_way_out!(facts_missing!());
 const NOT_SAVED: &str = "The pensum and the vacation days are not saved in this folder yet. Open another page to try again.";
 
 /// The same for a member whose entry has gone, although the team has them.
-const REMOVED_THERE: &str = "Their entries were removed on another computer. Remove them here too, or remove and add them again.";
+const REMOVED_THERE: &str =
+    "Their entries were removed. Remove them here too, or remove and add them again.";
 
 /// How the line begins that says why no new history was started.
 const NOT_STARTED: &str = "No new history was started, because its file cannot be written: ";
@@ -506,6 +507,8 @@ impl EasyHarvest {
         self.pensum.facts = Ok(facts);
         self.pensum.stored = Stored::InFile;
         self.pensum.is_new_file = true;
+        // They were in the file before. Nobody has removed them from this one.
+        self.pensum.of_folder.had_entry.clear();
         self.start_with_loaded_facts();
     }
 

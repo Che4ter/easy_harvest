@@ -223,7 +223,7 @@ pub(super) enum Trace {
 #[derive(Debug, Default)]
 pub(super) struct OfFolder {
     pub(super) trace: Trace,
-    /// Members who had an entry. One without it now was removed on another computer.
+    /// Members who had an entry in this history. One without it now was removed.
     pub(super) had_entry: BTreeSet<i64>,
     /// Members removed here. Added again they begin anew, also when another computer has written
     /// their entry back.

@@ -96,15 +96,18 @@ fn an_empty_or_relative_path_is_refused() {
 
 #[test]
 fn a_folder_whose_settings_cannot_be_used_is_refused() {
-    for contents in [&b"damaged"[..], &[0xff, 0xfe]] {
+    let damaged = "is damaged. OneDrive may still be loading it: then wait and try again. Otherwise repair FILE, or choose an empty folder.";
+    let unreadable =
+        "could not be read: stream did not contain valid UTF-8. The data folder was not changed.";
+    for (contents, why) in [(&b"damaged"[..], damaged), (&[0xff, 0xfe], unreadable)] {
         let folders = folders();
         std::fs::create_dir(&folders.new).unwrap();
         let file = folders.new.join("settings.json");
         std::fs::write(&file, contents).unwrap();
-        let error = change(&folders, &folders.new.display().to_string())
-            .err()
-            .unwrap();
-        assert!(error.contains("already holds Easy Harvest data"), "{error}");
+        let told = change(&folders, folders.new.to_str().unwrap()).err();
+        let told = told.unwrap().replace(file.to_str().unwrap(), "FILE");
+        let start = "The folder already holds Easy Harvest data, but its settings file";
+        assert_eq!(told, format!("{start} {why}"));
         assert_eq!(std::fs::read(&file).unwrap(), contents);
         assert_eq!(pointer(&folders), None);
     }

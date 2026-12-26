@@ -349,6 +349,26 @@ fn a_new_history_starts_with_the_old_fields() {
     }
 }
 
+/// Who had an entry in the file before was not removed on another computer.
+#[test]
+fn a_new_history_takes_the_members_over_once_their_file_can_be_read() {
+    let dir = old_folder();
+    drop(started(dir.path()));
+    let team = read(dir.path(), "team_settings.json");
+    std::fs::write(dir.path().join("team_settings.json"), "{").unwrap();
+    let mut app = started(dir.path());
+    std::fs::write(dir.path().join(FACTS), "{").unwrap();
+    send(&mut app, Message::Pensum(PensumMsg::TryAgain));
+    assert!(!app.has_usable_facts());
+    send(&mut app, Message::Pensum(PensumMsg::StartNew));
+    let nobody = serde_json::json!({});
+    assert_eq!(json(dir.path(), FACTS)["members"], nobody);
+
+    std::fs::write(dir.path().join("team_settings.json"), team).unwrap();
+    app.follow_other_computers();
+    assert_eq!(app.known_pensum(SAM), pct(50.0));
+}
+
 #[test]
 fn no_new_history_starts_where_the_file_cannot_be_written() {
     let dir = folder("unreadable");

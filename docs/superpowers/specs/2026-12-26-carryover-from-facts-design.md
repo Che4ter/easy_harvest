@@ -94,7 +94,7 @@ What stays where it is: the full-time week and the vacation tasks
 | `employment_since` or `schema.json` arrives in an app that has not seen the file yet | "missing" as above: before each import settings and team are read and it is asked again. Only a number that this run wrote itself, in a first save that failed, says nothing |
 | The file arrives while the first one is being written | it is read, and the own changes are added to it |
 | Entry of somebody who is not in the team | stays and counts nowhere; only "Remove" in this app deletes it, because v1.13.0 can save a team without a new member |
-| Somebody has no entry although the file can be used | no figures; their pages say what helps: the pensum and the vacation days are not saved yet, or another computer has removed the member |
+| Somebody has no entry although the file can be used | no figures; their pages say what helps: the pensum and the vacation days are not saved yet, or the entries of the member were removed |
 | Member without an entry who had one since the start of the app | is not imported: another computer has removed them, and the team file follows |
 
 `settings.json`, `team_settings.json` or `overtime_adjustments.json` that is there but cannot be read gives no balance either, with
