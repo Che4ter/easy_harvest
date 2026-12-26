@@ -2,7 +2,6 @@
 //! team, on their cards: the form for a new one, saving it, and deleting one.
 
 use super::pensum::{Beside, Changer};
-use super::stores::note_not_taken_over;
 use super::{EasyHarvest, ListEntry, OvertimeAdjustmentStore, Person, Topic};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::time::Date;
@@ -185,8 +184,6 @@ impl EasyHarvest {
                     self.note_outcome(line.0, line.1, &result);
                     return false;
                 }
-                // What is lost with its file must not come back with this save.
-                note_not_taken_over(self.take_over_own_adjustments());
                 self.change_store(
                     Changer::User,
                     |app| &mut app.overtime_adjustments,

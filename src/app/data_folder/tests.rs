@@ -71,8 +71,15 @@ fn folders() -> Folders {
     }
 }
 
+fn old_of(folders: &Folders) -> InUse {
+    InUse {
+        dir: folders.old.clone(),
+        read: Vec::new(),
+    }
+}
+
 fn change(folders: &Folders, text: &str) -> Result<Change, String> {
-    change_folder(text, &folders.old, &folders.pointer, false).map_err(|e| e.to_string())
+    change_folder(text, &old_of(folders), &folders.pointer, false).map_err(|e| e.to_string())
 }
 
 fn pointer(folders: &Folders) -> Option<String> {
@@ -264,7 +271,16 @@ fn a_folder_without_permission_is_refused_at_the_first_start_too() {
     let below = locked.join("EasyHarvest");
     let start = |in_use: &Path, chosen: &Path| {
         let text = chosen.display().to_string();
-        change_folder(&text, in_use, &folders.pointer, false).map_err(|e| e.to_string())
+        change_folder(
+            &text,
+            &InUse {
+                dir: in_use.to_path_buf(),
+                read: Vec::new(),
+            },
+            &folders.pointer,
+            false,
+        )
+        .map_err(|e| e.to_string())
     };
     for dir in [&folders.new, &nothing_yet, &locked] {
         allow(dir, 0o555);

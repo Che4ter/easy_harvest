@@ -107,11 +107,18 @@ impl<T: Stored> Tracked<T> {
         Self::or_empty(Self::load_existing(data_dir))
     }
 
+    /// Whether this session has seen the file. One that is missing now is away then; else there may
+    /// never have been one.
+    #[must_use]
+    pub fn has_seen_file(&self) -> bool {
+        self.seen.file.is_seen()
+    }
+
     /// [`Self::load`] in a session that has read the file before: when it is missing now, it may only
     /// be away for a moment, so the store stays as it is.
     pub fn read_again(self, data_dir: &Path) -> (Self, Option<LoadProblem>) {
         match Self::load_existing(data_dir) {
-            Ok(None) if self.seen.file.is_seen() => (self, None),
+            Ok(None) if self.has_seen_file() => (self, None),
             loaded => Self::or_empty(loaded),
         }
     }
@@ -162,24 +169,6 @@ impl<T: Stored> Tracked<T> {
         let path = data_dir.join(T::FILE_NAME);
         (self.value, self.seen) = read_changes(&path, &self.seen, &self.value)?;
         Ok(())
-    }
-
-    /// [`Self::take_over`] of a store that counts as empty without its file: once that is gone,
-    /// nothing that was in it counts, and no later save writes it back.
-    ///
-    /// # Errors
-    ///
-    /// - As [`Self::take_over`]; [`NotTakenOver::Missing`] only when the whole folder is missing.
-    pub fn take_over_or_empty(&mut self, data_dir: &Path) -> Result<(), NotTakenOver> {
-        match self.take_over(data_dir) {
-            Err(NotTakenOver::Missing) if data_dir.is_dir() => {
-                self.value = T::default();
-                // What is known of the file stays: a save waits for it for a while.
-                self.seen.value = Seen::without_file(&self.value).value;
-                Ok(())
-            }
-            read => read,
-        }
     }
 
     /// Save this session's changes to the store's file in `data_dir`. Afterwards the store also
@@ -431,50 +420,26 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
-    /// The sync tool took it away, or somebody deleted it.
+    /// Then the memory is the best copy there is.
     #[test]
-    fn a_store_whose_file_is_gone_is_empty_and_a_save_brings_nothing_back() {
+    fn a_file_that_does_not_come_back_is_written_with_everything_that_is_known() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(OvertimeAdjustmentStore::FILE_NAME);
         let mut store = load(dir.path());
-        add(&mut store, "gone");
+        assert!(!store.has_seen_file());
+        add(&mut store, "earlier");
         store.save(dir.path()).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
+        assert!(store.has_seen_file());
         std::fs::remove_file(&path).unwrap();
-        store.take_over_or_empty(dir.path()).unwrap();
-        assert_eq!(reasons(&store), []);
+        let missing = store.take_over(dir.path()).unwrap_err();
+        assert!(matches!(missing, NotTakenOver::Missing), "{missing:?}");
 
         add(&mut store, "new");
-        // It can still come back, and then both count.
-        store.clone().save(dir.path()).unwrap_err();
-        let mut late = store.clone();
-        std::fs::write(&path, bytes).unwrap();
-        late.save(dir.path()).unwrap();
-        let mut both = reasons(&late);
-        both.sort_by_key(|(_, reason)| *reason);
-        assert_eq!(both.len(), 2);
-        assert_eq!([both[0].1, both[1].1], ["gone", "new"]);
-
-        // It did not come back.
-        std::fs::remove_file(&path).unwrap();
-        store.seen.file = FileMark::default();
+        let waits = store.save(dir.path()).unwrap_err();
+        assert!(matches!(waits, StoreError::Missing { .. }), "{waits:?}");
+        store.wait_is_over();
         store.save(dir.path()).unwrap();
-        assert_eq!(reasons(&load(dir.path())), [(0, "new")]);
-    }
-
-    #[test]
-    fn a_store_stays_while_its_folder_is_away_or_its_file_is_damaged() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut store = load(dir.path());
-        add(&mut store, "kept");
-        store.save(dir.path()).unwrap();
-        let away = dir.path().join("away");
-        let missing = store.take_over_or_empty(&away).unwrap_err();
-        assert!(matches!(missing, NotTakenOver::Missing), "{missing:?}");
-        std::fs::write(dir.path().join(OvertimeAdjustmentStore::FILE_NAME), "{").unwrap();
-        let damaged = store.take_over_or_empty(dir.path()).unwrap_err();
-        assert!(matches!(damaged, NotTakenOver::Damaged(_)), "{damaged:?}");
-        assert_eq!(reasons(&store), [(0, "kept")]);
+        assert_eq!(reasons(&load(dir.path())), [(0, "earlier"), (1, "new")]);
     }
 
     #[test]

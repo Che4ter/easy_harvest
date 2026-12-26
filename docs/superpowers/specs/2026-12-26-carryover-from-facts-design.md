@@ -91,6 +91,7 @@ What stays where it is: the full-time week and the vacation tasks
 | Missing, and neither of the two is there | first start of this version: everybody is imported |
 | The user changes to a folder with data and without `settings.json` | the folder is not used and nothing is written there, as in the setup: the settings can be on their way |
 | Missing or unreadable while the app runs | it goes on with what it has read and says so once. After a minute without the file a save writes it anew from memory, which is the best copy of the facts then |
+| The user changes to an empty folder, and the folder in use cannot be reached, or a file with facts that the app has read there is missing | the folder is not used and nothing is written there: the copy would lack what the app still knows |
 | `employment_since` or `schema.json` arrives in an app that has not seen the file yet | "missing" as above: before each import settings and team are read and it is asked again. Only a number that this run wrote itself, in a first save that failed, says nothing |
 | The file arrives while the first one is being written | it is read, and the own changes are added to it |
 | Entry of somebody who is not in the team | stays and counts nowhere; only "Remove" in this app deletes it, because v1.13.0 can save a team without a new member |
@@ -98,8 +99,9 @@ What stays where it is: the full-time week and the vacation tasks
 | Member without an entry who had one since the start of the app | is not imported: another computer has removed them, and the team file follows |
 
 `settings.json`, `team_settings.json` or `overtime_adjustments.json` that is there but cannot be read gives no balance either, with
-the reason. A missing `overtime_adjustments.json` means no corrections: most people have none. When the team or the corrections cannot be read while
-the app runs, it goes on with what it has read and says so once, until they can be read again.
+the reason. A start without `overtime_adjustments.json` counts no corrections: most people have none. When the file of the team or of the corrections
+goes missing or cannot be read while the app runs, it goes on with what it has read and says so once, until the file can be read again. After a minute
+without the file a save writes it anew from memory, as for `employment.json`.
 
 While the pensum is not known, the day page shows no target and no bar, and no page shows hours that depend on it. The old fields are those
 of the import, so a target from them would look right and be wrong. Bookings, start and end of the day go on.
@@ -308,7 +310,9 @@ to its person and stops when it is replaced. Time and Harvest are given to the t
 - A computer that is updated while the folder is not synced imports a second time. The sync program then keeps one of two files, and the other, with what was
   entered there, is its conflict copy.
 - A correction saved by an older version alone gives no line in the banner.
-- Without `overtime_adjustments.json` the app counts no corrections. If the file arrives later, the figures follow.
+- A start without `overtime_adjustments.json` counts no corrections. If the file arrives later, the figures follow.
+- Corrections deleted on another computer come back when the file goes missing before this one has seen that, and a correction is saved here after a
+  minute without the file.
 
 ## Open decisions
 

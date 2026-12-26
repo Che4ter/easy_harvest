@@ -1,7 +1,7 @@
 //! Changing the data folder, in the settings and on the way back from a log out. A folder that already
 //! holds data is taken over as it is, but not without settings: they may still be on their way. An
-//! empty one gets a copy. Nothing is overwritten in either, the old folder keeps its files, and the
-//! pointer in `bootstrap.json` is written last.
+//! empty one gets a copy, but only of a folder that is there with its files. Nothing is overwritten
+//! in either, the old folder keeps its files, and the pointer in `bootstrap.json` is written last.
 
 use crate::app::Topic;
 use std::io::ErrorKind;
@@ -41,6 +41,28 @@ struct NewFolder {
     change: Change,
 }
 
+/// The folder in use until now.
+struct InUse {
+    dir: PathBuf,
+    /// The files with facts that the app has read there.
+    read: Vec<&'static str>,
+}
+
+impl InUse {
+    /// Refuses a copy that would lack something. A file that is there and cannot be read stops the
+    /// copy by itself.
+    fn check_whole(&self) -> Result<(), FolderError> {
+        if !self.dir.is_dir() {
+            return Err(FolderError::OldAway);
+        }
+        let is_gone = |name: &&&str| matches!(self.dir.join(name).try_exists(), Ok(false));
+        match self.read.iter().find(is_gone) {
+            Some(name) => Err(FolderError::OldFileMissing(name)),
+            None => Ok(()),
+        }
+    }
+}
+
 /// Whether the settings `found` are those of another account than the one in use. Without one
 /// that one goes along.
 fn is_other_account(found: &str, in_use: &str) -> bool {
@@ -78,6 +100,15 @@ pub(super) enum FolderError {
     NoText,
     #[error("You may not write to this folder. Choose another one.")]
     NotWritable(StoreError),
+    #[error(
+        "The folder in use cannot be reached now, so nothing can be copied out of it. Connect it and try again."
+    )]
+    OldAway,
+    /// The copy would lack what the app still knows.
+    #[error(
+        "The file {0} is missing in the folder in use, it may still be syncing. The data folder was not changed. Try again when the file is there."
+    )]
+    OldFileMissing(&'static str),
     #[error("Your data could not be copied, so the data folder was not changed \u{2014} {0}")]
     NotCopied(String),
     #[error("The choice could not be saved, so the data folder was not changed: {0}")]
@@ -138,11 +169,11 @@ pub(super) fn point_to(dir: &Path, is_new: bool, pointer: &Path) -> Result<(), F
     })
 }
 
-/// Makes `text` the data folder in place of `current`; the pointer goes to the file
+/// Makes `text` the data folder in place of the one `in_use`; the pointer goes to the file
 /// `pointer`. With `uses_anyway` a damaged number in the folder is replaced after that.
 fn change_folder(
     text: &str,
-    current: &Path,
+    in_use: &InUse,
     pointer: &Path,
     uses_anyway: bool,
 ) -> Result<Change, FolderError> {
@@ -156,7 +187,7 @@ fn change_folder(
     }
     let save_pointer = || point_to(&new, false, pointer);
     let has_data = migrate::holds_data(&new).map_err(FolderError::Unchecked)?;
-    if migrate::is_same_folder(&new, current) {
+    if migrate::is_same_folder(&new, &in_use.dir) {
         // Data there is only read here, so nobody has to be allowed to write to it.
         if !has_data {
             // The folder in use stays, also when the pointer cannot be saved.
@@ -180,9 +211,10 @@ fn change_folder(
         begin(&new, uses_anyway);
         return Ok(Change::Adopted(Box::new(settings)));
     }
+    in_use.check_whole()?;
     let not_created = |e| FolderError::NotCopied(copy_error_text(&new, &e));
     let copied = prepare(&new, not_created)?
-        .add_data_files(current, &new)
+        .add_data_files(&in_use.dir, &new)
         .map_err(|errors| {
             let lines: Vec<_> = errors.iter().map(|e| copy_error_text(&new, e)).collect();
             FolderError::NotCopied(lines.join("; "))
@@ -397,11 +429,14 @@ impl EasyHarvest {
             return None;
         }
         let text = self.settings_form.data_dir_input.trim().to_owned();
-        let current = self.settings.data_dir.clone();
+        let in_use = InUse {
+            dir: self.settings.data_dir.clone(),
+            read: self.read_files_with_facts(),
+        };
         let number = std::mem::take(&mut self.setup.number);
         let uses_anyway = number.is_to_replace(Path::new(&text));
         Some(move || {
-            let change = change_folder(&text, &current, &pointer, uses_anyway)?;
+            let change = change_folder(&text, &in_use, &pointer, uses_anyway)?;
             let dir = PathBuf::from(text);
             Ok(NewFolder { dir, change })
         })

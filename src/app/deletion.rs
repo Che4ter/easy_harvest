@@ -67,7 +67,7 @@ impl EasyHarvest {
         let mut own = self.overtime_adjustments.clone();
         let mut team = self.team_settings.clone();
         let mut budgets = self.project_tracking.budgets.clone();
-        note_not_taken_over(own.take_over_or_empty(dir));
+        note_not_taken_over(own.take_over(dir));
         note_not_taken_over(team.take_over(dir));
         note_not_taken_over(budgets.take_over(dir));
         let facts = self.facts_in_file();

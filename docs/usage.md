@@ -52,6 +52,8 @@ The data folder holds your settings, pensum, vacation days, carryover, favorites
 
 You can change the folder in **Settings → Data Folder**. The app copies all files to the new folder. If that folder already holds Easy Harvest data, this data is used and nothing is overwritten. The files in the previous folder stay where they are.
 
+An empty folder is not used while the folder in use cannot be reached, or while one of its files is missing that the app has read, because the copy would not be complete. Connect the drive or wait for the sync, then try again.
+
 Choose the new folder on your other computers too. Otherwise they go on with the old one, and nothing tells you.
 
 Where the folder is if you did not choose one, and where the app keeps the rest: [Where things are](it.md#where-things-are).
@@ -71,7 +73,7 @@ If `employment.json` is damaged, cannot be read, or is not there although the fo
 - **Try again** reads the file again. The app also looks by itself when you open a page.
 - **Start a new history** writes a new file from what the settings and the team list still hold: for an update from an older version, the values of the day of the update, with one pensum for all days. Changes and extra vacation days entered before are lost. A damaged file is kept as `employment.json.corrupt`. For a missing file the app asks first, because the folder may still be syncing.
 
-If the file only disappears while the app runs, the app goes on with what it has read. When `settings.json`, `team_settings.json` or `overtime_adjustments.json` cannot be read, there is no balance either, and the app says which file it is. Without a file `overtime_adjustments.json` there are no corrections.
+If the file only disappears while the app runs, the app goes on with what it has read and says so once. The same goes for `team_settings.json` and `overtime_adjustments.json`. When `settings.json`, `team_settings.json` or `overtime_adjustments.json` cannot be read, there is no balance either, and the app says which file it is. If `overtime_adjustments.json` is not there when the app starts, there are no corrections.
 
 A team member for whom the file has no entry has no figures, and their card says why.
 

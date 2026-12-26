@@ -9,6 +9,7 @@ use super::{
     BillablePageState, EasyHarvest, Favorites, OvertimeAdjustmentStore, ProjectTrackingPageState,
     Templates, VacationPageState, WorkDayStore,
 };
+use easy_harvest_core::state::employment::Employments;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::LoadProblem;
 use easy_harvest_store::tracked::Stored;
@@ -74,6 +75,21 @@ impl EasyHarvest {
             *store(self) = next;
         }
         is_saved
+    }
+
+    /// The files from which this app has read facts. When one of them is missing now, it is away.
+    pub(super) fn read_files_with_facts(&self) -> Vec<&'static str> {
+        let has_seen_facts = self.pensum.facts.as_ref().is_ok_and(Tracked::has_seen_file);
+        let files = [
+            (Employments::FILE_NAME, has_seen_facts),
+            (TeamSettings::FILE_NAME, self.team_settings.has_seen_file()),
+            (
+                OvertimeAdjustmentStore::FILE_NAME,
+                self.overtime_adjustments.has_seen_file(),
+            ),
+        ];
+        let read = files.into_iter().filter(|(_, has_seen)| *has_seen);
+        read.map(|(name, _)| name).collect()
     }
 
     /// [`Self::change_store`] for the templates, whose overflow list follows. A question about one

@@ -133,7 +133,17 @@ async fn both_with_200_hours(dir: &Path) -> [EasyHarvest; 2] {
     [here, there]
 }
 
-/// Nobody looked there since the deletion, so the 200 hours are still in memory.
+const FILE: &str = "overtime_adjustments.json";
+
+/// What an app says that goes on with corrections whose file is gone.
+fn lost() -> String {
+    format!(
+        "The file {FILE} cannot be read right now, so changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page."
+    )
+}
+
+/// The other computer has not seen the deletion when the file goes away, so it keeps the 200 hours
+/// until the file is back.
 #[tokio::test]
 async fn hours_deleted_on_the_other_computer_do_not_come_back() {
     let dir = tempfile::tempdir().unwrap();
@@ -144,14 +154,16 @@ async fn hours_deleted_on_the_other_computer_do_not_come_back() {
     drop(here.update(delete));
     assert_carried_into_all(&here, Person::Own, NOTHING_LEFT);
     assert_carried_into_all(&there, Person::Own, WITH_200_HOURS);
-    let file = dir.path().join("overtime_adjustments.json");
+    let file = dir.path().join(FILE);
     let bytes = std::fs::read(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
 
     let mut apps = [here, there];
     for n in [1, 0, 1, 0] {
+        let expected = [NOTHING_LEFT, WITH_200_HOURS][n];
         look(&mut apps[n]).await;
-        assert_carried_into_all(&apps[n], Person::Own, NOTHING_LEFT);
+        assert_carried_into_all(&apps[n], Person::Own, expected);
+        assert_eq!(apps[n].notices.text(), Some(lost()));
     }
     std::fs::write(&file, bytes).unwrap();
     for app in &mut apps {
@@ -164,25 +176,22 @@ async fn hours_deleted_on_the_other_computer_do_not_come_back() {
     assert_eq!(apps[1].overtime_adjustments.adjustments_total(2023), 2.0);
 }
 
-/// Also without a look in between.
+/// The file may come back, so the save waits, also without a look in between.
 #[tokio::test]
-async fn a_new_correction_does_not_bring_the_lost_ones_back() {
+async fn a_new_correction_waits_for_the_file_of_the_others() {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, _] = both_with_200_hours(dir.path()).await;
-    std::fs::remove_file(dir.path().join("overtime_adjustments.json")).unwrap();
+    std::fs::remove_file(dir.path().join(FILE)).unwrap();
     show_overtime_of(&mut here, 2023);
     type_adjustment(&mut here, Person::Own, ["31.12.2023", "1", "Cake"]);
     drop(here.update(Message::Adjustment(Person::Own, AdjustmentMsg::Save)));
-    // The file may still come back, so the save waits.
     let told = here.notices.text().unwrap();
     assert!(told.starts_with("Failed to save adjustments"), "{told}");
-    assert_carried_into_all(&here, Person::Own, NOTHING_LEFT);
+    assert_carried_into_all(&here, Person::Own, WITH_200_HOURS);
 }
 
-/// The question names one that is not there any more: it closes, and nobody is told of a save that
-/// failed.
 #[tokio::test]
-async fn deleting_a_correction_whose_file_is_gone_only_closes_the_question() {
+async fn a_correction_whose_file_is_gone_is_not_deleted_and_the_banner_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let [mut here, _] = both_with_200_hours(dir.path()).await;
     let year = 2022;
@@ -190,36 +199,41 @@ async fn deleting_a_correction_whose_file_is_gone_only_closes_the_question() {
     let id = here.overtime_adjustments.adjustments_for(year)[0].id;
     let ask = PensumMsg::DeleteAsk(Person::Own, ListEntry::Adjustment(id));
     drop(here.update(Message::Pensum(ask)));
-    let file = dir.path().join("overtime_adjustments.json");
+    let file = dir.path().join(FILE);
     std::fs::remove_file(&file).unwrap();
     drop(here.update(Message::Adjustment(Person::Own, AdjustmentMsg::Delete(id))));
     assert_eq!(here.pensum.question, None);
-    assert_eq!(here.notices.text(), None);
+    let told = here.notices.text().unwrap();
+    assert!(told.starts_with("Failed to save adjustments"), "{told}");
     assert!(!file.exists());
-    assert_carried_into_all(&here, Person::Own, NOTHING_LEFT);
+    assert_carried_into_all(&here, Person::Own, WITH_200_HOURS);
 }
 
-/// Without the file there are no corrections, in an app that runs as after a start, and they are
-/// back when it arrives.
+/// Only a start without the file counts none. They are back when it arrives.
 #[tokio::test]
-async fn hours_that_nobody_deleted_go_with_their_file() {
+async fn hours_stay_in_a_running_app_when_their_file_goes() {
     let dir = tempfile::tempdir().unwrap();
     let mut apps = both_with_200_hours(dir.path()).await;
-    let file = dir.path().join("overtime_adjustments.json");
+    let file = dir.path().join(FILE);
     let bytes = std::fs::read(&file).unwrap();
     std::fs::remove_file(&file).unwrap();
-    for _ in 0..2 {
-        for app in &mut apps {
+    for app in &mut apps {
+        for _ in 0..2 {
             look(app).await;
-            assert_carried_into_all(app, Person::Own, NOTHING_LEFT);
+            assert_carried_into_all(app, Person::Own, WITH_200_HOURS);
+            assert_eq!(app.notices.text(), Some(lost()));
         }
     }
-    assert_carried_into_all(&another(&apps[0]).await, Person::Own, NOTHING_LEFT);
+    let mut started = another(&apps[0]).await;
+    look(&mut started).await;
+    assert_carried_into_all(&started, Person::Own, NOTHING_LEFT);
+    assert_eq!(started.notices.text(), None);
 
     std::fs::write(&file, bytes).unwrap();
-    for app in &mut apps {
+    for app in apps.iter_mut().chain([&mut started]) {
         look(app).await;
         assert_carried_into_all(app, Person::Own, WITH_200_HOURS);
+        assert_eq!(app.notices.text(), None);
     }
 }
 
@@ -230,7 +244,7 @@ async fn hours_stay_while_their_file_cannot_be_read_and_while_the_folder_is_away
     let dir = tempfile::tempdir().unwrap();
     let [mut here, _] = both_with_200_hours(dir.path()).await;
     let before = carried(&here, Person::Own);
-    let file = dir.path().join("overtime_adjustments.json");
+    let file = dir.path().join(FILE);
     let bytes = std::fs::read(&file).unwrap();
     std::fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
     look(&mut here).await;

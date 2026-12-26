@@ -296,9 +296,10 @@ fn a_team_or_corrections_that_cannot_be_read_are_told_until_they_can() {
                 { "id": 0, "date": "2025-01-10", "hours": 2.0, "reason": "Cake" } ] } }"#,
         ),
     ];
-    for (name, text) in files {
+    let cases = files.iter().flat_map(|&file| [(file, true), (file, false)]);
+    for ((name, text), is_there) in cases {
         for (moment, follow) in MOMENTS {
-            let what = format!("{name}, {moment}");
+            let what = format!("{name}, there: {is_there}, {moment}");
             let dir = old_folder();
             let file = dir.path().join(name);
             std::fs::write(&file, text).unwrap();
@@ -308,13 +309,18 @@ fn a_team_or_corrections_that_cannot_be_read_are_told_until_they_can() {
             let figures = [Person::Own, SAM].map(|who| here.year_inputs(who, 2025));
             assert!(figures.iter().all(Option::is_some), "{what}");
             let synced = std::fs::read(&file).unwrap();
-            std::fs::write(&file, "damaged").unwrap();
+            if is_there {
+                std::fs::write(&file, "damaged").unwrap();
+            } else {
+                std::fs::remove_file(&file).unwrap();
+            }
+            let left = std::fs::read(&file).ok();
             follow(&mut here);
             let line = LOST.replace(FACTS, name);
             assert_eq!(here.notices.text(), Some(line), "{what}");
             let now = [Person::Own, SAM].map(|who| here.year_inputs(who, 2025));
             assert_eq!(now, figures, "{what}");
-            assert_eq!(std::fs::read(&file).unwrap(), b"damaged", "{what}");
+            assert_eq!(std::fs::read(&file).ok(), left, "{what}");
 
             open(&mut here, Page::Stats);
             follow(&mut here);

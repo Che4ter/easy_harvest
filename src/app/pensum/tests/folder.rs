@@ -105,6 +105,85 @@ fn a_folder_without_settings_is_not_used_until_they_arrive() {
     }
 }
 
+/// Presses "Apply" for the folder `new`, which is refused. Returns what the banner says.
+fn refused(app: &mut EasyHarvest, new: &Path) -> String {
+    let pointer = tempfile::tempdir().unwrap();
+    app.settings_form.data_dir_input = new.display().to_string();
+    let changed = app.change_data_folder_now(&pointer.path().join("bootstrap.json"));
+    assert!(changed.is_none(), "the folder was changed");
+    app.notices.text().unwrap()
+}
+
+/// What the user has entered in this version is nowhere else then.
+#[test]
+fn an_empty_folder_is_not_used_while_the_one_in_use_is_gone() {
+    let (old, root) = (old_folder(), tempfile::tempdir().unwrap());
+    let new = root.path().join("new");
+    let mut app = started(old.path());
+    plan(&mut app, Person::Own, d(2025, 7, 1), 60.0);
+    let known = app.facts_of(Person::Own).cloned();
+    let away = root.path().join("away");
+    std::fs::rename(old.path(), &away).unwrap();
+
+    assert_eq!(
+        refused(&mut app, &new),
+        "The folder in use cannot be reached now, so nothing can be copied out of it. Connect it and try again."
+    );
+    assert!(!new.exists());
+    assert_eq!(app.settings.data_dir, old.path());
+    assert_eq!(app.facts_of(Person::Own).cloned(), known);
+
+    // One with data of its own needs nothing of the old one.
+    let other = signed_out_folder();
+    go(&mut app, other.path());
+    assert_eq!(app.known_pensum(Person::Own), pct(50.0));
+    std::fs::rename(&away, old.path()).unwrap();
+}
+
+/// The copy would lack what the app still knows.
+#[test]
+fn an_empty_folder_is_not_used_while_a_file_with_facts_is_gone() {
+    let corrections = "overtime_adjustments.json";
+    for name in [FACTS, "team_settings.json", corrections] {
+        let (old, root) = (old_folder(), tempfile::tempdir().unwrap());
+        let new = root.path().join("new");
+        let nothing = r#"{ "next_id": 0, "years": {} }"#;
+        std::fs::write(old.path().join(corrections), nothing).unwrap();
+        let mut app = started(old.path());
+        app.reload_stores_from(old.path());
+        let known = app.facts_of(Person::Own).cloned();
+        let file = old.path().join(name);
+        let bytes = std::fs::read(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+
+        assert_eq!(
+            refused(&mut app, &new),
+            format!(
+                "The file {name} is missing in the folder in use, it may still be syncing. The data folder was not changed. Try again when the file is there."
+            )
+        );
+        assert!(!new.exists(), "{name}");
+        assert_eq!(app.facts_of(Person::Own).cloned(), known, "{name}");
+
+        std::fs::write(&file, &bytes).unwrap();
+        go(&mut app, &new);
+        assert_eq!(app.notices.text(), None, "{name}");
+        assert_eq!(app.facts_of(Person::Own).cloned(), known, "{name}");
+        assert_eq!(read(&new, name), bytes, "{name}");
+    }
+}
+
+/// Most people have no team and no corrections.
+#[test]
+fn a_file_that_never_was_there_is_not_missed_in_a_copy() {
+    let (old, root) = (old_folder(), tempfile::tempdir().unwrap());
+    std::fs::remove_file(old.path().join("team_settings.json")).unwrap();
+    let mut app = started(old.path());
+    app.reload_stores_from(old.path());
+    go(&mut app, &root.path().join("new"));
+    assert_eq!(app.notices.text(), None);
+}
+
 /// The app has only defaults, which say nothing about anybody.
 #[test]
 fn people_are_taken_over_after_a_change_only_from_real_settings() {

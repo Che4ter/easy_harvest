@@ -7,8 +7,8 @@ use super::super::stores::note_not_taken_over;
 use super::super::{Message, Page, Task, Topic};
 use super::{Beside, EasyHarvest, Stored};
 use easy_harvest_core::state::employment::Employments;
-use easy_harvest_store::NotTakenOver;
-use easy_harvest_store::tracked::Stored as _;
+use easy_harvest_store::tracked::Stored as InOneFile;
+use easy_harvest_store::{NotTakenOver, Tracked};
 
 /// Told once for as long as it lasts.
 fn not_read(name: &str) -> String {
@@ -17,9 +17,19 @@ fn not_read(name: &str) -> String {
     )
 }
 
-/// Whether a file is right after a look: also when it is gone, because then nothing in it is wrong.
+/// Whether nothing is wrong in a file after a look: also when it is gone.
 fn is_well(read: &Result<(), NotTakenOver>) -> bool {
     matches!(read, Ok(()) | Err(NotTakenOver::Missing))
+}
+
+/// Whether what other computers write into the file of `store` does not arrive. One that never was
+/// there is not missed.
+fn is_lost<T: InOneFile>(read: &Result<(), NotTakenOver>, store: &Tracked<T>) -> bool {
+    match read {
+        Ok(()) => false,
+        Err(NotTakenOver::Missing) => store.has_seen_file(),
+        Err(NotTakenOver::Unreadable(_) | NotTakenOver::Damaged(_)) => true,
+    }
 }
 
 impl EasyHarvest {
@@ -72,16 +82,20 @@ impl EasyHarvest {
     /// Reads the team and the user's adjustments. One that could not be used when it was loaded is
     /// right from now on when it can be read, or is gone.
     pub(super) fn look_beside_again(&mut self) {
+        let team = self.take_over_team();
+        let adjustments = self.take_over_own_adjustments();
+        let is_team_lost = is_lost(&team, &self.team_settings);
+        let are_adjustments_lost = is_lost(&adjustments, &self.overtime_adjustments);
         let reads = [
-            (Beside::Team, self.take_over_team()),
-            (Beside::Adjustments, self.take_over_own_adjustments()),
+            (Beside::Team, team, is_team_lost),
+            (Beside::Adjustments, adjustments, are_adjustments_lost),
         ];
-        for (file, read) in reads {
+        for (file, read, is_lost) in reads {
             if is_well(&read) {
                 self.pensum.is_well(file);
             }
             // One that could not be loaded has a line of its own.
-            let is_lost = !is_well(&read) && self.pensum.problem_of(file).is_none();
+            let is_lost = is_lost && self.pensum.problem_of(file).is_none();
             self.tell_loss(file.name(), is_lost);
         }
     }
@@ -97,11 +111,14 @@ impl EasyHarvest {
         }
     }
 
-    /// Takes over the user's adjustments that another computer changed. Without a file there
-    /// is none, also when there was one; a file that cannot be read now changes nothing.
+    /// Takes over the user's adjustments that another computer changed.
+    ///
+    /// # Errors
+    ///
+    /// The adjustments stay as they are when their file is missing or cannot be used.
     pub(in crate::app) fn take_over_own_adjustments(&mut self) -> Result<(), NotTakenOver> {
         let data_dir = &self.settings.data_dir;
-        let read = self.overtime_adjustments.take_over_or_empty(data_dir);
+        let read = self.overtime_adjustments.take_over(data_dir);
         if let Err(e) = &read {
             tracing::debug!(error = %e, "could not take over the adjustments");
         }
