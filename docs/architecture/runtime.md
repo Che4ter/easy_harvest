@@ -402,6 +402,7 @@ What is not known is not shown as a result: a personal budget has no figures unt
 hours are loaded, a manual budget none without the entries of its year, and a load that failed is
 named on the page with its reason (`src/app/project_tracking.rs`).
 
+A booking that Harvest does not know any more (404) counts as deleted.
 A deletion and the start or stop of a timer have no form. After an unknown outcome the banner says
 what may have happened, never that it did not, and the shown day is loaded again (`QuickChange` in
 `src/app/entry_save.rs`).

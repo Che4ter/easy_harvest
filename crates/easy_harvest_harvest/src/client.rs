@@ -475,7 +475,8 @@ impl HarvestClient {
         read_json(resp, MAX_BODY_BYTES).await
     }
 
-    /// Delete the time entry `id`.
+    /// Delete the time entry `id`. One that Harvest does not know counts as deleted: somebody did it
+    /// on another computer or on Harvest's website.
     ///
     /// # Errors
     ///
@@ -484,15 +485,19 @@ impl HarvestClient {
     /// - [`HarvestError::RateLimited`] if Harvest still answers 429 after three retries
     /// - [`HarvestError::Api`] for any other non-success status
     pub async fn delete_time_entry(&self, id: i64) -> Result<(), HarvestError> {
-        self.send_with_retry(|http| {
-            self.request(
-                http,
-                reqwest::Method::DELETE,
-                &format!("/time_entries/{id}"),
-            )
-        })
-        .await?;
-        Ok(())
+        let deleted = self
+            .send_with_retry(|http| {
+                self.request(
+                    http,
+                    reqwest::Method::DELETE,
+                    &format!("/time_entries/{id}"),
+                )
+            })
+            .await;
+        match deleted {
+            Ok(_) | Err(HarvestError::Api { status: 404 }) => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Start (restart) the timer on an existing time entry.
@@ -846,6 +851,31 @@ mod tests {
     async fn a_booking_is_tried_again_only_while_nothing_was_sent() {
         assert_eq!(attempts_to_book("https").await, 2);
         assert_eq!(attempts_to_book("http").await, 1);
+    }
+
+    /// The answer to the deletion of a booking for which Harvest says `status`.
+    async fn deletion_answered(status: &'static str) -> Result<(), HarvestError> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for mut stream in listener.incoming().flatten() {
+                let _read = stream.read(&mut [0_u8; 4096]).unwrap();
+                let answer =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let client = HarvestClient::for_stub(&ApiToken::new("t"), "1", &url).unwrap();
+        client.delete_time_entry(7).await
+    }
+
+    /// WRITE-04: the booking can have been deleted on Harvest's website meanwhile.
+    #[tokio::test]
+    async fn a_booking_that_is_gone_already_counts_as_deleted() {
+        deletion_answered("404 Not Found").await.unwrap();
+        let refused = deletion_answered("403 Forbidden").await;
+        assert!(matches!(refused, Err(HarvestError::Api { status: 403 })));
     }
 
     #[test]
