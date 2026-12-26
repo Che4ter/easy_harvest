@@ -18,7 +18,7 @@ long-functions 2 0
 long-files 111 0  # took the place of file-size-budget.txt
 dates-as-text 13 0
 system-branches 12 10
-unused-public 13 0  # `BookedHours::by_year`: the past years kept in memory use it; `Employments`, `Employment::{imported, imported_after, recalculate_all}`: employment.json uses them
+unused-public 16 0  # `BookedHours::by_year`, `Facts::needed_years`: the past years kept in memory use them; `year_starts`, `YearStarts::start_of`: the pages use them; `Employments`, `Employment::{imported, imported_after, recalculate_all}`: employment.json uses them
 empty-spaces 0 0
 sizes-in-pages 142 25  # the first count of a new limit
 looks-in-pages 53 5  # the first count of a new limit
