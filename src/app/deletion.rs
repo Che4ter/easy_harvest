@@ -66,20 +66,20 @@ impl EasyHarvest {
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store. All
     /// five files are read, so that [`Self::said_in`] alone says where an entry is.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a file that cannot be read says nothing new; the save will report it"
+    )]
     fn as_in_files(&self, who: Person, entry: ListEntry) -> Option<String> {
         let dir = &self.settings.data_dir;
         let mut own = self.overtime_adjustments.clone();
         let mut team = self.team_settings.clone();
         let mut budgets = self.project_tracking.budgets.clone();
         let mut settings = self.settings.clone();
-        // A file that cannot be read says nothing new; the save will report it.
-        drop(own.take_over(dir));
-        drop(team.take_over(dir));
-        drop(budgets.take_over(dir));
-        drop(settings::take_over(
-            &mut settings,
-            &mut self.settings_seen.clone(),
-        ));
+        let _ = own.take_over(dir);
+        let _ = team.take_over(dir);
+        let _ = budgets.take_over(dir);
+        let _ = settings::take_over(&mut settings, &mut self.settings_seen.clone());
         let history = self.history_in_file();
         let lists = Lists {
             own: &own,
@@ -163,7 +163,11 @@ impl EasyHarvest {
         // Also while the history cannot be taken over, which ends the line above early.
         self.take_over_settings();
         let dir = &self.settings.data_dir;
-        drop(self.project_tracking.budgets.take_over(dir));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a file that cannot be read says nothing new; the save will report it"
+        )]
+        let _ = self.project_tracking.budgets.take_over(dir);
         self.recompute_project_tracking_summaries();
         // The adjustments are in no file whose changes load the figures again.
         let figures = if matches!(entry, ListEntry::Adjustment(_)) {

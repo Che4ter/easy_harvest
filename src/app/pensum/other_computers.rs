@@ -172,7 +172,11 @@ impl EasyHarvest {
             return PensumHistory::default();
         };
         let mut history = history.clone();
-        drop(history.take_over(&self.settings.data_dir));
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a file that cannot be read says nothing new; the save will report it"
+        )]
+        let _ = history.take_over(&self.settings.data_dir);
         (*history).clone()
     }
 

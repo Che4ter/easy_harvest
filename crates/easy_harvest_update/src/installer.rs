@@ -186,12 +186,17 @@ pub async fn download_bytes(
 ///
 /// Before the replace it is safe to retry the whole download; after it,
 /// retrying a download would be pointless — the new binary is already in place.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum InstallError {
     /// The system does not let the user replace the program, although its folder takes new files.
     /// Nothing has changed.
+    #[error("the user may not replace the program")]
     NotAllowed,
+    /// The old version is still in place.
+    #[error("the program was not replaced: {0}")]
     ReplaceFailed(String),
+    /// The new version is in place.
+    #[error("the new version did not start: {0}")]
     RelaunchFailed(String),
 }
 

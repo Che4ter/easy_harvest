@@ -1,5 +1,5 @@
 fn main() -> std::io::Result<()> {
-    println!("cargo:rerun-if-changed=assets/app_icon.ico");
+    println!("cargo::rerun-if-changed=assets/app_icon.ico");
 
     // Embed the .ico as a Windows PE resource so Explorer, taskbar, etc.
     // show the correct app icon.  All other icon assets (tray, window, macOS
