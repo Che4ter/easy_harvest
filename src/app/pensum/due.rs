@@ -3,6 +3,7 @@
 //! came in. What a note cannot tell is said by [`ComputedCarryover::stale`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use super::super::person::vacation_tasks;
 use super::{EasyHarvest, Person, entry_mut, is_same};
@@ -391,6 +392,15 @@ pub(in crate::app) fn stale_from(person: &mut PersonPensum, year: Option<i32>) {
 pub(in crate::app) fn stale_years_of(history: &mut PensumHistory, who: Person, year: Option<i32>) {
     if let Some(person) = entry_mut(history, who) {
         stale_from(person, year);
+    }
+}
+
+/// Has the results of `who` into `years` calculated again.
+pub(in crate::app) fn stale_years_in(history: &mut PensumHistory, who: Person, years: Range<i32>) {
+    if let Some(person) = entry_mut(history, who) {
+        for (_, result) in person.carryover.range_mut(years) {
+            result.stale = true;
+        }
     }
 }
 

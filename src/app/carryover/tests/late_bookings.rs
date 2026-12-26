@@ -572,3 +572,31 @@ async fn without_a_start_day_the_first_carryover_can_only_be_corrected_by_hand()
     assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
     assert_eq!(app.notices.text().as_deref(), Some(line), "still true");
 }
+
+/// The booking reaches no further than the figure the user has typed: what was taken over behind it
+/// stays and is not named, and the years before it are calculated.
+#[tokio::test]
+async fn a_change_before_a_typed_carryover_says_nothing_about_the_years_after_it() {
+    let (url, _) = harvest(&Late::default());
+    let (_dir, mut app) = started_in_2026(&url).await;
+    app.settings.first_work_day = Some(d(2023, 1, 1));
+    let typed = YearCarryover {
+        holiday_hours: 16.0,
+        overtime_hours: 5.0,
+        is_user_defined: true,
+        ..YearCarryover::default()
+    };
+    app.settings.carryover.insert(2025, typed);
+    app.save_settings_or_warn();
+    know(&mut app, Person::Own, &[(2026, adopted(4.0, 50.0))]);
+    book(&mut app, d(2023, 3, 1), "4").await;
+    assert_eq!(app.notices.text(), None);
+    assert_carried(&app, Person::Own, 2026, 4.0, 50.0);
+    assert_hours(&app, Person::Own, 2024, 4.0);
+
+    // Without the typed one in between it is said.
+    app.settings.carryover.remove(&2025);
+    app.save_settings_or_warn();
+    book(&mut app, d(2025, 12, 30), "4").await;
+    assert!(app.notices.text().is_some());
+}

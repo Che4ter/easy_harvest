@@ -8,7 +8,7 @@ use adopt::{HistoryProblem, adopt_missing, constant};
 pub(super) use due::Inputs;
 pub(super) use due::{
     AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_from,
-    stale_years_of, start_over, typed_years, typed_years_of,
+    stale_years_in, stale_years_of, start_over, typed_years, typed_years_of,
 };
 use due::{complete_notes, follow_changed_pensum, restore_typed};
 pub(crate) use extra_vacation::ExtraVacationForm;
