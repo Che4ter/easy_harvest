@@ -607,6 +607,7 @@ async fn a_correction_reaches_no_figure_behind_a_typed_carryover() {
         changed(&mut app, OWN, "01.07.2023", "80").await;
         let correction = app.update(Message::Pensum(CORRECT));
         assert!(app.is_correcting_bookings());
+        app.follow_other_computers();
         finish(&mut app, correction).await;
         let job = app.start_carryover_job(OWN);
         finish(&mut app, job).await;
