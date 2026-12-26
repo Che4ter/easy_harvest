@@ -81,8 +81,6 @@ async fn a_setting_changed_during_the_correction_ends_it_and_reads_the_list_agai
         assert_eq!(sent(&log), [], "{}", case.name);
         assert!(!app.is_correcting_bookings(), "{}", case.name);
         assert_eq!(lines(&app, OWN), [case.left], "{}", case.name);
-        // The job that waited for the correction has run.
-        assert_eq!(first_wrong_year(&app), None, "{}", case.name);
         press(&mut app).await;
         assert_eq!(sent(&log), [patch(case.sent, 6.56)], "{}", case.name);
     }

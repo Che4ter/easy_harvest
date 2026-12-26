@@ -33,7 +33,7 @@ async fn members_are_read_one_after_the_other_and_counted() {
         arrive(&mut app, messages(running).await);
         expected.push(span(id, from, "2025-12-31"));
         assert_eq!(asked(&log), expected);
-        assert_eq!(app.years_state(Person::Member(id), 2026), YearsState::Known);
+        assert_eq!(state(&app, Person::Member(id), 2026), Load::Loaded(()));
     }
     assert_eq!(app.years_progress(), None, "everybody is there");
 }
@@ -62,6 +62,42 @@ async fn members_are_needed_in_team_lead_mode_only() {
     assert_eq!(app.years_progress(), None);
 }
 
+/// The mode goes off here or on another computer while a member is shown, or the whole team. The
+/// member stays, with the button that ends it, so their years are needed too.
+#[tokio::test]
+async fn whoever_is_shown_without_team_lead_mode_is_loaded_too() {
+    for page in [Page::Stats, Page::Team] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, log) = stub(|_, _| no_entries());
+        let mut app = app_since(dir.path(), &url, None);
+        lead(&mut app, team());
+        if page == Page::Stats {
+            let view = TeamMsg::ImpersonationStart(9);
+            send(&mut app, Message::Team(view));
+        }
+        send(&mut app, Message::Nav(NavMsg::PageChanged(page.clone())));
+        send(&mut app, Message::Settings(SettingsMsg::TeamLeadModeToggle));
+        assert!(!app.settings.team_lead_mode);
+        assert_eq!(app.shown_person() == WHEATLEY, page == Page::Stats);
+        assert_eq!(state(&app, WHEATLEY, 2026), Load::LoadingYears, "{page:?}");
+        for _ in 0..4 {
+            load(&mut app).await;
+        }
+        assert_eq!(state(&app, WHEATLEY, 2026), Load::Loaded(()), "{page:?}");
+        let users: Vec<_> = asked(&log).into_iter().map(|(user, ..)| user).collect();
+        let needed: &[i64] = if page == Page::Stats {
+            &[9]
+        } else {
+            &[9, 10, 11]
+        };
+        assert_eq!(users, needed, "{page:?}");
+        // Nobody asks for the others, so nothing says that they are on their way.
+        if page == Page::Stats {
+            assert_eq!(state(&app, Person::Member(10), 2026), Load::YearsMissing);
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_answer_for_a_removed_member_is_dropped() {
     for reply in [no_entries(), (500, String::new())] {
@@ -72,7 +108,7 @@ async fn the_answer_for_a_removed_member_is_dropped() {
         let task = app.load_missing_years();
         let arrived = messages(task).await;
         assert_eq!(arrived.len(), 1);
-        drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
+        send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
         assert!(app.team_settings.member(9).is_none());
         arrive(&mut app, arrived);
         assert!(app.booked(WHEATLEY).is_empty());
@@ -98,8 +134,8 @@ async fn too_many_pages_fail_for_this_person_only() {
     lead(&mut app, vec![member(9, "Wheatley", start())]);
     load(&mut app).await;
     load(&mut app).await;
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Failed);
-    assert_eq!(app.years_state(WHEATLEY, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::YearsMissing);
+    assert_eq!(state(&app, WHEATLEY, 2026), Load::Loaded(()));
     let line = "Could not load the earlier years: Harvest sent more data than the app accepts";
     assert_eq!(lines(&app), [line]);
 }
@@ -160,13 +196,13 @@ async fn the_line_of_several_members_has_the_last_reason() {
 async fn a_member_who_is_removed_or_loaded_leaves_the_line() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = refused(dir.path(), 3).await;
-    drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
     assert_eq!(lines(&app), [line_of("2 members")]);
     let doug = app.team_settings.member_mut(10).unwrap();
     doug.first_work_day = None;
     load(&mut app).await;
     assert_eq!(lines(&app), [line_of("Cave")]);
-    drop(app.update(Message::Team(TeamMsg::RemoveMember(11))));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(11)));
     assert_eq!(lines(&app), [""; 0]);
 }
 
@@ -174,9 +210,9 @@ async fn a_member_who_is_removed_or_loaded_leaves_the_line() {
 async fn a_closed_line_is_said_again_when_the_member_is_added_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = refused(dir.path(), 1).await;
-    drop(app.update(Message::NoticeClosed(Notice::Errors)));
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
     assert_eq!(lines(&app), [""; 0]);
-    drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
     lead(&mut app, vec![member(9, "Wheatley", start())]);
     load(&mut app).await;
     assert_eq!(lines(&app), [line_of("Wheatley")]);
@@ -187,8 +223,8 @@ async fn a_closed_line_is_said_again_when_the_member_is_added_again() {
 async fn a_closed_line_stays_closed_when_a_member_leaves_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = refused(dir.path(), 3).await;
-    drop(app.update(Message::NoticeClosed(Notice::Errors)));
-    drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
     tick_after(&mut app, 5);
     load(&mut app).await;
     assert!(!app.is_running(AccountRequest::PastYears(Person::Member(10))));
@@ -203,7 +239,7 @@ async fn a_closed_line_stays_closed_on_the_next_day_whoever_fails_then() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = refused(dir.path(), closed_after).await;
         assert_eq!(lines(&app).len(), 1);
-        drop(app.update(Message::NoticeClosed(Notice::Errors)));
+        send(&mut app, Message::NoticeClosed(Notice::Errors));
         tick(&mut app, d(2026, 12, 27), 7, 0);
         for _ in 0..3 {
             load(&mut app).await;
@@ -211,7 +247,7 @@ async fn a_closed_line_stays_closed_on_the_next_day_whoever_fails_then() {
         }
         assert_eq!(app.years_progress(), None, "all have failed again");
 
-        drop(app.update(Message::Team(TeamMsg::Refresh)));
+        send(&mut app, Message::Team(TeamMsg::Refresh));
         load(&mut app).await;
         assert_eq!(lines(&app), [line_of("Wheatley")], "the user asks");
     }
@@ -233,7 +269,7 @@ async fn a_closed_line_is_said_again_once_it_has_worked() {
     let mut app = app_since(dir.path(), &url, None);
     lead(&mut app, vec![member(9, "Wheatley", start())]);
     load(&mut app).await;
-    drop(app.update(Message::NoticeClosed(Notice::Errors)));
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
     for (minutes, is_down_now, expected) in [(5, false, None), (6, true, Some(line_of("Wheatley")))]
     {
         is_down.store(is_down_now, Ordering::Relaxed);
@@ -255,7 +291,7 @@ async fn no_line_is_left_for_the_next_account() {
     assert_eq!(lines(&app).len(), 2);
     app.hosts = Hosts::Stub(NOBODY.to_owned());
     let accepted = accepted(&app, 2);
-    drop(app.update(accepted));
+    send(&mut app, accepted);
     assert_eq!(lines(&app), [""; 0]);
 }
 
@@ -268,6 +304,6 @@ async fn nothing_stays_of_a_removed_member() {
     lead(&mut app, team());
     load(&mut app).await;
     assert_eq!(years_of(&app, WHEATLEY), [2024, 2025]);
-    drop(app.update(Message::Team(TeamMsg::RemoveMember(9))));
+    send(&mut app, Message::Team(TeamMsg::RemoveMember(9)));
     assert_eq!(years_of(&app, WHEATLEY), [0; 0]);
 }

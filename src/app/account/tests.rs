@@ -1,5 +1,4 @@
 use super::super::harvest_stub::{answer_to, overtime_arrives, shown_year};
-use super::super::tests::zero_year;
 use super::super::{CurrentUserInfo, NavMsg, SettingsMsg};
 use super::*;
 use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, TimeEntry, UserRef};
@@ -134,7 +133,7 @@ fn logout_stops_requests_and_forgets_what_the_account_could_see() {
     let company = request(&app, AccountRequest::Company);
     assert!(!company.is_aborted());
     send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Stats)));
-    overtime_arrives(&mut app, zero_year());
+    overtime_arrives(&mut app, &[]);
     assert!(shown_year(&app).is_some());
     app.impersonating = Some(99);
     app.team.directory_query = "someone".into();

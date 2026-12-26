@@ -1,14 +1,13 @@
 //! The work profile in the settings form: numbers and the first work day as text and back.
 
-use super::pensum::{
-    HistoryBefore, HistorySaveError, OtherFiles, entry_mut, remove_before_start, stale_after,
-};
-use super::person::hours_at;
+use super::late_booking::SharedSetting;
+use super::pensum::{HistoryBefore, HistorySaveError};
 use super::settings::{ProfileError, parse_weekly_hours};
-use super::settings_save::{SettingsSaveError, SettingsWrites};
-use super::{EasyHarvest, Message, Person, Task, ValidatedProfile};
-use easy_harvest_core::pensum::Percentage;
-use easy_harvest_core::state::pensum_history::{PensumHistory, TypedVacation};
+use super::settings_save::SettingsSaveError;
+use super::{EasyHarvest, Person, ValidatedProfile};
+use easy_harvest_core::pensum::{Pensum, Percentage};
+use easy_harvest_core::state::employment::{Employment, FigureOrigin};
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed::{self, DayError};
 use easy_harvest_store::StoreError;
@@ -152,39 +151,13 @@ pub(super) struct UnsavedProfile {
     first_work_day: Option<String>,
 }
 
-/// What a new profile changes in the pensum history.
-pub(super) struct ProfileChange {
-    /// Whose carryovers it makes wrong.
-    affected: Vec<Person>,
-    /// The history says nothing of the user yet.
-    is_first: bool,
-    first_pensum: Option<Percentage>,
-    /// The typed days of a year, and whether they or its hours are others than before.
-    typed: Option<(i32, TypedVacation, bool)>,
-}
-
-impl ProfileChange {
-    fn needs_history(&self) -> bool {
-        !self.affected.is_empty() || self.is_first || self.typed.is_some()
-    }
-
-    pub(super) fn apply(&self, history: &mut PensumHistory, files: OtherFiles<'_>) {
-        if let (true, Some(start), Some(own)) = (
-            self.is_first,
-            self.first_pensum,
-            entry_mut(history, Person::Own),
-        ) {
-            own.pensum.initial = start;
+impl ValidatedProfile {
+    /// Puts what is no fact of the user into the settings.
+    pub(super) fn put_into(&self, settings: &mut Settings) {
+        settings.total_weekly_hours = self.weekly_hours;
+        if let Some(tasks) = &self.vacation_task_ids {
+            settings.holiday_task_ids.clone_from(tasks);
         }
-        if let (Some((year, vacation, is_change)), Some(own)) =
-            (&self.typed, entry_mut(history, Person::Own))
-        {
-            own.typed_vacation.insert(*year, *vacation);
-            if *is_change {
-                stale_after(history, Person::Own, *year, files);
-            }
-        }
-        remove_before_start(history, Person::Own, files);
     }
 }
 
@@ -217,134 +190,99 @@ impl EasyHarvest {
             profile.weekly_hours,
             self.settings.total_weekly_hours,
         );
-        profile.brought_along = self.carried_into_start(profile.first_work_day);
+        let start = profile.first_work_day;
+        profile.carried = start.and_then(|day| self.known_into(day.year()));
         Ok(profile)
     }
 
-    /// [`Self::store_profile`] for somebody who uses the app. After any error the settings, the
-    /// history and the copies for older versions are as before.
+    /// Why nothing is saved while there are no facts of the user to change.
+    pub(super) fn without_facts(&self) -> ProfileSaveError {
+        HistorySaveError::Unusable(self.history_notice().unwrap_or_default()).into()
+    }
+
+    /// The facts of the user with what `profile` says; `None` while the history cannot be used.
+    pub(super) fn facts_with(&self, profile: &ValidatedProfile) -> Option<Employment> {
+        let mut known = self.employment_of(Person::Own)?;
+        if let Some(first) = profile.first_pensum.filter(|_| self.has_no_own_pensum()) {
+            known.pensum = Pensum::constant(first);
+        }
+        if let Some(left) = profile.brought_along {
+            known.figures.insert(left.year, left.figure());
+        }
+        if let Some(day) = profile.first_work_day {
+            if self.has_figures_of_another() && known.first_work_day != Some(day) {
+                // Those that were calculated are of the other person. Whose the typed ones are
+                // nobody can tell; the user sees and deletes them in the settings.
+                known
+                    .figures
+                    .retain(|_, figure| figure.origin == FigureOrigin::Typed);
+            }
+            known.enter_first_work_day(day, profile.carried);
+        }
+        let this_year = self.now.date().year();
+        let days = &mut known.vacation_days_per_year;
+        if days.of_year(this_year) != profile.holidays {
+            let first_year = known.first_work_day.map(Date::year);
+            days.enter(this_year, profile.holidays, first_year);
+        }
+        Some(known)
+    }
+
+    /// Saves the profile of somebody who uses the app. The banner says which figures do not count
+    /// what is new.
     ///
     /// # Errors
     ///
-    /// As [`Self::store_profile`], without [`ProfileSaveError::Half`].
+    /// As [`Self::store_own_facts`].
     pub(super) fn save_profile(
         &mut self,
         profile: &ValidatedProfile,
-    ) -> Result<Task<Message>, ProfileSaveError> {
-        let settings = self.settings.clone();
-        let was_known = self.pensum.settings_known;
-        let (source, before) = match self.store_profile(profile) {
-            Err(ProfileSaveError::Half { source, before }) => (source, before),
-            saved => return saved,
+    ) -> Result<(), ProfileSaveError> {
+        let Some(known) = self.facts_with(profile) else {
+            return self.save_days_without_facts(profile);
         };
-        self.settings = settings;
-        self.take_back(before);
-        self.pensum.set_settings_known(was_known);
-        self.copy_pensum_to_old_fields();
-        Err(source.into())
+        let before = self.settings.clone();
+        self.store_own_facts(&known, |settings| profile.put_into(settings))?;
+        self.recompute_expected_hours();
+        self.drop_outdated_follow_ups();
+        let now = &self.settings;
+        let has_new_week = before.total_weekly_hours.to_bits() != now.total_weekly_hours.to_bits();
+        let has_new_tasks = before.holiday_task_ids != now.holiday_task_ids;
+        let new_start = now
+            .first_work_day
+            .filter(|_| before.first_work_day != now.first_work_day);
+        if let Some(day) = new_start {
+            self.note_not_counted(Person::Own, day.year()..=day.year());
+        }
+        if has_new_week {
+            self.note_shared_not_counted(SharedSetting::FullTimeWeek);
+        }
+        if has_new_tasks {
+            self.note_shared_not_counted(SharedSetting::VacationTasks);
+        }
+        Ok(())
     }
 
-    /// Saves the profile, the pensum history first, and calculates the carryovers again that
-    /// another first work day or full-time week makes wrong.
-    ///
-    /// # Errors
-    ///
-    /// - [`ProfileSaveError::History`] when the history has to change and cannot be saved; the
-    ///   settings stay as they were.
-    /// - [`ProfileSaveError::Settings`] when the settings must not be saved; nothing was changed.
-    /// - [`ProfileSaveError::Half`] when the settings cannot be saved: the profile is in the
-    ///   history and in memory, and the caller takes it back.
-    pub(super) fn store_profile(
+    /// Saves the vacation days per year while the history cannot be used: it takes them from the
+    /// settings when it is there. Anything else in `profile` needs it.
+    fn save_days_without_facts(
         &mut self,
         profile: &ValidatedProfile,
-    ) -> Result<Task<Message>, ProfileSaveError> {
-        if self.settings_writes == SettingsWrites::Blocked {
-            self.warn_settings_blocked();
-            return Err(SettingsSaveError::Blocked.into());
+    ) -> Result<(), ProfileSaveError> {
+        let mut next = self.settings.clone();
+        profile.put_into(&mut next);
+        let is_same = next.total_weekly_hours.to_bits()
+            == self.settings.total_weekly_hours.to_bits()
+            && next.holiday_task_ids == self.settings.holiday_task_ids
+            && profile.first_work_day == self.settings.first_work_day
+            && profile.brought_along.is_none();
+        if !is_same {
+            return Err(self.without_facts());
         }
-        let before = self.settings.clone();
-        let change = self.enter_profile(profile);
-        let was_known = self.pensum.set_settings_known(true);
-        let mut history_before = HistoryBefore::default();
-        if change.needs_history() {
-            let saved = self
-                .by_user()
-                .change_history_with_files(|history, files| change.apply(history, files));
-            history_before = match saved {
-                Ok(history_before) => history_before,
-                Err(e) => {
-                    self.settings = before;
-                    self.pensum.set_settings_known(was_known);
-                    return Err(e.into());
-                }
-            };
-        }
-        let changed = self.update_old_fields();
-        if let Err(source) = self.save_settings() {
-            return Err(ProfileSaveError::Half {
-                source,
-                before: history_before,
-            });
-        }
-        if changed.team {
-            self.save_team_or_warn();
-        }
-        if before.first_work_day != self.settings.first_work_day {
-            self.forget_taken_over();
-        }
-        self.recompute_expected_hours();
-        self.recompute_vacation_summary();
-        let jobs = change
-            .affected
-            .into_iter()
-            .map(|who| self.start_carryover_job(who));
-        Ok(Task::batch(jobs.collect::<Vec<_>>()))
-    }
-
-    /// Puts `profile` into the settings in memory, and returns what it changes in the history.
-    pub(super) fn enter_profile(&mut self, profile: &ValidatedProfile) -> ProfileChange {
-        let has_new_start = self.settings.first_work_day != profile.first_work_day;
-        let has_new_week =
-            self.settings.total_weekly_hours.to_bits() != profile.weekly_hours.to_bits();
-        let mut affected = Vec::new();
-        if has_new_start || has_new_week {
-            affected.push(Person::Own);
-        }
-        // Every member's stored carryover was calculated with the lead's full-time week.
-        if has_new_week && self.settings.team_lead_mode {
-            let members = self.team_settings.members.iter();
-            affected.extend(members.map(|m| Person::Member(m.harvest_user_id)));
-        }
-        let brought_along = profile.brought_along.map(|typed| {
-            let is_change = self.typed_before(typed.year) != Some(typed.carried());
-            (typed, is_change)
-        });
-        if brought_along.is_some() && !affected.contains(&Person::Own) {
-            affected.push(Person::Own);
-        }
-        self.settings.total_weekly_hours = profile.weekly_hours;
-        self.settings.total_holiday_days_per_year = profile.holidays;
-        self.settings.first_work_day = profile.first_work_day;
-        if let Some(tasks) = &profile.vacation_task_ids {
-            self.settings.holiday_task_ids.clone_from(tasks);
-        }
-        let is_first = self.has_no_own_pensum();
-        // The days become hours with the week and the pensum that are saved with them.
-        let hours = match profile.first_pensum {
-            Some(first) if is_first => hours_at(profile.weekly_hours, first),
-            _ => self.work_hours(Person::Own),
-        };
-        let typed = brought_along.map(|(typed, is_change)| {
-            let (entry, vacation) = typed.entries(&hours);
-            self.settings.carryover.insert(typed.year, entry);
-            (typed.year, vacation, is_change)
-        });
-        ProfileChange {
-            affected,
-            is_first,
-            first_pensum: profile.first_pensum,
-            typed,
-        }
+        self.change_settings(|settings| {
+            settings.total_holiday_days_per_year = profile.holidays;
+        })?;
+        Ok(())
     }
 
     /// Whether the history can be used and says nothing of the user yet.
@@ -438,8 +376,7 @@ impl EasyHarvest {
 mod tests {
     use super::*;
     use crate::app::tests::team_member;
-    use crate::app::{Clock, SettingsMsg, TeamMsg};
-    use easy_harvest_core::state::pensum_history::ComputedCarryover;
+    use crate::app::{Clock, Message, SettingsMsg, TeamMsg};
     use easy_harvest_core::time::Timestamp;
 
     #[test]
@@ -555,86 +492,5 @@ mod tests {
             let shown = save_start(&mut app, Person::Own, text);
             assert_eq!(shown, (refused.clone(), start), "{text:?}");
         }
-    }
-
-    /// Results of later years were calculated with what was there before.
-    #[test]
-    fn other_typed_days_let_the_years_after_them_be_calculated_again() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = EasyHarvest::test_instance(dir.path());
-        app.fill_profile_form();
-        let result = ComputedCarryover {
-            vacation_days: 1.0,
-            overtime_hours: 1.0,
-            adopted: true,
-            vacation_days_per_year: None,
-            stale: false,
-            calculated_with: None,
-        };
-        for (days, is_stale) in [(3.0, true), (3.0, false), (4.0, true)] {
-            let mut profile = app.settings_form.validate_profile().unwrap();
-            profile.brought_along = Some(crate::app::carryover_form::BroughtAlong {
-                year: 2025,
-                overtime_hours: 12.5,
-                vacation_days: days,
-            });
-            let change = app.enter_profile(&profile);
-            app.change_history_with_files(|history, files| {
-                let own = entry_mut(history, Person::Own).unwrap();
-                own.carryover = [2025, 2026].map(|into| (into, result.clone())).into();
-                change.apply(history, files);
-                let own = entry_mut(history, Person::Own).unwrap();
-                let stale = own.carryover.values().map(|result| result.stale);
-                assert_eq!(stale.collect::<Vec<_>>(), [false, is_stale], "{days}");
-            })
-            .unwrap();
-        }
-    }
-
-    /// What was taken over behind the next typed carryover has nothing to do with this one.
-    #[test]
-    fn a_typed_carryover_leaves_what_is_behind_the_next_typed_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = app(dir.path());
-        app.settings.first_work_day = Date::new(2023, 1, 1);
-        let entry = easy_harvest_core::holidays::YearCarryover {
-            is_user_defined: true,
-            ..Default::default()
-        };
-        app.settings.carryover.insert(2025, entry);
-        let result = ComputedCarryover {
-            vacation_days: 1.0,
-            overtime_hours: 1.0,
-            adopted: true,
-            vacation_days_per_year: None,
-            stale: false,
-            calculated_with: None,
-        };
-        let days = TypedVacation {
-            vacation_days: 3.0,
-            holiday_hours: 24.0,
-            overtime_hours: None,
-        };
-        app.change_history(|history| {
-            let own = entry_mut(history, Person::Own).unwrap();
-            for into in 2023..=2026 {
-                own.carryover.insert(into, result.clone());
-            }
-        })
-        .unwrap();
-        let profile = ProfileChange {
-            affected: Vec::new(),
-            is_first: false,
-            first_pensum: None,
-            typed: Some((2023, days, true)),
-        };
-        app.change_history_with_files(|history, files| profile.apply(history, files))
-            .unwrap();
-        let own = app.person_pensum(Person::Own).unwrap();
-        let stale = own.carryover.iter().filter(|(_, result)| result.stale);
-        assert_eq!(
-            stale.map(|(into, _)| *into).collect::<Vec<_>>(),
-            [2024, 2025]
-        );
     }
 }

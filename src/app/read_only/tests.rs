@@ -6,7 +6,7 @@ use crate::app::{
     AccountRequest, AdjustmentMsg, BillableMsg, BookingsMsg, ConnectMsg, CorrectionStep,
     EasyHarvest, EntryMsg, ExtraVacationMsg, Group, LeavingMsg, ListEntry, Message, NavMsg,
     PensumMsg, PensumRow, Person, ProjectTrackingMsg, SaveError, SettingsMsg, SetupMsg, StatsMsg,
-    TeamMsg, UnsubmittedMsg, UpdateCheck, VacationMsg, WorkDayMsg, YearError,
+    TeamMsg, UnsubmittedMsg, UpdateCheck, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::time::Date;
 use easy_harvest_update::installer::InstallError;
@@ -208,10 +208,9 @@ fn every_other_message_passes() {
         Message::Stats(StatsMsg::Refresh),
         Message::Stats(StatsMsg::YearPrev),
         Message::Stats(StatsMsg::YearNext),
-        Message::Stats(StatsMsg::Loaded(Err(YearError::Load(text())))),
+        Message::Stats(StatsMsg::Loaded(Err(text()))),
         Message::Team(TeamMsg::AddMember),
         Message::ExtraVacation(ExtraVacationMsg::Save),
-        Message::CarryoverComputed(OWN, 1, Err(text())),
         Message::Unsubmitted(UnsubmittedMsg::OpenInHarvest),
         Message::WindowRescaled(id),
         Message::WindowSizeRestore(id, iced::Size::ZERO),

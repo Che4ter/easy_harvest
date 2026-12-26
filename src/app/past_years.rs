@@ -23,16 +23,6 @@ const NEXT_WAIT: Duration = Duration::from_hours(1);
 /// What is kept of somebody of whom nothing was asked for.
 static NO_YEARS: BTreeMap<i32, BookedHours> = BTreeMap::new();
 
-/// What can be said about the start of a year.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum YearsState {
-    Known,
-    /// The bookings of an earlier year are on their way, or their request waits for its turn.
-    Loading,
-    /// They did not come, or nobody can ask for them.
-    Failed,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) enum PastYearsMsg {
     /// The answer to a request for past years.

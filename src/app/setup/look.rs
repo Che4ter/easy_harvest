@@ -2,10 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::app::carryover::FoundAdjustments;
 use crate::app::pensum::FoundHistory;
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::settings::Settings;
-use easy_harvest_store::{NotTakenOver, migrate, settings as settings_file};
+use easy_harvest_store::{NotTakenOver, Tracked, migrate, settings as settings_file};
 
 /// What is in a data folder, as far as the setup has to know.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +60,7 @@ impl Place {
             state,
             settings,
             history: FoundHistory::read(&self.dir),
-            adjustments: FoundAdjustments::read(&self.dir),
+            adjustments: Tracked::load(&self.dir).0,
             dir: self.dir,
         }
     }
@@ -73,7 +73,8 @@ pub(crate) struct Look {
     pub(super) state: FolderState,
     pub(super) settings: Option<Settings>,
     pub(super) history: FoundHistory,
-    pub(super) adjustments: FoundAdjustments,
+    /// None when the file is missing or cannot be used.
+    pub(super) adjustments: Tracked<OvertimeAdjustmentStore>,
 }
 
 impl Look {
@@ -83,7 +84,7 @@ impl Look {
             state: FolderState::Unreadable(why.to_string()),
             settings: None,
             history: FoundHistory::missing(),
-            adjustments: FoundAdjustments::missing(),
+            adjustments: Tracked::default(),
             dir,
         }
     }

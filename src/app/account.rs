@@ -343,8 +343,8 @@ impl EasyHarvest {
         self.pensum.close_lists();
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
-        self.carryover_jobs.stop_all();
         self.team = TeamPageState::new();
+        self.forget_preview();
         problems
     }
 }

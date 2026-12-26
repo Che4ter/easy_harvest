@@ -5,7 +5,7 @@
 use super::people::{assert_figures, on_the_pages};
 use super::*;
 use crate::app::Topic;
-use crate::app::harvest_stub::shown_year;
+use crate::app::harvest_stub::{shown_vacation, shown_year};
 use crate::app::pensum::tests::{json, state_of};
 use crate::app::tasks::{calculate_year, year_balance_and_holidays};
 use crate::app::{ExtraVacationMsg, StatsMsg, VacationMsg};
@@ -95,20 +95,17 @@ async fn figures(app: &mut EasyHarvest, year: i32) -> Vec<String> {
     }
     assert_eq!((app.stats.year(), app.vacation.year), (year, year));
     let inputs = app.year_inputs(Person::Own, year).unwrap();
-    let (_, holidays) = calculate_year(&app.vacation.entries, &inputs, app.now.date());
-    // One that is not there counts as 0, like one that says so.
-    let entry = app.settings.carryover.get(&year);
-    let entry = entry.cloned().unwrap_or_default();
+    let booked = BookedHours::of(&app.vacation.entries);
+    let (_, holidays) = calculate_year(&booked, &inputs, app.now.date());
+    let carried = [inputs.start.vacation_days, inputs.start.overtime_hours];
     let YearOverview { balance, months } = shown_year(app).unwrap();
     let found = vec![
-        app.carried_vacation_text(Person::Own, year, &entry),
-        format!("{:?}", entry.overtime_hours),
+        format!("{carried:?}"),
         format!("{balance:?}"),
         format!("{holidays:?}"),
         format!("{months:?}"),
-        format!("{:?}", app.vacation.summary.as_ref().unwrap()),
+        format!("{:?}", shown_vacation(app).unwrap()),
         format!("{:?}", app.vacation_entitlement(Person::Own, year)),
-        format!("{:?}", inputs.carried),
         format!("{:?}", inputs.hours),
         format!("{:?}", app.cached_expected_hours),
     ];
@@ -209,21 +206,18 @@ async fn whoever_confirms_the_fields_keeps_every_figure_to_the_last_bit() {
         let last = figures(&mut on(&mut computer, &silent, JANUARY).await, 2026).await;
         let mut app = on(&mut computer, &dir, JANUARY).await;
         assert_eq!(figures(&mut app, 2026).await, last, "{name}: in January");
-        let own = app.person_pensum(Person::Own).unwrap();
-        let carried = Carried::from(&own.carryover[&2027]);
-        let into_2027 = app.year_inputs(Person::Own, 2027).unwrap().carried;
-        assert_eq!(into_2027, carried, "{name}");
+        let carried = app.year_inputs(Person::Own, 2027).unwrap().start;
         let end = format!("total_balance: {:?} }}", carried.overtime_hours);
-        assert!(last[2].ends_with(&end), "{name}: {end} {}", last[2]);
+        assert!(last[1].ends_with(&end), "{name}: {end} {}", last[1]);
         let left = format!("days_remaining: {:?},", carried.vacation_days);
-        assert!(last[3].contains(&left), "{name}: {left} {}", last[3]);
+        assert!(last[2].contains(&left), "{name}: {left} {}", last[2]);
     }
 }
 
 /// Years this version has calculated itself, with extra days and a payout: last year is read again
 /// at every start, and the answer keeps what it left.
 #[tokio::test]
-async fn calculated_years_extra_days_and_adjustments_stay_too() {
+async fn extra_days_and_adjustments_stay_too() {
     let mut computer = computer_with_bookings();
     let [silent, dir] = ["silent", "Portal"].map(|dir| computer.root.path().join(dir));
     let payout = r#"{"next_id":1,"years":{"2026":[{"id":0,"date":"2026-10-01","hours":-4.3,"reason":"Paid in cake"}]}}"#;
@@ -241,10 +235,6 @@ async fn calculated_years_extra_days_and_adjustments_stay_too() {
         ] {
             run(&mut app, Message::ExtraVacation(msg)).await;
         }
-        let reset = Message::Settings(SettingsMsg::CarryoverReset);
-        run(&mut app, reset).await;
-        let own = app.person_pensum(Person::Own).unwrap();
-        assert!(!own.carryover[&2026].adopted);
         let shown = figures(&mut app, 2026).await;
         assert!(before.is_empty() || before == shown);
         before = shown;
@@ -725,10 +715,11 @@ async fn a_member_is_not_touched_by_the_answer() {
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
     let entry: TimeEntry =
         serde_json::from_str(&entry_json(1, "2026-05-05", 3.3, 7, false)).unwrap();
+    let booked = BookedHours::of(&[entry]);
     let of_wheatley = |app: &EasyHarvest| {
         let inputs = app.year_inputs(Person::Member(9), 2026).unwrap();
         let end = balance_end(2026, app.now.date());
-        let found = year_balance_and_holidays(std::slice::from_ref(&entry), end, &inputs);
+        let found = year_balance_and_holidays(&booked, end, &inputs);
         format!("{found:?}")
     };
     let before = of_wheatley(&app);

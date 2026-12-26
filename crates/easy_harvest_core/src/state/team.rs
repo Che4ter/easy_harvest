@@ -35,15 +35,6 @@ impl std::fmt::Debug for TeamMember {
     }
 }
 
-impl TeamMember {
-    /// True when no carryover entry exists for `year` — callers use this to
-    /// show a warning indicator, since stats still compute (falling back to
-    /// 0.0 carryover) but may understate the member's true balance.
-    pub fn missing_carryover_for(&self, year: i32) -> bool {
-        !self.carryover.contains_key(&year)
-    }
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TeamSettings {
     pub members: Vec<TeamMember>,
@@ -78,19 +69,6 @@ mod tests {
             carryover: BTreeMap::new(),
             overtime_adjustments: OvertimeAdjustmentStore::default(),
         }
-    }
-
-    #[test]
-    fn missing_carryover_true_when_absent() {
-        let m = member(1);
-        assert!(m.missing_carryover_for(2026));
-    }
-
-    #[test]
-    fn missing_carryover_false_when_present() {
-        let mut m = member(1);
-        m.carryover.insert(2026, YearCarryover::default());
-        assert!(!m.missing_carryover_for(2026));
     }
 
     #[test]

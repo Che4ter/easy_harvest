@@ -4,6 +4,7 @@
 use super::entry_save::{QuickChange, SaveError};
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
 use crate::app::Topic;
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::time::{Date, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,6 +51,30 @@ impl BookingState {
     pub(super) fn forget_changes(&mut self) {
         self.deleting.clear();
         self.timers_under_way.clear();
+    }
+}
+
+/// What Harvest said that a person has booked in `year`.
+#[derive(Debug, Clone)]
+pub(crate) struct YearBookings {
+    pub year: i32,
+    pub hours: BookedHours,
+    /// The day of the request: what was booked later is not in them.
+    asked_on: Date,
+}
+
+impl YearBookings {
+    pub(crate) const fn new(year: i32, hours: BookedHours, asked_on: Date) -> Self {
+        Self {
+            year,
+            hours,
+            asked_on,
+        }
+    }
+
+    /// The day up to which a balance can count them: `today`, once they are of today.
+    pub(crate) fn count_until(&self, today: Date) -> Date {
+        self.asked_on.min(today)
     }
 }
 
@@ -107,7 +132,7 @@ impl EasyHarvest {
 
     /// Another timer was started, so Harvest has stopped every other one: the entries keep the hours
     /// they have now, and one of an earlier day has ended too.
-    pub(super) fn stop_other_timers(&mut self) -> Task<Message> {
+    pub(super) fn stop_other_timers(&mut self) {
         let mut stopped = self.running_since.take().map(|timer| timer.date);
         let hours: Vec<_> = self.entries.iter().map(|e| self.live_hours(e)).collect();
         for (entry, hours) in self.entries.iter_mut().zip(hours) {
@@ -118,7 +143,9 @@ impl EasyHarvest {
             entry.is_running = false;
         }
         self.booking.hours_read_at = self.now_stamp;
-        stopped.map_or_else(Task::none, |date| self.follow_own_booking(date))
+        if let Some(date) = stopped {
+            self.follow_own_booking(date);
+        }
     }
 
     /// After a booking, or a new day: the Vacation, Billable, Projects and Bookings pages load
@@ -168,7 +195,15 @@ impl EasyHarvest {
         }
     }
 
-    /// Reloads the open page if it is one of those and stale.
+    /// After a new day: the pages that count up to today load again too when they are next opened.
+    pub(super) fn mark_figures_stale(&mut self) {
+        // Planned vacation turns into used vacation, and so on.
+        self.mark_booked_pages_stale();
+        self.stats.stale = true;
+        self.team.stale = true;
+    }
+
+    /// Reloads the open page if it is stale.
     pub(super) fn reload_stale_page(&mut self) -> Task<Message> {
         let page = self.page.clone();
         match page {
@@ -177,6 +212,17 @@ impl EasyHarvest {
             {
                 self.dispatch_page_load(&page)
             }
+            _ => self.reload_stale_figures(),
+        }
+    }
+
+    /// Reloads the open page if it counts up to today and its bookings are of another day, or
+    /// could not be read.
+    pub(super) fn reload_stale_figures(&mut self) -> Task<Message> {
+        match self.page {
+            _ if self.harvest_user_id.is_none() => Task::none(),
+            Page::Stats if self.stats.stale => self.load_stats(),
+            Page::Team if self.team.stale => self.on_team_refresh(),
             _ => Task::none(),
         }
     }

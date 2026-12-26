@@ -117,8 +117,7 @@ impl EasyHarvest {
         self.account_requests.reads.stop(first_day);
         self.forget_past_years_of(who);
         self.pensum.follow_ups.remove(&who);
-        self.carryover_jobs.stop(who);
-        self.settle_carryover(who);
+        self.settle_not_counted();
         self.drop_entries_of_old_team();
         let open = [
             self.adjustment_forms.remove(&who).is_some(),

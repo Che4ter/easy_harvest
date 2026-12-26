@@ -108,33 +108,16 @@ fn merge_fields(
             theirs.shift_remove(key);
             continue;
         };
-        let is_only_stale = is_only_made_stale(before, after);
         // In place, so the file keeps the order of its fields.
         let Some(found) = theirs.get_mut(key) else {
-            // A result that was deleted there stays deleted.
-            if is_only_stale {
-                continue;
-            }
             theirs.insert(key.clone(), after.clone());
             continue;
         };
-        if is_of_first_work_year(key, found) && is_calculated_without_start(after) {
-            continue;
-        }
-        if is_only_stale || (is_result(after) && is_made_stale(before, found)) {
-            let result = if is_only_stale {
-                found.take()
-            } else {
-                after.clone()
-            };
-            *found = with_stale(result);
-            continue;
-        }
         *found = match key.as_str() {
             "next_id" => found.as_u64().max(after.as_u64()).into(),
             "use_count" => added_uses(before, after, found),
-            // One result: the fields belong together. A field only a newer version knows goes too,
-            // because it belonged to the replaced result.
+            // One figure: the fields belong together. A field only a newer version knows goes too,
+            // because it belonged to the replaced figure.
             _ if ["is_user_defined", "vacation_days"]
                 .iter()
                 .any(|field| after.get(field).is_some()) =>
@@ -145,48 +128,6 @@ fn merge_fields(
         };
     }
     theirs
-}
-
-/// Whether `value` is a computed carryover.
-fn is_result(value: &Value) -> bool {
-    value.get("vacation_days").is_some()
-}
-
-const FIRST_WORK_DAY: &str = "/calculated_with/computed_for/first_work_day";
-
-/// Whether `result`, the carryover into the year `into`, belongs to a first work day after the
-/// 1 January before.
-fn is_of_first_work_year(into: &str, result: &Value) -> bool {
-    let day = result.pointer(FIRST_WORK_DAY).and_then(Value::as_str);
-    let year = into.parse::<i32>().map(|into| into - 1);
-    day.zip(year.ok())
-        .is_some_and(|(day, year)| day > format!("{year}-01-01").as_str())
-}
-
-/// Whether `result` counts a whole year because its computer knew no first work day.
-fn is_calculated_without_start(result: &Value) -> bool {
-    let is_adopted = result.get("adopted") == Some(&Value::Bool(true));
-    !is_adopted && result.pointer(FIRST_WORK_DAY) == Some(&Value::Null)
-}
-
-/// `result`, to be calculated again.
-fn with_stale(mut result: Value) -> Value {
-    if let Value::Object(result) = &mut result {
-        result.insert("stale".to_owned(), true.into());
-    }
-    result
-}
-
-/// Whether `result` is to be calculated again and was not in `before`.
-fn is_made_stale(before: Option<&Value>, result: &Value) -> bool {
-    let is_stale = |value: &Value| value.get("stale") == Some(&Value::Bool(true));
-    is_stale(result) && !before.is_some_and(is_stale)
-}
-
-/// Whether the only change to a result is that it is to be calculated again. What it holds does not
-/// matter then: another computer may have calculated or deleted it meanwhile.
-fn is_only_made_stale(before: Option<&Value>, after: &Value) -> bool {
-    is_made_stale(before, after) && before.cloned().map(with_stale).as_ref() == Some(after)
 }
 
 /// Whether the year carryover in the file was typed by the user on another computer and the
@@ -250,13 +191,13 @@ fn seen_of_person(
     for field in fields {
         seen.insert(field.to_owned(), mine.get(field)?.clone());
     }
+    let days = "vacation_days_per_year";
+    if let (Some(known), true) = (mine.get(days), theirs.contains_key(days)) {
+        seen.insert(days.to_owned(), known.clone());
+    }
     let years = |entry: &Map<String, Value>| entry.get("carryover")?.as_object().cloned();
     if let (Some(mut known), Some(found)) = (years(mine), years(theirs)) {
         known.retain(|year, _| found.contains_key(year));
-        // Nobody adopts a stale result: it became stale with this change.
-        for result in known.values_mut().filter_map(Value::as_object_mut) {
-            result.shift_remove("stale");
-        }
         seen.insert("carryover".to_owned(), known.into());
     }
     Some(seen)

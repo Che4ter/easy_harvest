@@ -160,6 +160,9 @@ pub(crate) fn small_input<'a>(example: &str, value: &str) -> TextInput<'a, Messa
 /// The height a row keeps free for [`delete_chip_btn`], also when it has none.
 pub(crate) const DELETE_CHIP_HEIGHT: f32 = 21.0;
 
+/// The width a row keeps free for it, so that what stands before it is in one column.
+pub(crate) const DELETE_CHIP_WIDTH: f32 = 23.0;
+
 /// Small "×" delete button with DANGER hover.
 pub(crate) fn delete_chip_btn(msg: Message) -> Element<'static, Message> {
     control(quiet("×", BODY))

@@ -3,7 +3,6 @@
 use super::people::{assert_figures, on_the_pages};
 use super::second_computer::{arrive, first_computer};
 use super::*;
-use crate::app::harvest_stub::messages;
 use crate::app::pensum::tests::{json, state_of};
 
 const LOADING: &str = "Loading your bookings from Harvest…";
@@ -26,7 +25,7 @@ fn exactly_from(start: Date) -> Vec<(Date, String)> {
 }
 
 fn overtime(app: &EasyHarvest) -> f64 {
-    match &app.setup.preview {
+    match app.preview() {
         Preview::Known(balance) => balance.overtime,
         other => panic!("no balance: {other:?}"),
     }
@@ -359,7 +358,8 @@ fn what_differs_from_until_now_is_named() {
     }
 }
 
-/// A balance of values that have changed since is never shown.
+/// The answer to a request that was replaced is not used. One that is on its way stays right when
+/// other figures are entered meanwhile.
 #[tokio::test]
 async fn a_late_answer_changes_nothing() {
     let (computer, _dir, mut app) = start_page().await;
@@ -371,41 +371,50 @@ async fn a_late_answer_changes_nothing() {
     ] {
         send(&mut app, msg).await;
     }
-    let first = app.update(Message::Setup(SetupMsg::Next));
+    drop(app.update(Message::Setup(SetupMsg::Next)));
+    let late = app.setup.balance.number;
+    let bookings = app.update(Message::Setup(SetupMsg::TryPreview));
     assert_shown(&app, LOADING).await;
     assert!(!app.can_finish());
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!(app.setup.step, Some(SetupStep::Check));
+    let nothing = [(2026, BookedHours::default())];
+    let late = || SetupMsg::Previewed(late, Ok(nothing.clone().into()));
+    send(&mut app, late()).await;
+    assert_eq!(app.preview(), Preview::Loading);
 
-    // It can be left while Harvest does not answer.
-    let late = |number| {
-        SetupMsg::Previewed(
-            number,
-            Ok(Balance {
-                overtime: 99.0,
-                until_now: None,
-                booked_days: 0.0,
-                days_left: 0.0,
-            }),
-        )
-    };
-    let old = app.setup.preview_gen;
     send(&mut app, SetupMsg::Back).await;
     assert_eq!(app.setup.step, Some(SetupStep::Start));
-    send(&mut app, late(old)).await;
-    assert_eq!(app.setup.preview, Preview::Loading);
-
     send(&mut app, SetupMsg::OvertimeChanged("20".into())).await;
-    let second = app.update(Message::Setup(SetupMsg::Next));
-    send(&mut app, late(old)).await;
-    assert_eq!(app.setup.preview, Preview::Loading);
-    for message in messages(first).await {
-        run(&mut app, message).await;
-    }
-    assert_eq!(app.setup.preview, Preview::Loading);
-    finish(&mut app, second).await;
+    drop(app.update(Message::Setup(SetupMsg::Next)));
+    send(&mut app, late()).await;
+    assert_eq!(app.preview(), Preview::Loading);
+    finish(&mut app, bookings).await;
     assert!((overtime(&app) - 20.0).abs() < 1e-6, "{}", overtime(&app));
     assert!(app.can_finish());
+}
+
+/// Another pensum gives another balance from the same bookings.
+#[tokio::test]
+async fn other_numbers_need_no_new_request() {
+    let (computer, _dir, mut app) = start_page().await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    say_before(&mut app, "0", "0").await;
+    assert!(overtime(&app).abs() < 1e-6, "{}", overtime(&app));
+    let asked = computer.years_asked();
+    for msg in [
+        SetupMsg::Back,
+        SetupMsg::Back,
+        SetupMsg::Change,
+        SetupMsg::PensumChanged("50".into()),
+        SetupMsg::FitsMe,
+        SetupMsg::Next,
+    ] {
+        send(&mut app, msg).await;
+    }
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    assert!(overtime(&app) > 900.0, "{}", overtime(&app));
+    assert_eq!(computer.years_asked(), asked);
 }
 
 #[tokio::test]
@@ -417,12 +426,6 @@ async fn without_harvest_the_setup_can_be_finished_all_the_same() {
     assert_shown(&app, text).await;
     assert_eq!(app.notices.text(), None, "said once");
 
-    computer.book(exactly_from(d(2026, 1, 1)));
-    send(&mut app, SetupMsg::TryPreview).await;
-    assert_not_shown(&app, text).await;
-    assert!((overtime(&app) - 12.5).abs() < 1e-6);
-
-    *computer.bookings.lock().unwrap() = Err(503);
     send(&mut app, SetupMsg::Back).await;
     send(&mut app, SetupMsg::Next).await;
     assert_shown(&app, text).await;
@@ -432,6 +435,19 @@ async fn without_harvest_the_setup_can_be_finished_all_the_same() {
         settings_file::read(&dir).unwrap().first_work_day,
         Some(d(2026, 1, 1))
     );
+}
+
+#[tokio::test]
+async fn the_balance_can_be_tried_again() {
+    let (computer, _dir, mut app) = start_page().await;
+    *computer.bookings.lock().unwrap() = Err(503);
+    say_before(&mut app, "12.5", "3").await;
+    let text = "The balance cannot be calculated now: Harvest reports a problem on its side: error 503. You can start anyway.";
+    assert_shown(&app, text).await;
+    computer.book(exactly_from(d(2026, 1, 1)));
+    send(&mut app, SetupMsg::TryPreview).await;
+    assert_not_shown(&app, text).await;
+    assert!((overtime(&app) - 12.5).abs() < 1e-6);
 }
 
 /// The user has not been loaded when the page opens, or that failed.
@@ -473,12 +489,8 @@ async fn nothing_is_written_before_the_last_button_and_then_everything() {
     let own = &json(&dir, HISTORY)["own"];
     assert_eq!(own["initial"], 1.0);
     assert_eq!(own["typed_vacation"]["2026"]["vacation_days"], 3.0);
-    let carried = app.year_inputs(Person::Own, 2026).unwrap().carried;
-    let typed = Carried {
-        vacation_days: 3.0,
-        overtime_hours: 12.5,
-    };
-    assert_eq!(carried, typed);
+    let start = app.year_inputs(Person::Own, 2026).unwrap().start;
+    assert_eq!((start.vacation_days, start.overtime_hours), (3.0, 12.5));
 }
 
 /// The file with the settings cannot be written after the history was: the folder is as before, and
@@ -526,8 +538,8 @@ async fn a_history_that_arrives_during_a_failed_save_stays() {
     arrive(&first, &dir, &[HISTORY]);
     std::fs::create_dir(dir.join("settings.json")).unwrap();
     drop(app.save_setup());
-    let years = &json(&dir, HISTORY)["own"]["carryover"];
-    assert!(years.get("2026").is_some(), "{years:?}");
+    let of_first = json(first.path(), HISTORY)["own"]["initial"].clone();
+    assert_eq!(json(&dir, HISTORY)["own"]["initial"], of_first);
     std::fs::remove_dir(dir.join("settings.json")).unwrap();
     run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
     assert_eq!(app.setup.step, Some(SetupStep::Folder), "more may come");

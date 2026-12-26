@@ -1,16 +1,18 @@
-//! The tasks that count as vacation are chosen or changed after the past years were calculated.
+//! The tasks that count as vacation are chosen or changed when the past years are known already. A
+//! member without vacation tasks of their own has those of the team lead.
 
-use super::extra_vacation::known_by_an_older_version;
-use super::two_computers::push_adjustment;
+use super::two_computers::{another, files};
+use super::typed::type_in_form;
 use super::*;
-use crate::app::carryover_form::BroughtAlong;
+use crate::app::drawn::shown;
 
 /// 25 days are booked on `VACATION` each year; with the wrong task all of them are left.
-pub(super) const NONE_TAKEN: [f64; 4] = [25.0, 50.0, 75.0, 100.0];
-pub(super) const OTHER: i64 = 7;
+const NONE_TAKEN: [f64; 4] = [25.0, 50.0, 75.0, 100.0];
+const ALL_TAKEN: [f64; 4] = [0.0; 4];
+const OTHER: i64 = 7;
 
 /// `who` has only `tasks` as vacation tasks, also in the file.
-pub(super) fn set_tasks(app: &mut EasyHarvest, dir: &Path, who: Person, tasks: &[i64]) {
+pub(super) fn set_tasks(app: &mut EasyHarvest, who: Person, tasks: &[i64]) {
     match who {
         Person::Own => {
             app.settings.holiday_task_ids = tasks.to_vec();
@@ -19,173 +21,161 @@ pub(super) fn set_tasks(app: &mut EasyHarvest, dir: &Path, who: Person, tasks: &
         Person::Member(id) => {
             let member = app.team_settings.member_mut(id).unwrap();
             member.holiday_task_ids = tasks.to_vec();
-            app.team_settings.save(dir).unwrap();
+            assert!(app.save_team_or_warn());
         }
     }
 }
 
-pub(super) async fn calculated(dir: &Path, tasks: &[i64]) -> EasyHarvest {
-    let full_time = Pensum::constant(pct(100.0));
-    let (url, _) =
-        stub(move |request, _| entry_list(&worked(&full_time, asked(request).1, 1.0, 25)));
+/// Everyone since 2021 with `tasks` and all years loaded.
+async fn with_tasks(dir: &Path, tasks: &[i64]) -> EasyHarvest {
+    let (url, _) = one_hour_more(25);
     let mut app = app(dir, &url, 2021);
+    app.change_history(|_| {}).unwrap();
     for who in BOTH {
-        set_tasks(&mut app, dir, who, tasks);
-        calculate(&mut app, who).await;
+        set_tasks(&mut app, who, tasks);
     }
+    load_years(&mut app).await;
     app
 }
 
-/// A second app on the folder of `app`.
-pub(super) fn another(app: &EasyHarvest) -> EasyHarvest {
-    let mut other = EasyHarvest::test_instance(&app.settings.data_dir);
-    other.client = app.client.clone();
-    other.harvest_user_id = app.harvest_user_id;
-    other.settings = app.settings.clone();
-    other.settings_seen = app.settings_seen.clone();
-    other.reload_history();
-    other
-}
-
 #[track_caller]
-pub(super) fn assert_left(app: &EasyHarvest, who: Person, expected: [f64; 4]) {
-    let found = [2022, 2023, 2024, 2025]
-        .map(|year| app.year_inputs(who, year).unwrap().carried.vacation_days);
+fn assert_left(app: &EasyHarvest, who: Person, expected: [f64; 4]) {
+    let found = carried(app, who).map(|(days, _)| days);
     let mut pairs = found.iter().zip(&expected);
     assert!(pairs.all(|(a, b)| is_same(*a, *b)), "{who:?}: {found:?}");
-    assert_eq!(outdated_from(app, who), None, "{who:?}");
 }
 
-pub(super) fn toggle(app: &mut EasyHarvest, task: i64) -> Task<Message> {
-    app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(task)))
+pub(super) fn toggle(app: &mut EasyHarvest, task: i64) {
+    drop(app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(task))));
 }
 
 #[tokio::test]
-async fn choosing_the_task_calculates_the_past_years_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = calculated(dir.path(), &[]).await;
-    set_tasks(&mut app, dir.path(), SAM, &[OTHER]);
-    calculate(&mut app, SAM).await;
-    assert_left(&app, Person::Own, NONE_TAKEN);
-    let job = toggle(&mut app, VACATION);
-    assert!(app.is_carryover_updating(Person::Own));
-    finish(&mut app, job).await;
-    assert_left(&app, Person::Own, [0.0; 4]);
-    // Sam has tasks of his own.
-    assert_left(&app, SAM, NONE_TAKEN);
-
-    let job = toggle(&mut app, VACATION);
-    finish(&mut app, job).await;
-    assert_left(&app, Person::Own, NONE_TAKEN);
+async fn choosing_the_task_counts_in_the_past_years() {
+    for tasks_of_sam in [&[][..], &[OTHER]] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = with_tasks(dir.path(), &[]).await;
+        set_tasks(&mut app, SAM, tasks_of_sam);
+        for expected in [ALL_TAKEN, NONE_TAKEN, ALL_TAKEN] {
+            toggle(&mut app, VACATION);
+            assert_left(&app, Person::Own, expected);
+            let of_sam = if tasks_of_sam.is_empty() {
+                expected
+            } else {
+                NONE_TAKEN
+            };
+            assert_left(&app, SAM, of_sam);
+        }
+    }
 }
 
-/// Without a result there is nothing to correct, and a typed one stays.
 #[tokio::test]
 async fn choosing_the_task_leaves_a_typed_carryover_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = calculated(dir.path(), &[]).await;
-    let typed = BroughtAlong {
-        year: 2024,
-        vacation_days: 1.0,
-        overtime_hours: 0.0,
-    };
-    drop(app.save_typed_carryover(&typed));
-    calculate(&mut app, Person::Own).await;
-    let job = toggle(&mut app, VACATION);
-    finish(&mut app, job).await;
+    let mut app = with_tasks(dir.path(), &[]).await;
+    type_in_form(&mut app, 2024, "1", "0");
+    toggle(&mut app, VACATION);
     assert_left(&app, Person::Own, [0.0, 0.0, 1.0, 1.0]);
 }
 
-/// The other computer has v1.13.0, or was closed before its job.
+/// Also from v1.13.0, at the next look and at the start.
 #[tokio::test]
-async fn tasks_changed_on_another_computer_are_found_at_the_next_look() {
+async fn tasks_changed_on_another_computer_count_when_their_file_arrives() {
     for who in BOTH {
         let dir = tempfile::tempdir().unwrap();
-        let mut here = calculated(dir.path(), &[OTHER]).await;
-        let mut there = another(&here);
-        set_tasks(&mut there, dir.path(), who, &[OTHER, VACATION]);
-        let look = here.follow_other_computers_on_page();
-        finish(&mut here, look).await;
-        assert_left(&here, who, [0.0; 4]);
-
-        // The one that made the change does not calculate them once more.
-        let number = there.carryover_jobs.last_number;
-        let look = there.follow_other_computers_on_page();
-        finish(&mut there, look).await;
-        assert_left(&there, who, [0.0; 4]);
-        assert_eq!(there.carryover_jobs.last_number, number, "{who:?}");
-    }
-}
-
-#[tokio::test]
-async fn tasks_changed_by_another_version_are_found_at_the_start() {
-    for who in BOTH {
-        let dir = tempfile::tempdir().unwrap();
-        let app = calculated(dir.path(), &[]).await;
-        let mut there = another(&app);
-        set_tasks(&mut there, dir.path(), who, &[VACATION]);
-        let mut restarted = another(&there);
-        assert_eq!(outdated_from(&restarted, who), Some(2021));
-        calculate(&mut restarted, who).await;
-        assert_left(&restarted, who, [0.0; 4]);
-    }
-}
-
-#[tokio::test]
-async fn tasks_changed_there_during_a_job_are_counted() {
-    for who in BOTH {
-        let dir = tempfile::tempdir().unwrap();
-        let mut here = calculated(dir.path(), &[]).await;
-        let mut there = another(&here);
-        change(&mut here, who, |person| {
-            stale_from(person, Some(2021));
-        });
-        let job = here.start_carryover_job(who);
-        let answers = messages(job).await;
-        set_tasks(&mut there, dir.path(), who, &[VACATION]);
-        for answer in answers {
-            run(&mut here, answer).await;
+        let mut here = with_tasks(dir.path(), &[OTHER]).await;
+        let mut there = another(&here).await;
+        for (tasks, expected) in [
+            (&[OTHER, VACATION][..], ALL_TAKEN),
+            (&[OTHER], NONE_TAKEN),
+            (&[VACATION], ALL_TAKEN),
+        ] {
+            set_tasks(&mut there, who, tasks);
+            let before = files(dir.path());
+            look(&mut here).await;
+            for app in [&here, &another(&there).await] {
+                assert_left(app, who, expected);
+            }
+            assert_eq!(files(dir.path()), before, "nothing is written");
         }
-        assert_left(&here, who, [0.0; 4]);
     }
 }
 
-/// The settings are only read for the job.
 #[tokio::test]
-async fn a_job_counts_the_tasks_of_another_computer() {
+async fn past_years_follow_when_the_member_gets_own_tasks_and_loses_them() {
     let dir = tempfile::tempdir().unwrap();
-    let mut here = calculated(dir.path(), &[]).await;
-    let mut there = another(&here);
-    drop(toggle(&mut there, VACATION));
-    assert_eq!(outdated_from(&there, Person::Own), Some(2021));
-    here.take_over_history().unwrap();
-    calculate(&mut here, Person::Own).await;
-    assert_left(&here, Person::Own, [0.0; 4]);
+    let mut here = with_tasks(dir.path(), &[VACATION]).await;
+    let mut there = another(&here).await;
+    for (tasks, expected) in [
+        (&[][..], ALL_TAKEN),
+        (&[OTHER][..], NONE_TAKEN),
+        (&[][..], ALL_TAKEN),
+    ] {
+        set_tasks(&mut there, SAM, tasks);
+        look(&mut here).await;
+        assert_left(&here, SAM, expected);
+        assert_left(&here, Person::Own, ALL_TAKEN);
+    }
 }
 
-/// v1.13.0 calculated them with the tasks and adjustments of its files.
+// ── A member without own tasks ───────────────────────────────────────────────
+
+/// On the Team page and on the vacation page of the lead who views them.
 #[tokio::test]
-async fn adopted_figures_stay_until_the_tasks_change() {
+async fn vacation_of_this_year_counts_for_a_member_without_own_tasks() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = known_by_an_older_version(dir.path(), NOBODY);
-    app.save_settings().unwrap();
-    for who in BOTH {
-        push_adjustment(&mut app, dir.path(), who, 2022);
-    }
-    app.reload_history();
-    for start in ["first", "second"] {
-        for who in BOTH {
-            assert_left(&app, who, [1.0; 4]);
-            assert!(stored(&app, who).carryover[&2023].adopted);
+    let (url, _) = stub(|_, _| entry_list(&[entry_json(1, "2025-01-10", 8.2, VACATION, false)]));
+    let mut app = app(dir.path(), &url, 2025);
+    app.team_settings.members[0].holiday_task_ids.clear();
+    app.vacation.year = 2025;
+    run(&mut app, Message::Team(TeamMsg::Refresh)).await;
+    let Load::Loaded(card) = app.member_figures(9) else {
+        panic!("not loaded");
+    };
+    let taken = card.vacation.days_taken;
+    assert!((taken - 1.0).abs() < 1e-9, "{taken}");
+
+    run(&mut app, Message::Team(TeamMsg::ImpersonationStart(9))).await;
+    app.page = Page::Vacation;
+    let Load::Loaded(page) = app.vacation_summary() else {
+        panic!("not loaded");
+    };
+    assert!((page.used_days - 1.0).abs() < 1e-9, "{page:?}");
+    let texts = shown(&app).await;
+    assert!(texts.iter().any(|text| text == "10 Jan"), "{texts:?}");
+}
+
+#[test]
+fn a_member_with_own_tasks_keeps_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path(), NOBODY, 2021);
+    set_tasks(&mut app, SAM, &[OTHER]);
+    let inputs = app.year_inputs(SAM, 2021).unwrap();
+    assert_eq!(inputs.vacation_tasks, [OTHER]);
+}
+
+/// As a real start does it: with every file read. Only "Recalculate All" replaces them.
+#[tokio::test]
+async fn figures_of_an_older_version_stay_bit_for_bit_whatever_the_tasks() {
+    let url = late_files::harvest();
+    let dir = late_files::old_folder_without_tasks_of_sam(&url);
+    let assert_kept = |app: &EasyHarvest, what: &str| {
+        for year in 2022..=2025 {
+            let entry = &old_field(app, SAM)[&year];
+            let found = (entry.holiday_hours, entry.overtime_hours);
+            let expected = (6.56_f64 * 3.0, f64::from(year - 2000));
+            assert_eq!(found.0.to_bits(), expected.0.to_bits(), "{what} {year}");
+            assert_eq!(found.1.to_bits(), expected.1.to_bits(), "{what} {year}");
         }
-        let number = app.carryover_jobs.last_number;
-        drop(app.follow_other_computers_on_page());
-        assert_eq!(app.carryover_jobs.last_number, number, "{start}");
-        app = another(&app);
-    }
-    for who in BOTH {
-        set_tasks(&mut app, dir.path(), who, &[]);
-        drop(app.start_carryover_job(who));
-        assert_eq!(outdated_from(&app, who), Some(2021), "{who:?}");
-    }
+        assert_left(app, SAM, [3.0; 4]);
+    };
+    drop(late_files::started(dir.path(), &url, d(2025, 1, 15)).await);
+    let mut app = late_files::started(dir.path(), &url, d(2025, 1, 15)).await;
+    assert_kept(&app, "second start");
+    toggle(&mut app, VACATION);
+    assert_kept(&app, "another task");
+    toggle(&mut app, VACATION);
+    run(&mut app, Message::Team(TeamMsg::CarryoverReset(9))).await;
+    // 20 of the 25 days are taken each year, until 2022 with the hours of 100 %, which are 25 days at
+    // the 80 % that count here.
+    assert_left(&app, SAM, [0.0, 0.0, 5.0, 10.0]);
 }

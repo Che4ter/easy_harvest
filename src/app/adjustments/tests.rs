@@ -1,12 +1,12 @@
 //! The adjustments of the overtime, of the user and of the members of the team.
 
 use super::super::harvest_stub::{
-    NOBODY, connected, messages, numbers_of, show_overtime_of, type_adjustment,
+    NOBODY, connected, numbers_of, show_overtime_of, type_adjustment,
 };
 use super::super::pensum::tests::{HISTORY, d, json, old_folder, read, started_on, state_of};
 use super::super::setup::SetupReason;
 use super::super::tests::team_member;
-use super::super::{AccountRequest, Clock, NavMsg, Page, PensumMsg, SetupStep};
+use super::super::{AccountRequest, Clock, Message, NavMsg, Page, PensumMsg, SetupStep};
 use super::*;
 use easy_harvest_core::time::{Time, Zone};
 use std::path::Path;
@@ -81,26 +81,20 @@ struct Outcome {
     is_saved: bool,
     /// What the banner says.
     line: Option<&'static str>,
-    /// Whether the overtime of the person is read again.
-    is_read_again: bool,
-    /// Whether the history says that the years after it are to be calculated again, and they are.
-    follows: bool,
 }
 
 const NOTHING: Outcome = Outcome {
     is_saved: false,
     line: None,
-    is_read_again: false,
-    follows: false,
 };
 const DONE: Outcome = Outcome {
     is_saved: true,
-    is_read_again: true,
     ..NOTHING
 };
-const DONE_WITH_YEARS: Outcome = Outcome {
-    follows: true,
-    ..DONE
+/// The figure into 2025 was taken over from an older version and does not count it.
+const DONE_BEFORE: Outcome = Outcome {
+    is_saved: true,
+    line: Some("Your change"),
 };
 
 const fn failed(line: &'static str) -> Outcome {
@@ -112,7 +106,6 @@ const fn failed(line: &'static str) -> Outcome {
 
 const NOT_OWN: Outcome = failed("Failed to save adjustments");
 const NOT_TEAM: Outcome = failed("Failed to save team settings");
-const NOT_HISTORY: Outcome = failed("Failed to save the pensum history");
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Action {
@@ -122,40 +115,35 @@ enum Action {
 
 /// The file of the person or the pensum history cannot be written: a folder has its name. For a
 /// member only an adjustment of this year can be saved.
-#[tokio::test]
-async fn an_adjustment_is_saved_with_all_that_follows_or_nothing_is() {
+#[test]
+fn an_adjustment_is_saved_with_all_that_follows_or_nothing_is() {
     use Action::{Delete, Save};
     let cases = [
         // With all files, without that of the person, without the history.
         (Person::Own, Save, 2025, [DONE, NOT_OWN, DONE]),
-        (
-            Person::Own,
-            Save,
-            2024,
-            [DONE_WITH_YEARS, NOT_OWN, NOT_HISTORY],
-        ),
+        (Person::Own, Save, 2024, [DONE_BEFORE, NOT_OWN, DONE_BEFORE]),
         (Person::Own, Delete, 2025, [DONE, NOT_OWN, DONE]),
         (
             Person::Own,
             Delete,
             2024,
-            [DONE_WITH_YEARS, NOT_OWN, NOT_HISTORY],
+            [DONE_BEFORE, NOT_OWN, DONE_BEFORE],
         ),
         (SAM, Save, 2025, [DONE, NOT_TEAM, DONE]),
         (SAM, Save, 2024, [NOTHING; 3]),
         (SAM, Delete, 2025, [DONE, NOT_TEAM, DONE]),
-        (SAM, Delete, 2024, [DONE_WITH_YEARS, NOT_TEAM, NOT_HISTORY]),
+        (SAM, Delete, 2024, [DONE_BEFORE, NOT_TEAM, DONE_BEFORE]),
     ];
     for (who, action, year, outcomes) in cases {
         let file = if who == SAM { TEAM_FILE } else { OWN_FILE };
         for (locked, outcome) in [None, Some(file), Some(HISTORY)].into_iter().zip(outcomes) {
             let what = format!("{who:?} {action:?} {year}, locked: {locked:?}");
-            assert_outcome((who, action, year), locked, outcome, &what).await;
+            assert_outcome((who, action, year), locked, outcome, &what);
         }
     }
 }
 
-async fn assert_outcome(
+fn assert_outcome(
     (who, action, year): (Person, Action, i32),
     locked: Option<&str>,
     outcome: Outcome,
@@ -181,10 +169,10 @@ async fn assert_outcome(
         (dir.join(name), contents)
     });
     // `update` would look for the team first and find a folder.
-    let task = app.handle(match action {
+    drop(app.handle(match action {
         Action::Save => save(who),
         Action::Delete => delete(who, cake_of(year)),
-    });
+    }));
     if let Some((file, contents)) = contents {
         std::fs::remove_dir(&file).unwrap();
         std::fs::write(&file, contents).unwrap();
@@ -215,9 +203,7 @@ async fn assert_outcome(
         }
     }
 
-    assert_eq!(app.is_carryover_updating(who), outcome.follows, "{what}");
-    let is_same = read(dir, HISTORY) == history;
-    assert_eq!(is_same, !outcome.follows, "{what}");
+    assert_eq!(read(dir, HISTORY), history, "{what}");
 
     for person in [Person::Own, SAM] {
         let closes = person == who && action == Action::Save && outcome.is_saved;
@@ -231,34 +217,22 @@ async fn assert_outcome(
         assert_eq!(error, expected, "{what}: {person:?}");
     }
 
-    for message in messages(task).await {
-        if matches!(message, Message::Stats(_) | Message::Team(_)) {
-            drop(app.handle(message));
-        }
-    }
-    let after = numbers_of(&app, requests);
-    let is_read_again = [0, 1].map(|request| after[request] > before[request]);
-    let expected = [Person::Own, SAM].map(|person| person == who && outcome.is_read_again);
-    assert_eq!(is_read_again, expected, "{what}");
+    assert_eq!(
+        numbers_of(&app, requests),
+        before,
+        "{what}: nothing is read"
+    );
 }
 
 /// Another computer deleted it meanwhile; the question about it closes by itself.
-#[tokio::test]
-async fn deleting_an_adjustment_that_is_gone_only_reads_the_figures_again() {
-    for (who, loads) in [
-        (Person::Own, AccountRequest::Overtime),
-        (SAM, AccountRequest::Member(9)),
-    ] {
+#[test]
+fn deleting_an_adjustment_that_is_gone_changes_nothing() {
+    for who in [Person::Own, SAM] {
         let dir = old_folder();
         let dir = dir.path();
         let mut app = both_with_cake(dir, 2025);
         let files = state_of(dir);
-        let before = numbers_of(&app, [loads]);
-        let task = app.update(delete(who, 7));
-        for message in messages(task).await {
-            drop(app.update(message));
-        }
-        assert!(numbers_of(&app, [loads]) > before, "{who:?}");
+        drop(app.update(delete(who, 7)));
         assert_eq!(state_of(dir), files, "{who:?}");
         assert_eq!(app.notices.text(), None, "{who:?}");
     }

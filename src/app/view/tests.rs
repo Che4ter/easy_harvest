@@ -184,7 +184,7 @@ fn with_entries(dir: &std::path::Path, days: &[&str]) -> EasyHarvest {
         .map(|(id, day)| entry(id, day, 8.2, 99, false));
     app.vacation.entries = entries.collect();
     app.entries = app.vacation.entries.clone();
-    app.recompute_vacation_summary();
+    app.vacation.is_loaded = true;
     app
 }
 

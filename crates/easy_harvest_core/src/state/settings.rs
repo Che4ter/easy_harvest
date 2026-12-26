@@ -112,11 +112,6 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub midnight_split_since: Option<Date>,
 
-    /// The day year carryovers of zero were removed to be calculated again: versions before 1.14
-    /// stored a zero when the request for a year failed. Written once; absent until then.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub zero_carryovers_checked: Option<Date>,
-
     /// The day this version noted that `pensum_history.json` exists; from then on a missing file
     /// is noticed. Versions before 1.14 drop it when they save, and the next save here notes it
     /// again. Absent from the file while unset, so files written before stay unchanged.
@@ -160,7 +155,6 @@ impl Settings {
             harvest_web_address: None,
             update_channel: UpdateChannel::Stable,
             midnight_split_since: None,
-            zero_carryovers_checked: None,
             pensum_history_since: None,
             autostart: false,
         }

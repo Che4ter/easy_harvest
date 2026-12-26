@@ -5,7 +5,10 @@ use iced::{Alignment, Color, Element, Length};
 
 use super::adjustment_view::year_section;
 use super::amount::balance_color;
-use super::kit::{amount, body, caption, card, muted, refresh_btn, section_heading, year_switch};
+use super::carryover_view::{LOADING_YEARS, years_missing};
+use super::kit::{
+    Ground, amount, body, caption, card, muted, refresh_btn, section_heading, year_switch,
+};
 use super::theme::{
     FONT_REGULAR, FONT_SEMIBOLD, PAGE_PADDING_END, SECTION_GAP, TEXT_MUTED, TEXT_PRIMARY,
     with_alpha,
@@ -13,23 +16,31 @@ use super::theme::{
 use crate::app::{AdjustmentList, Load, Message, StatsMsg};
 use easy_harvest_core::stats::{MonthSummary, YearBalance, YearOverview};
 
-/// `notes` say what is wrong with the figures below them. The year is that of `adjustments`.
+/// `note` says what is wrong with the figures below it. The year is that of `adjustments`.
 pub(crate) fn view<'a>(
-    overtime: Load<&'a YearOverview>,
-    notes: [Option<Element<'a, Message>>; 2],
+    overtime: Load<YearOverview>,
+    note: Option<Element<'a, Message>>,
     adjustments: AdjustmentList<'a>,
 ) -> Element<'a, Message> {
     let year = adjustments.year;
     let is_loading = matches!(overtime, Load::Loading);
-    let figures: Element<Message> = match overtime {
-        Load::Loading => container(muted("Loading overtime…"))
+    let loading = |hint| -> Element<Message> {
+        container(muted(hint))
             .center_x(Length::Fill)
             .padding([60, 0])
-            .into(),
-        Load::NotLoaded => figures_of(notes, empty_card("Overtime Balance", "Not loaded."), None),
+            .into()
+    };
+    let figures: Element<Message> = match overtime {
+        Load::Loading => loading("Loading overtime…"),
+        Load::LoadingYears => loading(LOADING_YEARS),
+        Load::NotLoaded => figures_of(note, empty_card(muted("Not loaded.").into()), None),
+        Load::YearsMissing => {
+            let refresh = Message::Stats(StatsMsg::Refresh);
+            figures_of(note, empty_card(years_missing(refresh, Ground::Card)), None)
+        }
         Load::Loaded(figures) => {
             let balance_card = build_balance_card(&figures.balance, year);
-            figures_of(notes, balance_card, build_monthly_breakdown(figures))
+            figures_of(note, balance_card, build_monthly_breakdown(&figures))
         }
     };
     // The adjustments stay in their place while the overtime is read, so the form stays as typed.
@@ -57,20 +68,19 @@ pub(crate) fn view<'a>(
         .into()
 }
 
-/// What an answer says, below the notes about it. One part: what comes with an answer must not
+/// What an answer says, below the note about it. One part: what comes with an answer must not
 /// move the form of the adjustments.
 fn figures_of<'a>(
-    notes: [Option<Element<'a, Message>>; 2],
+    note: Option<Element<'a, Message>>,
     balance_card: Element<'a, Message>,
     monthly_section: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let [outdated, empty_years] = notes;
-    column![outdated, empty_years, balance_card, monthly_section]
+    column![note, balance_card, monthly_section]
         .spacing(SECTION_GAP)
         .into()
 }
 
-fn build_balance_card(bal: &YearBalance, year: i32) -> Element<'_, Message> {
+fn build_balance_card<'a>(bal: &YearBalance, year: i32) -> Element<'a, Message> {
     let mut rows = vec![
         stat_row_owned(
             "Hours booked",
@@ -103,7 +113,7 @@ fn build_balance_card(bal: &YearBalance, year: i32) -> Element<'_, Message> {
     stat_card(format!("{year} Overtime Balance"), rows)
 }
 
-fn build_monthly_breakdown(figures: &YearOverview) -> Option<Element<'_, Message>> {
+fn build_monthly_breakdown<'a>(figures: &YearOverview) -> Option<Element<'a, Message>> {
     let header = breakdown_header();
 
     let rows: Vec<Element<Message>> = figures
@@ -172,8 +182,9 @@ fn stat_card(title: String, rows: Vec<Element<'_, Message>>) -> Element<'_, Mess
     card(column![section_heading(title), column(rows).spacing(10)].spacing(SECTION_GAP)).into()
 }
 
-fn empty_card<'a>(title: &'a str, hint: &'a str) -> Element<'a, Message> {
-    card(column![section_heading(title).color(TEXT_MUTED), muted(hint)].spacing(SECTION_GAP)).into()
+fn empty_card(hint: Element<'_, Message>) -> Element<'_, Message> {
+    let title = section_heading("Overtime Balance").color(TEXT_MUTED);
+    card(column![title, hint].spacing(SECTION_GAP)).into()
 }
 
 /// Hours that count for or against the user, as this page shows them.

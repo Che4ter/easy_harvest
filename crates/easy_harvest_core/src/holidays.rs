@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::pensum::WorkHours;
-use crate::state::pensum_history::{Carried, ComputedCarryover};
+use crate::state::pensum_history::Carried;
 use crate::time::Date;
 
 // ---------------------------------------------------------------------------
@@ -25,24 +25,14 @@ pub struct YearCarryover {
     #[serde(default)]
     pub overtime_hours: f64,
     /// True when the user manually entered this entry via the Settings UI.
-    /// The others are copies of the computed carryover for versions before 1.14, which is kept
-    /// in `pensum_history.json`; a Reset clears them while preserving manual overrides.
+    /// The others were calculated by a version before 1.14.
     #[serde(default)]
     pub is_user_defined: bool,
 }
 
 impl YearCarryover {
-    /// The entry that carries what was `computed` into `year`, its vacation in the hours of
-    /// 1 January: the opposite of [`YearCarryover::vacation_days`].
-    pub fn of_computed(year: i32, computed: &ComputedCarryover, hours: &WorkHours) -> Self {
-        Self {
-            is_user_defined: false,
-            ..Self::typed(year, computed.into(), hours)
-        }
-    }
-
-    /// The entry for what the user typed for the start of `year`, its vacation in the hours of
-    /// 1 January. No calculation replaces it.
+    /// The entry that carries what was `typed` into `year`, its vacation in the hours of 1 January:
+    /// the opposite of [`YearCarryover::vacation_days`].
     pub fn typed(year: i32, typed: Carried, hours: &WorkHours) -> Self {
         let daily = Date::new(year, 1, 1).map_or(0.0, |start| hours.daily_hours(start));
         Self {
@@ -222,13 +212,9 @@ mod tests {
 
     #[test]
     fn carried_days_stay_the_same_whenever_the_pensum_changes() {
-        let computed = ComputedCarryover {
+        let typed = Carried {
             vacation_days: 10.0,
             overtime_hours: 12.0,
-            adopted: false,
-            vacation_days_per_year: None,
-            stale: false,
-            calculated_with: None,
         };
         // In the year before, on the day the days are carried over, and after it.
         for (change, stored) in [
@@ -237,7 +223,7 @@ mod tests {
             (Date::new(2027, 1, 2), 82.0),
         ] {
             let hours = reduced_from(change.unwrap());
-            let entry = YearCarryover::of_computed(2027, &computed, &hours);
+            let entry = YearCarryover::typed(2027, typed, &hours);
             assert_eq!(entry.overtime_hours, 12.0);
             assert!((entry.holiday_hours - stored).abs() < 1e-9, "{entry:?}");
             let days = entry.vacation_days(2027, &hours);

@@ -4,7 +4,6 @@
 use super::form::{act, fill};
 use super::other_computer::two_computers;
 use super::*;
-use crate::app::carryover_form::BroughtAlong;
 
 /// Runs `action` while the file `name` can neither be read nor written.
 fn while_locked<T>(dir: &Path, name: &str, action: impl FnOnce() -> T) -> T {
@@ -26,12 +25,17 @@ fn plan_on(computer: &mut EasyHarvest, who: Person) {
     assert!(computer.pensum.edit.is_none(), "saved");
 }
 
-/// The history is as `planned` in the file and here.
-fn assert_history(dir: &Path, here: &EasyHarvest, planned: &[u8]) {
+/// The history is as `planned` in the file. Here it is as it was `before` the action or as in the
+/// file, without a trace of what was not saved, and as in the file after the next look at it.
+#[track_caller]
+fn assert_history(dir: &Path, here: &mut EasyHarvest, planned: &[u8], before: &PensumHistory) {
     let planned: serde_json::Value = serde_json::from_slice(planned).unwrap();
     assert_eq!(json(dir, HISTORY), planned);
-    let known = easy_harvest_store::pensum_history::load(dir).0;
-    assert_eq!(here.history_now(), *known);
+    let in_file = easy_harvest_store::pensum_history::load(dir).0;
+    let now = here.history_now();
+    assert!(now == *before || now == *in_file, "{now:?}");
+    here.follow_other_computers();
+    assert_eq!(here.history_now(), *in_file);
 }
 
 fn save_profile(app: &mut EasyHarvest, first_work_day: &str) {
@@ -45,51 +49,36 @@ fn a_profile_that_was_not_saved_leaves_what_another_computer_planned() {
     let (dir, mut here, mut there) = two_computers();
     plan_on(&mut there, Person::Own);
     let planned = read(dir.path(), HISTORY);
+    let before = here.history_now();
     while_locked(dir.path(), "settings.json", || {
         save_profile(&mut here, "01.06.2024");
     });
-    assert_history(dir.path(), &here, &planned);
+    assert_history(dir.path(), &mut here, &planned, &before);
     assert_eq!(here.settings.first_work_day, Some(d(2023, 3, 1)));
 }
 
-/// The year after it was calculated from 1 January and gets the note of the new day at once.
-#[test]
-fn the_first_start_day_that_was_not_saved_is_in_no_result() {
-    let dir = old_folder();
-    edit(dir.path(), "settings.json", |settings| {
-        settings.as_object_mut().unwrap().remove("first_work_day");
-    });
-    drop(started(dir.path()));
-    edit(dir.path(), HISTORY, |history| {
-        let result = &mut history["own"]["carryover"]["2025"];
-        result["adopted"] = false.into();
-        let of = &result["calculated_with"]["computed_for"];
-        assert_eq!(of["first_work_day"], serde_json::Value::Null);
-    });
-    let mut app = started(dir.path());
-    let before = read(dir.path(), HISTORY);
-    while_locked(dir.path(), "settings.json", || {
-        save_profile(&mut app, "01.06.2024");
-    });
-    assert_history(dir.path(), &app, &before);
+/// Types `days` for 2024 in the form and one hour, the second press on "Save" included.
+fn type_days(app: &mut EasyHarvest, days: &str) {
+    let form = &mut app.settings_form;
+    form.carryover_year_input = "2024".into();
+    form.carryover_holiday_input = days.into();
+    form.carryover_overtime_input = "1".into();
+    form.carryover_overwrite_confirm = Some(2024);
+    send(app, Message::Settings(SettingsMsg::CarryoverSave));
 }
 
-/// The years after a typed one are to be calculated again only once the entry is saved.
 #[test]
 fn a_typed_carryover_that_was_not_saved_leaves_every_figure_of_both_computers() {
     let (dir, mut here, mut there) = two_computers();
     plan_on(&mut there, Person::Own);
-    let typed = |vacation_days| BroughtAlong {
-        year: 2024,
-        vacation_days,
-        overtime_hours: 1.0,
-    };
-    drop(there.save_typed_carryover(&typed(7.0)).unwrap());
+    type_days(&mut there, "7");
     let planned = read(dir.path(), HISTORY);
+    let before = here.history_now();
     while_locked(dir.path(), "settings.json", || {
-        here.save_typed_carryover(&typed(4.0)).unwrap_err();
+        type_days(&mut here, "4");
     });
-    assert_history(dir.path(), &here, &planned);
+    assert!(here.settings_form.carryover_error.is_some());
+    assert_history(dir.path(), &mut here, &planned, &before);
 }
 
 /// The other computer has added Chell and knows her pensum; its team file is not looked at here.
@@ -104,31 +93,14 @@ fn a_member_who_was_not_added_keeps_the_pensum_of_another_computer() {
     add(&mut there);
     plan_on(&mut there, Person::Member(10));
     let planned = read(dir.path(), HISTORY);
+    let before = here.history_now();
     while_locked(dir.path(), "team_settings.json", || add(&mut here));
     assert!(here.notices.text().is_some());
     assert!(here.team_settings.member(10).is_none());
-    assert_history(dir.path(), &here, &planned);
+    assert_history(dir.path(), &mut here, &planned, &before);
 }
 
-/// The figure into 2025 was taken over: only a saved entry for 2024 has it calculated again.
-#[test]
-fn a_typed_carryover_that_was_not_saved_leaves_the_year_after_it() {
-    let dir = old_folder();
-    drop(started(dir.path()));
-    let mut app = started(dir.path());
-    let before = read(dir.path(), HISTORY);
-    while_locked(dir.path(), "settings.json", || {
-        let typed = BroughtAlong {
-            year: 2024,
-            vacation_days: 4.0,
-            overtime_hours: 1.0,
-        };
-        app.save_typed_carryover(&typed).unwrap_err();
-    });
-    assert_history(dir.path(), &app, &before);
-}
-
-/// A calculated year of the user, a typed one and one of a member.
+/// One of the user that was taken over, a typed one and one of a member.
 #[test]
 fn a_carryover_whose_deletion_was_not_saved_stays_everywhere() {
     for (who, year, name) in [
@@ -139,24 +111,25 @@ fn a_carryover_whose_deletion_was_not_saved_stays_everywhere() {
         let (dir, mut here, mut there) = two_computers();
         plan_on(&mut there, who);
         let planned = read(dir.path(), HISTORY);
-        let carryover = |app: &EasyHarvest| {
-            let (_, old) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
-            old.clone()
+        let before = here.history_now();
+        let carryover = |app: &EasyHarvest| match who {
+            Person::Own => app.settings.carryover.clone(),
+            Person::Member(id) => app.team_settings.member(id).unwrap().carryover.clone(),
         };
-        let before = carryover(&here);
-        assert!(before.contains_key(&year));
+        let old = carryover(&here);
+        assert!(old.contains_key(&year));
         while_locked(dir.path(), name, || {
-            drop(here.on_carryover_delete(who, year));
+            here.on_carryover_delete(who, year);
         });
         let told = here.notices.text().unwrap();
         assert!(told.contains("Failed to save "), "{told}");
-        assert_eq!(carryover(&here), before, "{who:?} {year}");
-        assert_history(dir.path(), &here, &planned);
-        assert_eq!(carryover(&started(dir.path())), before, "{who:?} {year}");
+        assert_eq!(carryover(&here), old, "{who:?} {year}");
+        assert_history(dir.path(), &mut here, &planned, &before);
+        assert_eq!(carryover(&started(dir.path())), old, "{who:?} {year}");
 
-        drop(here.on_carryover_delete(who, year));
+        here.on_carryover_delete(who, year);
         let left = carryover(&started(dir.path()));
-        assert_ne!(left.get(&year), before.get(&year), "{who:?} {year}");
+        assert_ne!(left.get(&year), old.get(&year), "{who:?} {year}");
     }
 }
 
@@ -165,60 +138,71 @@ fn a_start_day_of_a_member_that_was_not_saved_stays_only_in_its_field() {
     let (dir, mut here, mut there) = two_computers();
     plan_on(&mut there, SAM);
     let planned = read(dir.path(), HISTORY);
+    let before = here.history_now();
     let typed = TeamMsg::FirstWorkDayInputChanged(9, "01.03.2024".into());
     send(&mut here, Message::Team(typed));
     let sam = |app: &EasyHarvest| app.team_settings.member(9).unwrap().clone();
-    let before = sam(&here);
+    let old = sam(&here);
     while_locked(dir.path(), "team_settings.json", || {
         send(&mut here, Message::Team(TeamMsg::FirstWorkDaySave(9)));
     });
     let told = here.notices.text().unwrap();
     assert!(told.contains("Failed to save team settings"), "{told}");
-    assert_eq!(sam(&here).first_work_day, before.first_work_day);
-    assert_eq!(sam(&here).carryover, before.carryover);
+    assert_eq!(sam(&here).first_work_day, old.first_work_day);
+    assert_eq!(sam(&here).carryover, old.carryover);
     let field = here.team.first_work_day_inputs.get(&9);
     assert_eq!(field.map(String::as_str), Some("01.03.2024"));
-    assert_history(dir.path(), &here, &planned);
+    assert_history(dir.path(), &mut here, &planned, &before);
 
     send(&mut here, Message::Team(TeamMsg::FirstWorkDaySave(9)));
     assert_eq!(sam(&here).first_work_day, Some(d(2024, 3, 1)));
     assert!(here.team.first_work_day_inputs.is_empty());
     let team = &json(dir.path(), "team_settings.json")["members"][0];
     assert_eq!(team["first_work_day"], "2024-03-01");
-    assert_eq!(here.notices.text(), None);
+    let told = here.notices.text().unwrap();
+    let line = "Your change for Sam in 2024 is not in the carryover into 2025";
+    assert!(told.starts_with(line), "{told}");
 }
 
-/// What Harvest says is known for as long as the app runs, and goes with the next save.
+/// A value counts once it is saved. What Harvest said is in the field then, where "Save" takes it,
+/// unless the user is typing there.
 #[test]
-fn a_detected_start_day_that_was_not_saved_stays_in_memory() {
-    let dir = old_folder();
-    edit(dir.path(), "team_settings.json", |team| {
-        let sam = team["members"][0].as_object_mut().unwrap();
-        sam.remove("first_work_day");
-    });
-    drop(started(dir.path()));
-    let mut app = started(dir.path());
-    let typed = TeamMsg::FirstWorkDayInputChanged(9, "01.0".into());
-    send(&mut app, Message::Team(typed));
-    let day = d(2023, 7, 1);
-    while_locked(dir.path(), "team_settings.json", || {
-        // `update` would look at the team file first and find nothing.
-        drop(app.handle(Message::Team(TeamMsg::FirstWorkDayDetected(
-            9,
-            Ok(Some(day)),
-        ))));
-    });
-    assert_eq!(app.first_work_day(SAM), Some(day));
-    assert_eq!(app.team.first_work_day_inputs[&9], "01.0");
-    app.save_team_or_warn();
-    let team = &json(dir.path(), "team_settings.json")["members"][0];
-    assert_eq!(team["first_work_day"], "2023-07-01");
+fn a_detected_start_day_that_was_not_saved_waits_in_its_field() {
+    for typed in [None, Some("01.0")] {
+        let dir = old_folder();
+        edit(dir.path(), "team_settings.json", |team| {
+            let sam = team["members"][0].as_object_mut().unwrap();
+            sam.remove("first_work_day");
+        });
+        drop(started(dir.path()));
+        let mut app = started(dir.path());
+        if let Some(typed) = typed {
+            let typed = TeamMsg::FirstWorkDayInputChanged(9, typed.into());
+            send(&mut app, Message::Team(typed));
+        }
+        let day = d(2023, 7, 1);
+        while_locked(dir.path(), "team_settings.json", || {
+            // `update` would look at the team file first and find nothing.
+            drop(app.handle(Message::Team(TeamMsg::FirstWorkDayDetected(
+                9,
+                Ok(Some(day)),
+            ))));
+        });
+        assert_eq!(app.first_work_day(SAM), None);
+        let field = typed.unwrap_or("01.07.2023");
+        assert_eq!(app.team.first_work_day_inputs[&9], field);
+        if typed.is_none() {
+            send(&mut app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
+            assert_eq!(app.first_work_day(SAM), Some(day));
+            assert_eq!(started(dir.path()).first_work_day(SAM), Some(day));
+        }
+    }
 }
 
-/// Hours of last year have the carryover into this year calculated again, once they are saved. For a
-/// member those of last year can only be deleted.
+/// Neither a saved adjustment nor one that was not saved writes the history. For a member those of
+/// last year can only be deleted.
 #[test]
-fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
+fn an_adjustment_leaves_the_history_alone() {
     const FILE: &str = "overtime_adjustments.json";
     let cake = serde_json::json!({ "next_id": 1, "years": { "2024": [
         { "id": 0, "date": "2024-12-10", "hours": 2.0, "reason": "Cake" }
@@ -254,20 +238,21 @@ fn an_adjustment_that_was_not_saved_leaves_the_year_after_it() {
         type_adjustment(&mut here, Person::Own, typed);
         plan_on(&mut there, Person::Own);
         let planned = read(dir.path(), HISTORY);
+        let before = here.history_now();
         while_locked(dir.path(), name, || drop(here.handle(action.clone())));
         assert!(here.notices.text().is_some(), "{what}");
         assert!(here.adjustment_forms.contains_key(&Person::Own));
-        assert_history(dir.path(), &here, &planned);
+        assert_history(dir.path(), &mut here, &planned, &before);
 
         drop(here.handle(action));
-        assert_ne!(read(dir.path(), HISTORY), planned, "a saved one counts");
+        assert_history(dir.path(), &mut here, &planned, &before);
     }
 }
 
-/// v1.13.0 removes Sam from the team while the deletion of an own carryover fails halfway. The save
-/// of the team in between lets go of him; his entry can be one the first save has changed as well.
+/// v1.13.0 removed Sam from the team, and the save of an own change is the first look at its file.
+/// His entry can be one that this computer has changed as well.
 #[test]
-fn a_member_removed_between_the_two_saves_does_not_come_back() {
+fn a_member_removed_there_does_not_come_back_with_an_own_change() {
     for is_changed in [false, true] {
         let (dir, mut here, _) = two_computers();
         if is_changed {
@@ -276,18 +261,15 @@ fn a_member_removed_between_the_two_saves_does_not_come_back() {
             });
             here.take_over_history().unwrap();
         }
-        let before = json(dir.path(), HISTORY);
         edit(dir.path(), "team_settings.json", |team| {
             team["members"] = serde_json::json!([]);
         });
         here.mark_old_fields_unsaved(SAM);
-        while_locked(dir.path(), "settings.json", || {
-            drop(here.on_carryover_delete(Person::Own, 2025));
-        });
+        here.on_carryover_delete(Person::Own, 2025);
         assert!(here.team_settings.members.is_empty());
         let after = json(dir.path(), HISTORY);
         assert_eq!(after["members"], serde_json::json!({}), "{is_changed}");
-        assert_eq!(after["own"], before["own"], "{is_changed}");
+        assert!(after["own"]["carryover"].get("2025").is_none());
         assert_eq!(here.person_pensum(SAM), None);
         assert!(here.pensum.gone.is_empty());
     }
@@ -301,7 +283,7 @@ fn a_member_added_on_another_computer_between_the_two_saves_stays() {
         let (dir, mut here, mut there) = two_computers();
         let before = here
             .by_user()
-            .change_history_with_files(|history, _| {
+            .change_history(|history| {
                 let own = entry_mut(history, Person::Own).unwrap();
                 own.carryover.remove(&2025);
             })
@@ -320,5 +302,35 @@ fn a_member_added_on_another_computer_between_the_two_saves_stays() {
         let after = json(dir.path(), HISTORY);
         assert!(after["own"]["carryover"].get("2025").is_some());
         assert_eq!(after["members"]["10"], theirs, "{is_team_locked}");
+    }
+}
+
+/// The first save has written what is known of Sam, and before the second one another computer
+/// removes him from the team. What is taken back must not bring him back.
+#[test]
+fn a_member_removed_on_another_computer_between_the_two_saves_stays_removed() {
+    for is_team_locked in [false, true] {
+        let (dir, mut here, mut there) = two_computers();
+        let before = here
+            .by_user()
+            .change_history(|history| {
+                let sam = entry_mut(history, SAM).unwrap();
+                sam.carryover.remove(&2025);
+            })
+            .unwrap();
+        send(&mut there, Message::Team(TeamMsg::RemoveMember(9)));
+        let members = |dir| json(dir, HISTORY)["members"].clone();
+        assert_eq!(members(dir.path()), serde_json::json!({}));
+        if is_team_locked {
+            while_locked(dir.path(), "team_settings.json", || here.take_back(before));
+        } else {
+            here.take_back(before);
+        }
+        // The next look finds them in no team and would remove them again.
+        assert_eq!(members(dir.path()), serde_json::json!({}));
+        here.follow_other_computers();
+        assert_eq!(members(dir.path()), serde_json::json!({}));
+        assert_eq!(here.person_pensum(SAM), None, "{is_team_locked}");
+        assert!(here.team_settings.member(9).is_none(), "{is_team_locked}");
     }
 }

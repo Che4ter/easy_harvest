@@ -7,6 +7,7 @@ use crate::booked::BookedHours;
 use crate::holidays::{PublicHoliday, effective_holiday_days, swiss_public_holidays};
 use crate::pensum::WorkHours;
 use crate::state::employment::{CarriedVacation, Employment, Figure, FigureOrigin};
+use crate::state::pensum_history::Carried;
 use crate::stats::{YearBalanceInput, balance_until, holiday_stats};
 use crate::time::Date;
 
@@ -65,6 +66,13 @@ pub struct YearStart {
     pub vacation_days: f64,
     pub overtime_hours: f64,
     pub origin: Origin,
+}
+
+impl YearStart {
+    /// What the user has typed for the year; `None` when it comes from somewhere else.
+    pub fn typed(self) -> Option<Carried> {
+        (self.origin == Origin::Typed).then(|| self.into())
+    }
 }
 
 /// Where a [`YearStart`] comes from.

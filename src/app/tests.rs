@@ -3,7 +3,7 @@ use super::banner::Notice;
 use super::entry_save::{CreatedEntry, SaveRequest};
 use super::harvest_stub::{
     NOBODY, answer_to, assignment, connected, entry_msg, numbers_of, overtime_arrives,
-    show_overtime_of, shown_year, type_adjustment,
+    show_overtime_of, shown_vacation, shown_year, type_adjustment,
 };
 use super::project_tracking::visible_and_hidden_cards;
 use super::tasks::{
@@ -21,7 +21,6 @@ use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::project_tracking_layout::ProjectTrackingLayout;
 use easy_harvest_core::state::settings::UpdateChannel;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_core::stats::{HolidayStats, PeriodStats, YearOverview};
 use easy_harvest_core::time::Time;
 
 // ── validate_profile tests ──────────────────────────────────────────────────
@@ -372,37 +371,6 @@ fn settings_load_invalid_hours_preserves_account_id() {
 // its settings, dispatch a message, and assert on the resulting state.  The
 // Harvest client is None so any background tasks short-circuit to Task::none().
 
-pub(super) fn zero_balance() -> YearBalance {
-    YearBalance {
-        period: PeriodStats {
-            total_hours: 0.0,
-            expected_hours: 0.0,
-            balance_hours: 0.0,
-            working_days_expected: 0,
-            days_with_entries: 0,
-        },
-        carryover_hours: 0.0,
-        manual_adjustments_hours: 0.0,
-        total_balance: 10.0,
-    }
-}
-
-/// [`zero_balance`] as an answer without months.
-pub(super) fn zero_year() -> YearOverview {
-    YearOverview {
-        balance: zero_balance(),
-        months: Vec::new(),
-    }
-}
-
-pub(super) fn zero_holiday_stats() -> HolidayStats {
-    HolidayStats {
-        days_taken: 0.0,
-        days_remaining: 5.0,
-        total_days: 25.0,
-    }
-}
-
 // ── vacation prefers non-billable project ──────────────────────────────
 
 /// Builds a project assignment carrying a single holiday-task assignment with
@@ -483,7 +451,7 @@ fn vacation_submit_prefers_non_billable_project() {
     );
 }
 
-// ── recompute_vacation_summary without weekly hours ─────────────
+// ── The vacation without weekly hours ───────────────────────────
 
 /// Without weekly hours a day has no hours.
 /// Division by them must be guarded so `used_days` / `booked_days` are
@@ -502,9 +470,7 @@ fn vacation_summary_zero_epd_no_nan() {
     app.vacation.entries = vec![entry];
     app.vacation.year = 2025;
 
-    app.recompute_vacation_summary();
-
-    let summary = app.vacation.summary.expect("summary must be computed");
+    let summary = shown_vacation(&app).expect("summary must be computed");
     assert!(!summary.used_days.is_nan(), "used_days must not be NaN");
     assert!(
         !summary.used_days.is_infinite(),
@@ -1108,7 +1074,7 @@ fn remove_member_clears_stats_and_forms() {
 }
 
 #[test]
-fn first_work_day_detected_sets_member_and_seeds_carryover() {
+fn first_work_day_detected_sets_member() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = EasyHarvest::test_instance(dir.path());
     app.team_settings.members.push(team_member(7, "Alex"));
@@ -1119,13 +1085,6 @@ fn first_work_day_detected_sets_member_and_seeds_carryover() {
     assert_eq!(
         app.team_settings.member(7).unwrap().first_work_day,
         Some(detected)
-    );
-    assert!(
-        app.team_settings
-            .member(7)
-            .unwrap()
-            .carryover
-            .contains_key(&2026)
     );
     let reloaded = Tracked::<TeamSettings>::load(dir.path()).0;
     assert_eq!(reloaded.member(7).unwrap().first_work_day, Some(detected));
@@ -1355,19 +1314,13 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
 
     // Seed the cached state that belongs to the impersonated member.
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
-    overtime_arrives(&mut app, zero_year());
+    overtime_arrives(&mut app, &[]);
     assert!(shown_year(&app).is_some());
     // The open overtime page would read its year once more.
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Day))));
     app.entries = vec![make_entry(1, 10, 1, 5.0, false)];
     app.vacation.entries = vec![make_entry(2, 10, 1, 8.0, false)];
-    app.vacation.summary = Some(crate::app::VacationSummary {
-        used_days: 1.0,
-        booked_days: 1.0,
-        days_remaining: 24.0,
-        total_days: 25.0,
-        ..Default::default()
-    });
+    assert!(shown_vacation(&app).is_some());
     app.entry_form = Some(EntryForm::new());
     app.pensum.question = Some((Person::Own, ListEntry::DayEntry(1)));
     app.vacation.form = Some(VacationForm::new());
@@ -1382,9 +1335,9 @@ fn remove_member_of_impersonated_member_performs_full_impersonation_exit() {
         "cached entries of the removed member must be dropped"
     );
     assert!(app.vacation.entries.is_empty());
-    assert!(app.vacation.summary.is_none());
+    assert!(shown_vacation(&app).is_none());
     // While the own year loads nothing is shown; when that fails, nothing of the member is.
-    let failed = StatsMsg::Loaded(Err(YearError::Load("The lift is stuck.".into())));
+    let failed = StatsMsg::Loaded(Err("The lift is stuck.".into()));
     let failed = answer_to(&app, AccountRequest::Overtime, Message::Stats(failed));
     drop(app.update(failed));
     assert!(!app.is_loading(&Page::Stats));
@@ -1644,7 +1597,7 @@ fn adj_submit_rejects_invalid_form_without_mutating_store() {
     let typed = ["not-a-date", "4", "test"];
     type_adjustment(&mut app, Person::Member(9), typed);
 
-    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Save));
+    app.update_adjustment(Person::Member(9), AdjustmentMsg::Save);
 
     assert!(app.adjustment_forms[&Person::Member(9)].error.is_some());
     assert!(
@@ -1673,7 +1626,7 @@ fn adj_delete_removes_entry_by_id() {
     );
     app.team_settings.members.push(m);
 
-    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Delete(1)));
+    app.update_adjustment(Person::Member(9), AdjustmentMsg::Delete(1));
 
     assert!(
         app.team_settings
@@ -1700,7 +1653,7 @@ fn adj_submit_rolls_back_on_save_failure() {
     let date = format!("01.03.{year}");
     type_adjustment(&mut app, Person::Member(9), [&date, "4", "test"]);
 
-    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Save));
+    app.update_adjustment(Person::Member(9), AdjustmentMsg::Save);
 
     assert!(
         app.team_settings
@@ -1742,7 +1695,7 @@ fn adj_delete_rolls_back_on_save_failure() {
     std::fs::write(&blocked, b"not a directory").unwrap();
     app.settings.data_dir = blocked;
 
-    drop(app.update_adjustment(Person::Member(9), AdjustmentMsg::Delete(1)));
+    app.update_adjustment(Person::Member(9), AdjustmentMsg::Delete(1));
 
     assert_eq!(
         app.team_settings

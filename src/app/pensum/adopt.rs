@@ -6,16 +6,14 @@ use std::sync::Arc;
 
 use super::super::pensum_follow_up::{BookedParts, FollowUp};
 use super::super::person::Person;
-use super::due::{JustRead, computed_for};
 use super::form::{ListEntry, PensumEdit};
 use super::old_fields::OldFieldsChanged;
+use super::stored_facts::put_into;
 use super::{HISTORY_MISSING, HISTORY_MISSING_HERE, HISTORY_UNUSABLE, HISTORY_UNUSABLE_HERE};
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
+use easy_harvest_core::state::employment::{Employment, OldPerson};
 use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
-use easy_harvest_core::state::pensum_history::{
-    CalculatedWith, ComputedCarryover, ComputedFor, PensumHistory, PersonPensum,
-};
+use easy_harvest_core::state::pensum_history::{PensumHistory, PersonPensum};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
 use easy_harvest_store::io::{CorruptFile, LoadProblem};
@@ -140,11 +138,6 @@ pub(crate) struct PensumState {
     pub(in crate::app) follow_ups: HashMap<Person, FollowUp>,
     /// Which part of a day the bookings are that the user had corrected. Not stored.
     pub(in crate::app) booked_parts: BookedParts,
-    /// The past years with bookings that a correction changes, until a job counts them: a job of
-    /// another computer may have counted half of them. Not stored.
-    pub(in crate::app) corrected_years: BTreeSet<i32>,
-    /// The files that were read together with the history or since.
-    pub(in crate::app) read: JustRead,
 }
 
 impl PensumState {
@@ -182,8 +175,6 @@ impl PensumState {
             asked: None,
             follow_ups: HashMap::new(),
             booked_parts: BookedParts::new(),
-            corrected_years: BTreeSet::new(),
-            read: JustRead::NOTHING,
         }
     }
 
@@ -264,7 +255,7 @@ pub(in crate::app) fn old_percentage(share: f64) -> Percentage {
     Percentage::new(share).unwrap_or(Percentage::FULL)
 }
 
-/// A person whose pensum never changed and who has no computed carryover.
+/// A person whose pensum never changed and of whom nothing else is known.
 pub(super) fn constant(percentage: Percentage) -> PersonPensum {
     PersonPensum {
         pensum: Pensum::constant(percentage),
@@ -272,48 +263,21 @@ pub(super) fn constant(percentage: Percentage) -> PersonPensum {
         carryover: BTreeMap::new(),
         extra_vacation: ExtraVacationDays::default(),
         typed_vacation: BTreeMap::new(),
+        vacation_days_per_year: None,
     }
 }
 
-/// The entry of a person of whom only the old fields are known. Typed carryovers stay there. The
-/// `days_per_year` of this moment are noted: no file says later which number the years had.
-fn adopted(
-    share: f64,
-    carryover: &BTreeMap<i32, YearCarryover>,
-    days_per_year: u32,
-    computed_for: ComputedFor,
-) -> PersonPensum {
-    let person = constant(old_percentage(share));
+/// The entry of a person of whom only the old fields are known, at `weekly` hours. What the app
+/// had calculated is kept as figures: this version calculates otherwise. The number of vacation
+/// days of this moment is noted, because no file says later which one the years before had.
+fn adopted(share: f64, old: &OldPerson<'_>, weekly: f64) -> PersonPensum {
+    let mut person = constant(old_percentage(share));
     let hours = WorkHours {
-        weekly: computed_for.weekly_hours,
+        weekly,
         pensum: person.pensum.clone(),
     };
-    let carryover: BTreeMap<_, _> = carryover
-        .iter()
-        .filter(|(_, entry)| !entry.is_user_defined)
-        .map(|(&year, entry)| {
-            let computed = ComputedCarryover {
-                vacation_days: entry.vacation_days(year, &hours),
-                overtime_hours: entry.overtime_hours,
-                adopted: true,
-                vacation_days_per_year: Some(days_per_year),
-                stale: false,
-                calculated_with: Some(CalculatedWith {
-                    pensum: person.pensum.clone(),
-                    extra_days: 0.0,
-                    computed_for: Some(computed_for),
-                    adjustments: None,
-                    vacation_task_ids: None,
-                    carried: None,
-                }),
-            };
-            (year, computed)
-        })
-        .collect();
-    PersonPensum {
-        carryover,
-        ..person
-    }
+    put_into(&mut person, &Employment::imported(old), &hours);
+    person
 }
 
 /// Adds an entry for everyone who has none; for the user it is `own_before` when there is one.
@@ -323,21 +287,14 @@ pub(super) fn adopt_missing(
     settings: &Settings,
     team: &TeamSettings,
 ) {
+    let weekly = settings.total_weekly_hours;
     history.own.get_or_insert_with(|| {
-        own_before.cloned().unwrap_or_else(|| {
-            let current = computed_for(settings, settings.first_work_day);
-            let days_per_year = settings.total_holiday_days_per_year;
-            let (share, old) = (settings.work_percentage, &settings.carryover);
-            adopted(share, old, days_per_year, current)
-        })
+        let old = || adopted(settings.work_percentage, &OldPerson::user(settings), weekly);
+        own_before.cloned().unwrap_or_else(old)
     });
     for member in &team.members {
         let entry = history.members.entry(member.harvest_user_id);
-        entry.or_insert_with(|| {
-            let current = computed_for(settings, member.first_work_day);
-            let days_per_year = member.total_holiday_days_per_year;
-            let (share, old) = (member.work_percentage, &member.carryover);
-            adopted(share, old, days_per_year, current)
-        });
+        let old = OldPerson::member(member, weekly);
+        entry.or_insert_with(|| adopted(member.work_percentage, &old, weekly));
     }
 }

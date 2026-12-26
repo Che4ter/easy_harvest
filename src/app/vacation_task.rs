@@ -1,5 +1,6 @@
 //! The tasks that count as vacation: the list to choose from, the search in it and the choice.
 
+use super::late_booking::SharedSetting;
 use super::{EasyHarvest, Message, NavMsg, Page, Task};
 use easy_harvest_core::search::{Search, SearchText};
 
@@ -56,7 +57,7 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Adds or removes the vacation task, saves the settings and calculates the past years again.
+    /// Adds or removes the vacation task and saves the settings.
     pub(super) fn on_settings_holiday_task_toggle(&mut self, task_id: i64) -> Task<Message> {
         let is_new = !self.settings.holiday_task_ids.contains(&task_id);
         let is_saved = self.change_settings_or_warn(|settings| {
@@ -72,6 +73,7 @@ impl EasyHarvest {
         if is_new {
             self.settings_form.holiday_task_query.clear();
         }
-        self.start_jobs_with_own_tasks()
+        self.note_shared_not_counted(SharedSetting::VacationTasks);
+        Task::none()
     }
 }

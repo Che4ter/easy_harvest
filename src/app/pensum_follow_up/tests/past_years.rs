@@ -29,9 +29,14 @@ fn asks(app: &mut EasyHarvest) -> bool {
 async fn the_past_years_are_read_again_at_the_end_of_a_correction() {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, log) = listed(dir.path()).await;
+    let is_2024 = |r: &Request| {
+        r.method == "GET" && r.path.contains("from=2024-01-01") && r.path.contains("to=2024-12-31")
+    };
+    let reads = || log.all().iter().filter(|r| is_2024(r)).count();
+    let before = reads();
     press(&mut app).await;
     assert_eq!(log.count("PATCH"), 2);
-    assert!(asks(&mut app));
+    assert_eq!(reads(), before + 1);
 }
 
 /// [`listed`], after the first booking was corrected; the second one is on its way.

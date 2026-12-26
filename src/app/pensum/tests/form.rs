@@ -42,24 +42,19 @@ fn changes(dir: &Path, who: Person) -> Vec<(String, f64)> {
     changes
 }
 
-fn first_wrong_year(app: &EasyHarvest, who: Person) -> Option<i32> {
-    outdated_from(app, who)
-}
-
 // ── Saving ───────────────────────────────────────────────────────────────────
 
 #[test]
-fn a_new_change_is_saved_and_calculated() {
+fn a_new_change_is_saved_in_both_files() {
     for who in [Person::Own, SAM] {
         let dir = old_folder();
         let mut app = started(dir.path());
         // Vacation until then is at the old pensum, the day target of today at the new one.
         add(&mut app, who, " 1.8.2024 ", "62,5");
         assert!(app.pensum_form(who).is_none(), "the form closes");
-        assert_eq!(app.notices.text(), None);
+        let told = app.notices.text().unwrap();
+        assert!(told.contains(" in 2024 is not in the carryover into 2025"));
         assert_eq!(changes(dir.path(), who), [("2024-08-01".into(), 0.625)]);
-        assert_eq!(first_wrong_year(&app, who), Some(2024));
-        assert!(app.is_carryover_updating(who));
         let old = match who {
             Person::Own => json(dir.path(), "settings.json"),
             Person::Member(_) => json(dir.path(), "team_settings.json")["members"][0].clone(),
@@ -79,10 +74,9 @@ fn the_day_target_and_the_vacation_follow_a_save() {
     let dir = old_folder();
     let mut app = started(dir.path());
     app.vacation.entries = vec![entry(1, "2025-01-10", 4.1, 99, false)];
-    app.recompute_vacation_summary();
     add(&mut app, Person::Own, "02.01.2025", "50");
     assert!((app.cached_expected_hours - 4.1).abs() < 1e-9);
-    let used = app.vacation.summary.as_ref().unwrap().used_days;
+    let used = shown_vacation(&app).unwrap().used_days;
     assert!((used - 1.0).abs() < 1e-9, "{used}");
 }
 
@@ -91,7 +85,6 @@ fn moving_a_change_removes_the_old_date_and_adds_the_new_one() {
     let dir = old_folder();
     let mut app = started(dir.path());
     plan(&mut app, Person::Own, d(2024, 7, 1), 60.0);
-    calculate(&mut app, Person::Own, &[2025]);
     act(
         &mut app,
         PensumMsg::EditOpen(Person::Own, Row::From(d(2024, 7, 1))),
@@ -107,8 +100,6 @@ fn moving_a_change_removes_the_old_date_and_adds_the_new_one() {
         changes(dir.path(), Person::Own),
         [("2025-02-01".into(), 0.6)]
     );
-    // The days since July 2024 are at the old pensum again.
-    assert_eq!(first_wrong_year(&app, Person::Own), Some(2024));
     assert_eq!(app.pensum_today(Person::Own), pct(80.0));
 }
 
@@ -123,11 +114,6 @@ fn the_start_is_edited_without_a_date() {
     let sam = &json(dir.path(), HISTORY)["members"]["9"];
     assert_eq!(sam["initial"], 1.0);
     assert_eq!(changes(dir.path(), SAM), [("2024-09-01".into(), 0.6)]);
-    assert_eq!(
-        first_wrong_year(&app, SAM),
-        Some(2024),
-        "from the first known year on"
-    );
 }
 
 #[test]
@@ -154,13 +140,11 @@ fn a_change_is_deleted_after_a_question() {
     act(&mut app, PensumMsg::Delete(Person::Own, date));
     assert!(!app.is_asking_to_delete(Person::Own, entry));
     assert!(changes(dir.path(), Person::Own).is_empty());
-    assert_eq!(first_wrong_year(&app, Person::Own), Some(2024));
-    assert!(app.is_carryover_updating(Person::Own));
     assert_eq!(json(dir.path(), "settings.json")["work_percentage"], 0.8);
 }
 
 #[test]
-fn nothing_changed_closes_the_form_without_a_write_or_a_job() {
+fn nothing_changed_closes_the_form_without_a_write() {
     let dir = old_folder();
     let mut app = started(dir.path());
     app.change_history(|history| {
@@ -169,17 +153,13 @@ fn nothing_changed_closes_the_form_without_a_write_or_a_job() {
     })
     .unwrap();
     plan(&mut app, Person::Own, d(2024, 7, 1), 60.0);
-    calculate(&mut app, Person::Own, &[2025]);
     let before = state_of(dir.path());
-    let number = app.carryover_jobs.last_number;
     for row in [Row::Start, Row::From(d(2024, 7, 1))] {
         act(&mut app, PensumMsg::EditOpen(Person::Own, row));
-        assert_eq!(app.update(Message::Pensum(PensumMsg::Save)).units(), 0);
+        act(&mut app, PensumMsg::Save);
         assert!(app.pensum_form(Person::Own).is_none(), "{row}");
     }
     assert_eq!(state_of(dir.path()), before);
-    assert_eq!(first_wrong_year(&app, Person::Own), None);
-    assert_eq!(app.carryover_jobs.last_number, number);
 }
 
 #[test]
@@ -192,7 +172,6 @@ fn a_change_to_the_same_pensum_is_listed_and_changes_no_year() {
         changes(dir.path(), Person::Own),
         [("2024-07-01".into(), 0.8)]
     );
-    assert_eq!(first_wrong_year(&app, Person::Own), None);
     assert_eq!(figures(&app, Person::Own, 2025), before);
 }
 
@@ -225,7 +204,6 @@ fn a_failed_save_keeps_the_form_and_the_history() {
     std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
     std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
     let before = state_of(dir.path());
-    let number = app.carryover_jobs.last_number;
 
     add(&mut app, Person::Own, "01.08.2024", "70");
     let failed = error(&app, Person::Own).unwrap();
@@ -247,7 +225,6 @@ fn a_failed_save_keeps_the_form_and_the_history() {
     assert_eq!(app.settings.work_percentage, 0.6);
     let own = app.pensum.history.as_ref().unwrap().own.clone();
     assert_eq!(own, history);
-    assert_eq!(app.carryover_jobs.last_number, number);
 }
 
 #[test]

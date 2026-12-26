@@ -145,59 +145,19 @@ fn people_are_taken_over_after_a_change_only_from_real_settings() {
     assert!(!new.path().join(HISTORY).exists(), "defaults say nothing");
 }
 
-/// Without team lead mode the new folder starts no job that would replace the one of the member.
-#[test]
-fn an_answer_for_a_member_of_the_old_folder_is_dropped() {
-    for team_lead_mode in [true, false] {
-        let (old, new) = (old_folder(), old_folder());
-        edit(new.path(), "settings.json", |settings| {
-            settings["team_lead_mode"] = team_lead_mode.into();
-        });
-        let mut app = started_on(old.path(), d(2026, 1, 15));
-        assert_eq!(app.start_carryover_job(SAM).units(), 1);
-        let years = BTreeMap::from([(2026, COMPUTED)]);
-        let answer = carryover_answer(&app, SAM, years);
-        go(&mut app, new.path());
-        send(&mut app, answer);
-        let sam = &json(new.path(), HISTORY)["members"]["9"];
-        assert_eq!(sam["carryover"].get("2026"), None, "{team_lead_mode}");
-    }
-}
-
-/// The new folder has started its own jobs.
-#[test]
-fn a_failed_job_of_the_old_folder_is_not_tried_again() {
-    let (old, new) = (old_folder(), old_folder());
-    let mut app = started_on(old.path(), d(2026, 1, 15));
-    read_clock_on(&mut app, d(2026, 1, 16));
-    drop(app.start_carryover_job(Person::Own));
-    let number = app.carryover_jobs.last_number;
-    let failed = Message::CarryoverComputed(Person::Own, number, Err("offline".into()));
-    send(&mut app, failed);
-    go(&mut app, new.path());
-    let number = app.carryover_jobs.last_number;
-    let ten_past = Time::new(12, 10, 0).unwrap();
-    let later = Zone::utc().instant(d(2026, 1, 16), ten_past, None).unwrap();
-    app.clock = Clock::Fixed(later);
-    send(&mut app, Message::WorkDay(WorkDayMsg::Tick));
-    assert_eq!(app.carryover_jobs.last_number, number);
-}
-
 /// Its settings in memory are older than the ones it copies.
 #[test]
-fn a_copied_folder_keeps_what_another_computer_calculated() {
+fn a_copied_folder_keeps_what_another_computer_saved() {
     let old = old_folder();
     let [mut here, mut there] = [(); 2].map(|()| started(old.path()));
     there.settings_form.first_work_day_input = "01.06.2024".into();
     send(&mut there, Message::Settings(SettingsMsg::SaveProfile));
-    calculate(&mut there, Person::Own, &[2025]);
-    let calculated = json(old.path(), HISTORY)["own"].clone();
+    let saved = json(old.path(), HISTORY)["own"].clone();
     let root = tempfile::tempdir().unwrap();
     let new = root.path().join("new");
     go(&mut here, &new);
     assert_eq!(here.settings.first_work_day, Some(d(2024, 6, 1)));
-    assert_eq!(json(&new, HISTORY)["own"], calculated);
-    assert!(!here.is_carryover_updating(Person::Own));
+    assert_eq!(json(&new, HISTORY)["own"], saved);
 }
 
 /// The next start would otherwise take the pensum of today for all days.

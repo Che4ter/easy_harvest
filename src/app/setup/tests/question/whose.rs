@@ -2,6 +2,7 @@
 //! they are from.
 
 use super::*;
+use easy_harvest_core::carryover::Origin;
 
 const FIGURES: [&str; 2] = ["17.6", "10"];
 
@@ -253,11 +254,38 @@ async fn the_first_of_january_brings_a_colleague_no_figures_of_somebody_else() {
             run(&mut app, Message::Settings(msg)).await;
         }
         assert_eq!(app.settings.first_work_day, Some(d(2026, 1, 1)));
-        let found = app.year_inputs(Person::Own, 2026).unwrap().carried;
+        let found = app.year_inputs(Person::Own, 2026).unwrap().start;
         let found = [found.overtime_hours, found.vacation_days];
         for (found, carried) in found.into_iter().zip(carried) {
             assert!((found - carried).abs() < 1e-9, "{found} {carried}");
         }
         assert_eq!(app.typed_before(2026).is_some(), keeps);
+    }
+}
+
+/// Not only the figure into the year of the start day belongs to somebody else.
+#[tokio::test]
+async fn an_earlier_start_day_of_a_colleague_removes_the_figures_after_it_too() {
+    for (user, is_kept) in [(doug(), false), (chell(), true)] {
+        let mut computer = computer_with_bookings();
+        let dir = computer.root.path().join("Portal");
+        write_old_folder(&dir, 0.8, CALCULATED);
+        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+        is_now(&computer, user);
+        enter_token(&mut app).await;
+        for msg in [
+            Message::Nav(NavMsg::PageChanged(Page::Settings)),
+            Message::Settings(SettingsMsg::FirstWorkDayChanged("01.07.2025".into())),
+            Message::Settings(SettingsMsg::SaveProfile),
+        ] {
+            run(&mut app, msg).await;
+        }
+        assert_eq!(app.settings.first_work_day, Some(d(2025, 7, 1)));
+        for app in [&app, &on(&mut computer, &dir, CHRISTMAS).await] {
+            let known = app.employment_of(Person::Own).unwrap();
+            assert_eq!(known.figures.contains_key(&2026), is_kept);
+            let start = app.start_into(Person::Own, 2026).unwrap();
+            assert_eq!(start.origin == Origin::Imported, is_kept, "{start:?}");
+        }
     }
 }

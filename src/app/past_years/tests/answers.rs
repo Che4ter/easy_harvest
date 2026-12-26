@@ -23,7 +23,7 @@ async fn an_own_booking_of_a_past_year_reads_them_again() {
     let mut app = app_since(dir.path(), &url, d(2022, 3, 1));
     let task = app.load_missing_years();
     let before = messages(task).await;
-    drop(app.follow_own_booking(d(2025, 3, 3)));
+    app.follow_own_booking(d(2025, 3, 3));
     arrive(&mut app, before);
     assert_eq!(years_of(&app, OWN), [0; 0], "from before the booking");
     load(&mut app).await;
@@ -31,7 +31,7 @@ async fn an_own_booking_of_a_past_year_reads_them_again() {
     assert_eq!(log.all().len(), 2);
 
     // One of this year changes no past year.
-    drop(app.follow_own_booking(d(2026, 3, 3)));
+    app.follow_own_booking(d(2026, 3, 3));
     load(&mut app).await;
     assert_eq!(log.all().len(), 2);
 }
@@ -42,9 +42,9 @@ async fn an_older_answer_does_not_replace_a_newer_one() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = counting();
     let mut app = app_since(dir.path(), &url, d(2022, 3, 1));
-    show_overtime_of(&mut app, 2025);
+    offline(&mut app, |app| show_overtime_of(app, 2025));
     let page = overtime_on_its_way(&mut app).await;
-    drop(app.follow_own_booking(d(2025, 3, 3)));
+    app.follow_own_booking(d(2025, 3, 3));
     load(&mut app).await;
     assert_eq!(hours_in(&app, OWN, 2025), 2.0);
     arrive(&mut app, page);
@@ -59,9 +59,9 @@ async fn a_page_asked_before_a_booking_does_not_end_the_reading() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _) = counting();
     let mut app = app_since(dir.path(), &url, d(2025, 3, 1));
-    show_overtime_of(&mut app, 2025);
+    offline(&mut app, |app| show_overtime_of(app, 2025));
     let page = overtime_on_its_way(&mut app).await;
-    drop(app.follow_own_booking(d(2025, 3, 3)));
+    app.follow_own_booking(d(2025, 3, 3));
     arrive(&mut app, page);
     assert_eq!(hours_in(&app, OWN, 2025), 1.0);
     load(&mut app).await;
@@ -85,11 +85,11 @@ async fn at_new_year_last_year_is_loaded_without_a_restart() {
         }
         tick(&mut app, d(2027, 1, 1), 0, 1);
         assert_eq!(years_of(&app, OWN), [2022, 2023, 2024, 2025]);
-        assert_eq!(app.years_state(OWN, 2027), YearsState::Loading);
+        assert_eq!(state(&app, OWN, 2027), Load::LoadingYears);
         load(&mut app).await;
         let last = asked(&log).pop();
         assert_eq!(last, Some(span(1, "2022-01-01", "2026-12-31")));
-        assert_eq!(app.years_state(OWN, 2027), YearsState::Known);
+        assert_eq!(state(&app, OWN, 2027), Load::Loaded(()));
     }
 }
 
@@ -107,7 +107,7 @@ async fn an_answer_that_crosses_new_year_is_no_past_year() {
     arrive(&mut app, page);
     assert!(!app.is_running(AccountRequest::Overtime));
     assert_eq!(years_of(&app, OWN), [0; 0]);
-    assert_eq!(app.years_state(OWN, 2027), YearsState::Loading);
+    assert_eq!(state(&app, OWN, 2027), Load::LoadingYears);
 }
 
 #[tokio::test]
@@ -115,10 +115,10 @@ async fn what_a_page_loads_of_a_past_year_counts() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = stub(|_, _| no_entries());
     let mut app = app_since(dir.path(), &url, d(2025, 3, 1));
-    show_overtime_of(&mut app, 2025);
+    offline(&mut app, |app| show_overtime_of(app, 2025));
     let page = app.load_stats();
     finish(&mut app, page).await;
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
     load(&mut app).await;
     assert_eq!(asked(&log), [span(1, "2025-01-01", "2025-12-31")]);
 }
@@ -141,7 +141,7 @@ async fn nothing_is_left_for_the_next_account() {
     let (url, _) = stub(|_, _| no_entries());
     let mut app = app_since(dir.path(), &url, d(2022, 3, 1));
     load(&mut app).await;
-    drop(app.follow_own_booking(d(2025, 3, 3)));
+    app.follow_own_booking(d(2025, 3, 3));
     let task = app.load_missing_years();
     let late = messages(task).await;
     app.forget_loaded();
@@ -160,7 +160,7 @@ async fn another_folder_keeps_the_bookings_and_drops_the_answer_on_its_way() {
     let mut app = app_since(dir.path(), &url, start);
     assert!(app.save_settings_or_warn());
     load(&mut app).await;
-    drop(app.follow_own_booking(d(2025, 3, 3)));
+    app.follow_own_booking(d(2025, 3, 3));
     let task = app.load_missing_years();
     let late = messages(task).await;
     assert_eq!(late.len(), 1);

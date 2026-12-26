@@ -22,7 +22,7 @@ fn opened(dir: &std::path::Path, page: Page, messages: Vec<Message>) -> EasyHarv
     app.reload_history();
     // Without the load a change of the page starts: the pages would say "Loading…".
     app.page = page;
-    app.recompute_vacation_summary();
+    app.vacation.is_loaded = true;
     for message in messages {
         drop(app.update(message));
     }

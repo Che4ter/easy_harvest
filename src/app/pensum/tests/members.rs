@@ -56,7 +56,6 @@ fn a_member_added_again_starts_fresh_also_after_another_computer_wrote_them_back
 fn a_member_whose_removal_could_not_be_saved_stays_in_the_team() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    send(&mut app, Message::Team(TeamMsg::CarryoverReset(9)));
     app.team.stats.insert(9, TeamMemberStats::default());
     let typed = "01.02.2024".to_owned();
     app.team.first_work_day_inputs.insert(9, typed);
@@ -71,7 +70,6 @@ fn a_member_whose_removal_could_not_be_saved_stays_in_the_team() {
     assert!(app.team_settings.member(9).is_some());
     assert!(app.team.stats.contains_key(&9));
     assert!(app.team.first_work_day_inputs.contains_key(&9));
-    assert!(app.is_carryover_updating(SAM));
     assert!(app.person_pensum(SAM).is_some());
     assert_eq!(app.impersonating, Some(9));
     assert!(!app.is_asking_to_delete(SAM, ListEntry::Member));
@@ -84,7 +82,6 @@ fn a_member_whose_removal_could_not_be_saved_stays_in_the_team() {
     assert!(app.team_settings.members.is_empty());
     assert!(!app.team.stats.contains_key(&9));
     assert!(app.team.first_work_day_inputs.is_empty());
-    assert!(!app.is_carryover_updating(SAM));
     assert_eq!(app.person_pensum(SAM), None);
     assert_eq!(app.impersonating, None);
     assert_eq!(app.notices.text(), None);
@@ -198,14 +195,14 @@ fn the_cards_show_carried_vacation_in_days_and_hours() {
     let dir = old_folder();
     let mut app = started(dir.path());
     let shown = |app: &EasyHarvest, who, year| {
-        let (_, old) = old_carryover(who, &app.settings, &app.team_settings).unwrap();
-        app.carried_vacation_text(who, year, &old[&year])
+        let start = app.start_into(who, year).unwrap();
+        app.vacation_text(who, start.vacation_days)
     };
     // 3 days of 4.1 h, 5 and typed 2 days of 6.56 h.
     assert_eq!(shown(&app, SAM, 2025), "3.00d (12.30h)");
     assert_eq!(shown(&app, Person::Own, 2025), "5.00d (32.80h)");
     assert_eq!(shown(&app, Person::Own, 2024), "2.00d (13.12h)");
-    // Days that were calculated stay the same while a new pensum waits for its calculation.
+    // The days stay the same with another pensum.
     for who in [SAM, Person::Own] {
         plan(&mut app, who, d(2024, 9, 1), 100.0);
     }
@@ -222,7 +219,4 @@ fn the_cards_show_carried_vacation_in_days_and_hours() {
     // All days taken leaves a trace of rounding.
     app.settings.carryover.insert(2025, typed(-1e-13));
     assert_eq!(shown(&app, Person::Own, 2025), "0.00d (0.00h)");
-    std::fs::write(dir.path().join(HISTORY), "{").unwrap();
-    app.pensum = PensumState::load(&app.settings, true);
-    assert_eq!(shown(&app, Person::Own, 2024), "13.12h");
 }

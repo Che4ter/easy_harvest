@@ -7,19 +7,17 @@ use super::projects::{budget, manual_budget, projects_page};
 use super::team::team_page;
 use super::*;
 use crate::app::gallery::{folder, save, save_after};
-use crate::app::harvest_stub::{answer_to, assignment, client, entry_msg};
+use crate::app::harvest_stub::{answer_to, assignment, client, entry_msg, overtime_answer};
 use crate::app::running_timer::RunningSince;
 use crate::app::team::DirectoryUser;
-use crate::app::tests::zero_balance;
 use crate::app::{
     AccountRequest, AdjustmentMsg, BillableMsg, EntryMsg, ListEntry, PensumMsg, ProjectTrackingMsg,
-    SettingsMsg, StatsMsg, VacationMsg, WorkDayMsg,
+    SettingsMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::models::ApprovalStatus;
 use easy_harvest_core::state::project_tracking_layout::CardKey;
 use easy_harvest_core::state::templates::EntryTemplate;
-use easy_harvest_core::stats::{MonthSummary, YearOverview};
 use easy_harvest_core::time::{Date, Time};
 use easy_harvest_harvest::accounts::HarvestAccount;
 
@@ -223,20 +221,18 @@ fn add_adjustments(app: &mut EasyHarvest, who: Person) {
     let date = |day| Date::new(year, 1, day).unwrap();
     store.add(date(6), 4.5, "Turret calibration overnight".into());
     store.add(date(20), -2.0, "Left early for cake".into());
+    // Without their file the own ones do not count at the next look.
+    if who == Person::Own {
+        app.overtime_adjustments
+            .save(&app.settings.data_dir)
+            .unwrap();
+    }
 }
 
-fn overtime_answer(app: &EasyHarvest) -> Message {
-    let january = MonthSummary {
-        month: 1,
-        total_hours: 90.0,
-        expected_hours: 82.0,
-        balance_hours: 8.0,
-    };
-    let answer = Ok(YearOverview {
-        balance: zero_balance(),
-        months: vec![january],
-    });
-    let loaded = Message::Stats(StatsMsg::Loaded(answer));
+fn booked_overtime(app: &EasyHarvest) -> Message {
+    let nine_hours = |day| entry(day, &format!("2025-01-{day:02}"), 9.0, 1, false);
+    let booked: Vec<_> = (6..=15).map(nine_hours).collect();
+    let loaded = overtime_answer(app, &booked);
     answer_to(app, AccountRequest::Overtime, loaded)
 }
 
@@ -247,7 +243,7 @@ async fn gallery_overtime() {
     let mut app = opened(dir.path(), &Page::Stats);
     add_adjustments(&mut app, Person::Own);
     save(&app, "overtime-loading").await;
-    let loaded = overtime_answer(&app);
+    let loaded = booked_overtime(&app);
     save_after(&mut app, "overtime", [loaded]).await;
     let own = |msg| Message::Adjustment(Person::Own, msg);
     save_after(&mut app, "overtime-form", [own(AdjustmentMsg::Open)]).await;
@@ -261,7 +257,7 @@ async fn gallery_overtime() {
     add_adjustments(&mut app, Person::Member(9));
     drop(app.update(Message::Team(TeamMsg::ImpersonationStart(9))));
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
-    let loaded = overtime_answer(&app);
+    let loaded = booked_overtime(&app);
     save_after(&mut app, "overtime-member", [loaded]).await;
 }
 

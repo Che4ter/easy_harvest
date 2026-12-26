@@ -1,6 +1,5 @@
 //! The pensum in the settings and on the team member card: the list with its form, what is wrong
-//! with the history, a change made by an older version, and the note beside figures that are
-//! being calculated again.
+//! with the history, and a change made by an older version.
 
 use iced::widget::{Column, Space, button, column, container, row};
 use iced::{Alignment, Element, Length};
@@ -328,8 +327,4 @@ fn follow_up(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
     ]
     .spacing(ITEM_GAP);
     Some(notice.into())
-}
-
-pub(crate) fn carryover_note(state: &EasyHarvest, who: Person) -> Option<Element<'_, Message>> {
-    state.carryover_note(who).map(|note| caption(note).into())
 }

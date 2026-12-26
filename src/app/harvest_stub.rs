@@ -1,17 +1,20 @@
 //! Test support: a local stand-in for Harvest, an app connected to it, and a way to run a
 //! handler's task to its messages.
 
+use super::booked_hours::YearBookings;
+use super::past_years::PastYearsMsg;
+use super::team::MemberFigures;
 use super::{
     AccountRequest, AdjustmentMsg, EasyHarvest, EntryMsg, HarvestClient, Load, Message, Person,
-    ProjectAssignment, StatsMsg, Task, TimeEntry, VacationMsg,
+    ProjectAssignment, StatsMsg, Task, TimeEntry, VacationMsg, VacationSummary,
 };
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::stats::YearOverview;
 use iced::futures::StreamExt;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
+use std::ops::RangeInclusive;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -221,16 +224,6 @@ pub(super) async fn finish(app: &mut EasyHarvest, task: Task<Message>) {
     }
 }
 
-/// The answer of the job of `who` that was started last, noted as a real one.
-pub(super) fn carryover_answer(
-    app: &EasyHarvest,
-    who: Person,
-    mut years: BTreeMap<i32, ComputedCarryover>,
-) -> Message {
-    super::carryover::tests::note(app, who, &mut years);
-    Message::CarryoverComputed(who, app.carryover_jobs.last_number, Ok(years))
-}
-
 /// `answer` as it comes back from Harvest: to the request of `kind` that runs. One must run; a test
 /// that only fills a page sends the message as it is.
 pub(super) fn answer_to(app: &EasyHarvest, kind: AccountRequest, answer: Message) -> Message {
@@ -253,18 +246,62 @@ pub(super) fn show_overtime_of(app: &mut EasyHarvest, year: i32) {
     assert_eq!(app.stats.year(), year);
 }
 
-/// Harvest answers the request of the Overtime page that runs: these are the figures of the year.
-pub(super) fn overtime_arrives(app: &mut EasyHarvest, figures: YearOverview) {
-    let answer = Message::Stats(StatsMsg::Loaded(Ok(figures)));
+/// The vacation that the page shows; `None` while it has none.
+pub(super) fn shown_vacation(app: &EasyHarvest) -> Option<VacationSummary> {
+    match app.vacation_summary() {
+        Load::Loaded(summary) => Some(summary),
+        _ => None,
+    }
+}
+
+/// `entries` are what `who` has booked in `years`, all of them loaded.
+pub(super) fn have_booked(
+    app: &mut EasyHarvest,
+    who: Person,
+    years: RangeInclusive<i32>,
+    entries: &[TimeEntry],
+) {
+    let this_year = app.now.date().year();
+    let past_years = &mut app.account_requests.past_years;
+    let asked = past_years.ask(who, years.clone(), this_year);
+    let answer = PastYearsMsg::Loaded(asked, Ok(BookedHours::by_year(entries, years)));
+    drop(app.update(Message::PastYears(answer)));
+}
+
+/// The answer of today with these bookings of the year on the Overtime page.
+pub(super) fn overtime_answer(app: &EasyHarvest, entries: &[TimeEntry]) -> Message {
+    let hours = BookedHours::of(entries);
+    let booked = YearBookings::new(app.stats.year(), hours, app.now.date());
+    Message::Stats(StatsMsg::Loaded(Ok(booked)))
+}
+
+/// Harvest answers the request of the Overtime page that runs with these bookings of its year.
+pub(super) fn overtime_arrives(app: &mut EasyHarvest, entries: &[TimeEntry]) {
+    let answer = overtime_answer(app, entries);
     let answer = answer_to(app, AccountRequest::Overtime, answer);
     drop(app.update(answer));
+}
+
+/// Harvest has answered for the card of the member `id` with these bookings of this year.
+pub(super) fn card_arrives(app: &mut EasyHarvest, id: i64, entries: &[TimeEntry]) {
+    let today = app.now.date();
+    let booked = YearBookings::new(today.year(), BookedHours::of(entries), today);
+    app.team.stats.entry(id).or_default().booked = Some(booked);
+}
+
+/// The figures on the card of the member `id`; `None` while it has none.
+pub(super) fn shown_card(app: &EasyHarvest, id: i64) -> Option<MemberFigures> {
+    match app.member_figures(id) {
+        Load::Loaded(figures) => Some(figures),
+        _ => None,
+    }
 }
 
 /// The figures the Overtime page shows, before they are rounded; `None` while it loads as well.
 pub(super) fn shown_year(app: &EasyHarvest) -> Option<YearOverview> {
     match app.overtime() {
-        Load::Loaded(figures) => Some(figures.clone()),
-        Load::Loading | Load::NotLoaded => None,
+        Load::Loaded(figures) => Some(figures),
+        _ => None,
     }
 }
 
@@ -290,14 +327,21 @@ pub(super) fn numbers_of<const N: usize>(
     kinds.map(|kind| app.account_requests.reads.number_of(kind))
 }
 
-/// The user and the year a request for time entries asks for.
-pub(super) fn asked(request: &Request) -> (i64, i32) {
+/// The user and the years a request for time entries asks for.
+pub(super) fn asked(request: &Request) -> (i64, RangeInclusive<i32>) {
     let value = |name: &str| {
         let mut parts = request.path.split(['?', '&']);
         parts.find_map(|part| part.strip_prefix(name)).unwrap()
     };
-    let year = value("from=").split('-').next().unwrap();
-    (value("user_id=").parse().unwrap(), year.parse().unwrap())
+    let year = |name| value(name).split('-').next().unwrap().parse().unwrap();
+    let years = year("from=")..=year("to=");
+    (value("user_id=").parse().unwrap(), years)
+}
+
+/// The answer with the entries of each year that `request` asks for.
+pub(super) fn by_year(request: &Request, entries: impl FnMut(i32) -> Vec<String>) -> (u16, String) {
+    let entries: Vec<_> = asked(request).1.flat_map(entries).collect();
+    entry_list(&entries)
 }
 
 pub(super) fn entry_msg(msg: EntryMsg) -> Message {

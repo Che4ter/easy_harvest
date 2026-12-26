@@ -8,12 +8,11 @@ mod settings;
 use super::projects::{budget, manual_budget};
 use crate::app::drawn::draw;
 use crate::app::harvest_stub::{
-    NOBODY, answer_to, connected, entry, entry_json, entry_list, entry_msg, overtime_arrives, run,
-    stub,
+    NOBODY, answer_to, card_arrives, connected, entry, entry_json, entry_list, entry_msg,
+    overtime_arrives, run, shown_card, stub,
 };
 use crate::app::setup::{Balance, Since, UntilNow, Work};
-use crate::app::team::TeamMemberStats;
-use crate::app::tests::{team_member, zero_holiday_stats};
+use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, BookingsMsg, EasyHarvest, EntryMsg, ExtraVacationMsg, Message,
     NavMsg, Page, Person, SetupMsg, SetupStep, VacationMsg, WorkDayMsg,
@@ -22,9 +21,6 @@ use easy_harvest_core::budget_split::{PersonSplit, Segment};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::templates::EntryTemplate;
-use easy_harvest_core::stats::{
-    HolidayStats, MonthSummary, PeriodStats, YearBalance, YearOverview,
-};
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
 use settings::{settings_page, settings_without_history};
@@ -416,27 +412,17 @@ async fn overtime_page(dir: &std::path::Path) -> Vec<String> {
     let day = Date::new(2025, 1, 2).unwrap();
     app.overtime_adjustments
         .add(day, -3.25, "Cake break".into());
+    app.overtime_adjustments.save(dir).unwrap();
     open(&mut app, Page::Stats);
-    let balance = YearBalance {
-        period: PeriodStats {
-            total_hours: BOOKED,
-            expected_hours: 8.2,
-            balance_hours: -0.45,
-            working_days_expected: 1,
-            days_with_entries: 1,
-        },
-        carryover_hours: 12.5,
-        manual_adjustments_hours: -3.25,
-        total_balance: 8.8,
+    let day = app.now.date();
+    app.settings.first_work_day = Some(day);
+    let typed = YearCarryover {
+        overtime_hours: 12.5,
+        is_user_defined: true,
+        ..Default::default()
     };
-    let month = MonthSummary {
-        month: 1,
-        total_hours: 90.5,
-        expected_hours: 82.0,
-        balance_hours: 8.5,
-    };
-    let months = vec![month];
-    overtime_arrives(&mut app, YearOverview { balance, months });
+    app.settings.carryover.insert(2025, typed);
+    overtime_arrives(&mut app, &[entry(1, &day.iso(), BOOKED, 1, false)]);
     differs(
         &app,
         "overtime",
@@ -449,10 +435,10 @@ async fn overtime_page(dir: &std::path::Path) -> Vec<String> {
             "+12.50h",
             "-3.25h",
             "+8.80h",
-            "90.50h",
-            "82.00h",
-            "+8.50h",
-            "+17.75h",
+            "7.75h",
+            "8.20h",
+            "-0.45h",
+            "+8.80h",
             "02.01.2025",
             "-3.25h",
         ],
@@ -568,21 +554,15 @@ async fn team_page(dir: &std::path::Path) -> Vec<String> {
     app.settings.team_lead_mode = true;
     app.team_settings.members.push(team_member(9, "Wheatley"));
     app.page = Page::Team;
-    let balance = YearBalance {
-        total_balance: 16.8,
-        ..crate::app::tests::zero_balance()
-    };
-    let holidays = HolidayStats {
-        days_taken: 3.25,
-        days_remaining: 21.75,
-        ..zero_holiday_stats()
-    };
-    let stats = TeamMemberStats {
-        year_balance: Some(balance),
-        holiday_stats: Some(holidays),
-        ..Default::default()
-    };
-    app.team.stats.insert(9, stats);
+    app.settings.holiday_task_ids = vec![1];
+    app.change_history(|_| {}).unwrap();
+    card_arrives(&mut app, 9, &[entry(1, "2025-01-13", 3.25 * 8.2, 1, false)]);
+    let less = shown_card(&app, 9).unwrap().balance.total_balance;
+    let day = app.now.date();
+    let wheatley = app.team_settings.member_mut(9).unwrap();
+    wheatley
+        .overtime_adjustments
+        .add(day, 16.8 - less, "Cake".into());
     differs(&app, "team", &["+16.80h", "3.25d", "21.75d"]).await
 }
 

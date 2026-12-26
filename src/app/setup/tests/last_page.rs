@@ -20,7 +20,7 @@ pub(super) fn write_adjustment(dir: &Path, hours: f64) {
 }
 
 fn overtime(app: &EasyHarvest) -> f64 {
-    match &app.setup.preview {
+    match app.preview() {
         Preview::Known(balance) => balance.overtime,
         other => panic!("no balance: {other:?}"),
     }
@@ -154,7 +154,7 @@ async fn start_does_not_wait_forever_for_the_balance() {
     assert!(!app.can_finish());
     assert_not_shown(&app, SLOW).await;
     // This one is about a balance that is not asked for any more.
-    let number = app.setup.preview_gen;
+    let number = app.setup.balance.number;
     send(&mut app, SetupMsg::PreviewIsSlow(number - 1)).await;
     assert!(!app.can_finish());
 
@@ -163,21 +163,16 @@ async fn start_does_not_wait_forever_for_the_balance() {
     assert_shown(&app, SLOW).await;
     assert!(app.can_finish());
     // The answer is still used.
-    let balance = Balance {
-        overtime: 1.0,
-        until_now: None,
-        booked_days: 0.0,
-        days_left: 5.0,
-    };
-    send(&mut app, SetupMsg::Previewed(number, Ok(balance))).await;
+    let nothing = BTreeMap::from([(2026, BookedHours::default())]);
+    send(&mut app, SetupMsg::Previewed(number, Ok(nothing))).await;
     assert_not_shown(&app, SLOW).await;
-    assert_overtime(&app, 1.0);
+    assert!(matches!(app.preview(), Preview::Known(_)));
     // It comes too late to say anything about time.
     send(&mut app, SetupMsg::PreviewIsSlow(number)).await;
     assert_not_shown(&app, SLOW).await;
 
     drop(app.update(Message::Setup(SetupMsg::TryPreview)));
-    let number = app.setup.preview_gen;
+    let number = app.setup.balance.number;
     send(&mut app, SetupMsg::PreviewIsSlow(number)).await;
     send(&mut app, SetupMsg::Finish).await;
     assert_eq!((app.setup.error.clone(), &app.page), (None, &Page::Day));

@@ -4,5 +4,4 @@ clippy::many_single_char_names 1
 clippy::needless_pass_by_value 1
 clippy::struct_excessive_bools 1
 clippy::trivially_copy_pass_by_ref 1  # the lint sees public functions now; serde calls this one with a reference
-dead_code 4  # the bookings of past years in memory and the way back of the facts: the end of each update, the pages and the forms use them with the calculated balance
 unsafe_code 1

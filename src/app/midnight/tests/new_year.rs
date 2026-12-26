@@ -4,8 +4,8 @@ use super::*;
 use crate::app::account::Wait;
 use crate::app::drawn::shown;
 use crate::app::harvest_stub::{
-    NOBODY, answer_to, client, entry, entry_json, entry_list, finish, run, show_overtime_of,
-    shown_year, stub, type_adjustment,
+    NOBODY, answer_to, client, entry, entry_json, entry_list, finish, overtime_answer, run,
+    show_overtime_of, shown_vacation, shown_year, stub, type_adjustment,
 };
 use crate::app::{
     AccountRequest, AdjustmentMsg, BillableMsg, ExtraVacationMsg, ListEntry, PensumMsg,
@@ -109,11 +109,10 @@ async fn the_open_page_loads_the_new_year() {
         let (url, log) = stub(|_, _| entry_list(&[]));
         let mut app = on_dec31(dir.path(), page.clone());
         app.client = Some(client(&url));
-        // No carryover job and no day page that would load something too.
+        // No past years and no day page that would load something too.
         app.settings.first_work_day = None;
         app.current_date = d(2025, 12, 1);
         app.vacation.entries = vec![entry(1, "2025-12-30", 8.0, 99, false)];
-        app.recompute_vacation_summary();
         app.clock = at_utc(d(2026, 1, 1), 0, 1);
         let task = app.update(Message::WorkDay(WorkDayMsg::Tick));
         assert!(app.is_loading(&page), "{page:?}");
@@ -126,7 +125,7 @@ async fn the_open_page_loads_the_new_year() {
         if page == Page::Stats {
             assert!(shown_year(&app).is_some());
         } else {
-            assert_eq!(app.vacation.summary.unwrap().used_days, 0.0);
+            assert_eq!(shown_vacation(&app).unwrap().used_days, 0.0);
         }
     }
 }
@@ -175,10 +174,9 @@ async fn the_months_belong_to_the_year_that_is_shown() {
     }
 }
 
-/// Another time zone, or a clock that was wrong. What is loaded stays, with the 2 February in it,
-/// so its row stays too and the rows add up to the total.
+/// Another time zone, or a clock that was wrong. The rows go up to today and add up to the total.
 #[tokio::test]
-async fn a_clock_that_goes_back_to_the_month_before_takes_no_row_away() {
+async fn a_clock_that_goes_back_to_the_month_before_takes_its_row_away() {
     let (url, _) = stub(|_, _| entry_list(&[]));
     let dir = tempfile::tempdir().unwrap();
     let mut app = on_dec31(dir.path(), Page::Stats);
@@ -195,7 +193,7 @@ async fn a_clock_that_goes_back_to_the_month_before_takes_no_row_away() {
     let table = months(&app).await;
     assert_eq!(table.last(), total, "{table:?}");
     // The last row: the month, booked, expected, the change and the status.
-    assert_eq!(table[table.len() - 5], "Feb", "{table:?}");
+    assert_eq!(table[table.len() - 5], "Jan", "{table:?}");
 }
 
 /// An answer of last year must not end up on the page of the new one.
@@ -208,7 +206,7 @@ fn entries_of_last_year_that_arrive_late_are_dropped() {
     let late = Message::Vacation(VacationMsg::EntriesLoaded(late));
     let late = answer_to(&app, AccountRequest::Vacation, late);
     drop(app.load_stats());
-    let figures = Message::Stats(StatsMsg::Loaded(Ok(crate::app::tests::zero_year())));
+    let figures = overtime_answer(&app, &[]);
     let figures = answer_to(&app, AccountRequest::Overtime, figures);
     app.clock = at_utc(d(2026, 1, 1), 0, 1);
     tick(&mut app);
@@ -312,7 +310,6 @@ fn days_typed_before_midnight_count_in_the_year_the_form_names() {
     act(&mut app, Message::ExtraVacation(ExtraVacationMsg::Save));
     let list = app.extra_vacation(Person::Own).unwrap();
     assert_eq!((list.total(2025), list.total(2026)), (5.0, 0.0));
-    assert!(app.is_carryover_updating(Person::Own));
     assert_eq!(app.vacation.year, 2025);
 }
 

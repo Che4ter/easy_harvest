@@ -1,8 +1,12 @@
 use super::account::Wait;
+use super::booked_hours::YearBookings;
 use super::pensum::PensumFormError;
 use super::profile::{parse_first_work_day, parse_percentage, parse_start_day, percentage_text};
+use super::settings::ProfileError;
+use super::tasks::calculate_year;
 use super::{
-    EasyHarvest, ListEntry, Message, OvertimeAdjustmentStore, Page, Person, Task, YearBalance,
+    AccountRequest, EasyHarvest, ListEntry, Load, Message, OvertimeAdjustmentStore, Page, Person,
+    Task, YearBalance,
 };
 use crate::app::Topic;
 use easy_harvest_core::pensum::Percentage;
@@ -53,11 +57,18 @@ impl TeamMemberForm {
     }
 }
 
+/// What the last answers said about the current year of a member.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TeamMemberStats {
-    pub year_balance: Option<YearBalance>,
-    pub holiday_stats: Option<HolidayStats>,
+    pub booked: Option<YearBookings>,
     pub error: Option<String>,
+}
+
+/// The figures on the card of a member.
+#[derive(Debug, Clone)]
+pub(crate) struct MemberFigures {
+    pub balance: YearBalance,
+    pub vacation: HolidayStats,
 }
 
 #[derive(Default)]
@@ -65,6 +76,8 @@ pub(crate) struct TeamPageState {
     pub add_form: TeamMemberForm,
     pub stats: HashMap<i64, TeamMemberStats>,
     pub first_work_day_inputs: HashMap<i64, String>,
+    /// `stats` are of another day, or the last answer failed.
+    pub stale: bool,
 
     /// The company's users; `None` until they are loaded.
     pub directory: Option<Vec<DirectoryUser>>,
@@ -93,7 +106,7 @@ impl TeamPageState {
 pub(crate) enum TeamMsg {
     /// Re-fetch current-year stats for every roster member.
     Refresh,
-    MemberStatsLoaded(i64, Result<(YearBalance, HolidayStats), String>),
+    MemberStatsLoaded(i64, Result<YearBookings, String>),
 
     NameChanged(String),
     HarvestIdChanged(String),
@@ -154,7 +167,8 @@ impl EasyHarvest {
             }
 
             TeamMsg::MemberStatsLoaded(user_id, result) => {
-                self.on_team_member_stats_loaded(user_id, result)
+                self.on_team_member_stats_loaded(user_id, result);
+                Task::none()
             }
 
             TeamMsg::NameChanged(v) => {
@@ -188,26 +202,30 @@ impl EasyHarvest {
                 Task::none()
             }
 
-            TeamMsg::FirstWorkDaySave(id) => self.on_team_first_work_day_save(id),
+            TeamMsg::FirstWorkDaySave(id) => {
+                self.on_team_first_work_day_save(id);
+                Task::none()
+            }
 
             TeamMsg::FirstWorkDayDetected(id, result) => {
-                self.on_team_first_work_day_detected(id, &result)
+                self.on_team_first_work_day_detected(id, &result);
+                Task::none()
             }
 
             TeamMsg::CarryoverDelete(id, year) => {
                 let who = Person::Member(id);
-                if !self.is_still_in_team_or_warn(who) {
-                    return Task::none();
+                if self.is_still_in_team_or_warn(who) {
+                    self.on_carryover_delete(who, year);
                 }
-                self.on_carryover_delete(who, year)
+                Task::none()
             }
 
             TeamMsg::CarryoverReset(id) => {
                 let who = Person::Member(id);
-                if !self.is_still_in_team_or_warn(who) {
-                    return Task::none();
+                if self.is_still_in_team_or_warn(who) {
+                    self.on_carryover_reset(who);
                 }
-                self.on_carryover_reset(who)
+                Task::none()
             }
 
             TeamMsg::DirectoryRefresh => self.load_directory(),
@@ -234,27 +252,45 @@ impl EasyHarvest {
         if self.client.is_none() {
             return Task::none();
         }
+        self.team.stale = false;
         let members = self.team_settings.members.iter();
         let ids: Vec<_> = members.map(|m| m.harvest_user_id).collect();
         let cards = ids.into_iter().map(|id| self.load_team_member_stats(id));
         Task::batch(cards.collect::<Vec<_>>())
     }
 
-    fn on_team_member_stats_loaded(
-        &mut self,
-        user_id: i64,
-        result: Result<(YearBalance, HolidayStats), String>,
-    ) -> Task<Message> {
-        let entry = self.team.stats.entry(user_id).or_default();
+    fn on_team_member_stats_loaded(&mut self, id: i64, result: Result<YearBookings, String>) {
+        let stats = self.team.stats.entry(id).or_default();
         match result {
-            Ok((balance, holidays)) => {
-                entry.year_balance = Some(balance);
-                entry.holiday_stats = Some(holidays);
-                entry.error = None;
+            Ok(booked) => {
+                stats.booked = Some(booked);
+                stats.error = None;
             }
-            Err(e) => entry.error = Some(e),
+            Err(e) => {
+                stats.error = Some(e);
+                self.team.stale = true;
+            }
         }
-        Task::none()
+    }
+
+    /// The figures on the card of member `id`, up to today or the day the bookings are of. Those of
+    /// another year say nothing about this one.
+    pub(crate) fn member_figures(&self, id: i64) -> Load<MemberFigures> {
+        let today = self.now.date();
+        let stats = self.team.stats.get(&id);
+        let booked = stats.and_then(|stats| stats.booked.as_ref());
+        let booked = booked.filter(|booked| booked.year == today.year());
+        let is_loading = self.is_running(AccountRequest::Member(id));
+        Load::of(booked, is_loading).and_then(|booked| {
+            let facts = self.year_of(Person::Member(id), today.year());
+            facts.map(|facts| {
+                let (balance, vacation) = {
+                    let until = booked.count_until(today);
+                    calculate_year(&booked.hours, &facts, until)
+                };
+                MemberFigures { balance, vacation }
+            })
+        })
     }
 
     /// Validates and saves a new roster member, then refreshes the team and detects their first work day.
@@ -358,9 +394,7 @@ impl EasyHarvest {
         self.vacation.form = None;
         self.entries.clear();
         self.empty_overtime();
-        self.vacation.entries.clear();
-        self.vacation.entries.shrink_to_fit();
-        self.vacation.summary = None;
+        self.empty_vacation();
         Task::batch([
             self.load_day(Wait::Shown),
             self.load_stats(),
@@ -391,55 +425,49 @@ impl EasyHarvest {
         })
     }
 
-    /// Saves the member's first work day.
-    fn on_team_first_work_day_save(&mut self, id: i64) -> Task<Message> {
-        // Falls back to the member's stored value (formatted the same way the
-        // field displays it) when nothing was typed, so clicking Save without
-        // editing the field doesn't wipe an already-set first work day.
-        let raw = self
-            .team
-            .first_work_day_inputs
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| {
-                self.team_settings
-                    .member(id)
-                    .and_then(|m| m.first_work_day)
-                    .map_or_default(Date::swiss)
-            });
-        let parsed = parse_start_day(&raw, self.now.date());
+    /// Saves the member's first work day. It can be changed but not emptied: without it nothing is
+    /// carried into a new year.
+    fn on_team_first_work_day_save(&mut self, id: i64) {
+        let saved = self.first_work_day(Person::Member(id));
+        // The field shows the saved day until something is typed.
+        let typed = self.team.first_work_day_inputs.get(&id).cloned();
+        let typed = typed.unwrap_or_else(|| saved.map_or_default(Date::swiss));
+        let parsed = parse_start_day(&typed, self.now.date());
+        let parsed = parsed.and_then(|day| match day {
+            None if saved.is_some() => Err(ProfileError::FirstWorkDay),
+            day => Ok(day),
+        });
         self.note_outcome(Topic::MemberStartDay(id), "The day was not saved", &parsed);
-        let Ok(parsed) = parsed else {
-            return Task::none();
+        let Ok(day) = parsed else {
+            return;
         };
         if !self.is_still_in_team_or_warn(Person::Member(id)) {
-            return Task::none();
+            return;
         }
-        self.set_member_first_work_day(id, parsed)
+        if day.is_none_or(|day| self.set_member_first_work_day(id, day)) {
+            self.team.first_work_day_inputs.remove(&id);
+        }
     }
 
     /// Stores the detected first work day of a member who has none yet; no entries yet is not an
     /// error.
-    fn on_team_first_work_day_detected(
-        &mut self,
-        id: i64,
-        result: &Result<Option<Date>, String>,
-    ) -> Task<Message> {
+    fn on_team_first_work_day_detected(&mut self, id: i64, result: &Result<Option<Date>, String>) {
         self.note_outcome(
             Topic::FirstWorkDayDetection(id),
             "Auto-detect first work day failed",
             result,
         );
-        match *result {
-            Ok(Some(date)) if self.is_still_in_team(Person::Member(id)) => {
-                let member = self.team_settings.member(id);
-                if member.is_some_and(|m| m.first_work_day.is_some()) {
-                    return Task::none();
-                }
-                self.learn_member_first_work_day(id, date)
+        // Somebody who is just hired has booked nothing yet.
+        if let Ok(Some(date)) = *result
+            && self.is_still_in_team(Person::Member(id))
+            && self.first_work_day(Person::Member(id)).is_none()
+        {
+            let is_saved = self.set_member_first_work_day(id, date);
+            if !is_saved {
+                // "Save" beside the field tries again. What is typed there stays.
+                let field = self.team.first_work_day_inputs.entry(id);
+                field.or_insert_with(|| date.swiss());
             }
-            // No entries yet — expected for a brand-new hire, not an error.
-            Ok(_) | Err(_) => Task::none(),
         }
     }
 

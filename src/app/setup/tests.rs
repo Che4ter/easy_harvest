@@ -191,7 +191,7 @@ impl Computer {
             request.path.starts_with("/time_entries") && request.path.contains("from=")
         });
         entries
-            .map(|request| harvest_stub::asked(&request).1)
+            .flat_map(|request| harvest_stub::asked(&request).1)
             .collect()
     }
 

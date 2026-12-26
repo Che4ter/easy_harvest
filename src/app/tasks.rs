@@ -1,13 +1,15 @@
 use super::account::{AccountRequest, Wait};
+use super::booked_hours::YearBookings;
 use super::past_years::PastYearsMsg;
-use super::person::{Person, YearInputs};
+use super::person::Person;
 use super::project_tracking::EntriesKnown;
 use super::{
     BillableMsg, BillableSummary, CurrentUserInfo, EasyHarvest, EntryMsg, HarvestClient, Message,
-    ProjectCache, Task, TeamMsg, VacationMsg, YearBalance, YearError,
+    ProjectCache, Task, TeamMsg, VacationMsg, YearBalance,
 };
 use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::budget_split::compute_person_split;
+use easy_harvest_core::carryover::YearFacts;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::state::cache::CacheOwner;
@@ -150,40 +152,36 @@ impl EasyHarvest {
         )
     }
 
-    /// Loads the bookings of `year` of `who` and hands them to `calculate`, with what the year is
-    /// calculated from. They stay in memory too, for the years after it.
+    /// Loads the bookings of `year` of `who` for a page, which gets what `keep` makes of them. They
+    /// stay in memory too, for the years after it.
     pub(super) fn load_year_of<T: Send + 'static>(
         &mut self,
-        kind: AccountRequest,
+        (kind, wait): (AccountRequest, Wait),
         (who, year): (Person, i32),
-        calculate: impl FnOnce(&[TimeEntry], &YearInputs) -> T + Send + 'static,
-        to_message: impl FnOnce(Result<T, YearError>) -> Message + Send + 'static,
+        keep: impl FnOnce(Vec<TimeEntry>) -> T + Send + 'static,
+        to_message: impl FnOnce(Result<T, String>) -> Message + Send + 'static,
     ) -> Task<Message> {
-        let Some(inputs) = self.year_inputs(who, year) else {
-            let Some(notice) = self.history_notice() else {
-                // A member who is gone is not shown any more.
-                self.account_requests.reads.stop(kind);
-                return Task::none();
-            };
-            let missing = std::future::ready(Err(YearError::NoHistory(notice)));
-            return self.for_account(kind, Wait::Shown, missing, to_message);
-        };
+        if self.vacation_tasks(who).is_none() {
+            // A member who is gone. They are not shown any more.
+            self.account_requests.reads.stop(kind);
+            return Task::none();
+        }
         let this_year = self.now.date().year();
         let past_years = &mut self.account_requests.past_years;
         let asked = past_years.ask(who, year..=year, this_year);
         self.for_user(
             kind,
-            Wait::Shown,
+            wait,
             move |client, user_id| async move {
                 let entries = load_bookings(&client, user_id, year..=year)
                     .await
-                    .map_err(|e| YearError::Load(super::report(&e)))?;
+                    .map_err(|e| super::report(&e))?;
                 let booked = BookedHours::by_year(&entries, year..=year);
-                Ok((calculate(&entries, &inputs), booked))
+                Ok((keep(entries), booked))
             },
             |result| match result {
-                Ok((figures, booked)) => {
-                    let page = Box::new(to_message(Ok(figures)));
+                Ok((kept, booked)) => {
+                    let page = Box::new(to_message(Ok(kept)));
                     Message::PastYears(PastYearsMsg::OfPage(asked, booked, page))
                 }
                 Err(e) => to_message(Err(e)),
@@ -195,13 +193,10 @@ impl EasyHarvest {
     pub(super) fn load_team_member_stats(&mut self, id: i64) -> Task<Message> {
         let today = self.now.date();
         self.load_year_of(
-            AccountRequest::Member(id),
+            (AccountRequest::Member(id), Wait::Shown),
             (Person::Member(id), today.year()),
-            move |entries, inputs| calculate_year(entries, inputs, today),
-            move |result| {
-                let result = result.map_err(|e| e.to_string());
-                Message::Team(TeamMsg::MemberStatsLoaded(id, result))
-            },
+            move |entries| YearBookings::new(today.year(), BookedHours::of(&entries), today),
+            move |result| Message::Team(TeamMsg::MemberStatsLoaded(id, result)),
         )
     }
 
@@ -232,15 +227,10 @@ impl EasyHarvest {
 
     /// Loads the entries of the shown year of the Vacation page.
     pub(super) fn load_vacation(&mut self, wait: Wait) -> Task<Message> {
-        let year = self.vacation.year;
-        self.for_user(
-            AccountRequest::Vacation,
-            wait,
-            move |client, user_id| async move {
-                load_bookings(&client, user_id, year..=year)
-                    .await
-                    .map_err(|e| super::report(&e))
-            },
+        self.load_year_of(
+            (AccountRequest::Vacation, wait),
+            (self.shown_person(), self.vacation.year),
+            |entries| entries,
             |result| Message::Vacation(VacationMsg::EntriesLoaded(result)),
         )
     }
@@ -612,17 +602,6 @@ pub(super) fn compute_budget_summaries(
         .collect()
 }
 
-/// Loads the entries of the year of `inputs` and calculates its balance and vacation.
-pub(super) async fn load_year(
-    client: &HarvestClient,
-    user_id: i64,
-    inputs: &YearInputs,
-    today: Date,
-) -> Result<(YearBalance, HolidayStats), HarvestError> {
-    let entries = load_bookings(client, user_id, inputs.year..=inputs.year).await?;
-    Ok(calculate_year(&entries, inputs, today))
-}
-
 /// The first and the last date of `year`, as Harvest takes them.
 fn year_range(year: i32) -> (String, String) {
     (format!("{year}-01-01"), format!("{year}-12-31"))
@@ -643,29 +622,28 @@ pub(super) async fn load_bookings(
     client.list_all_time_entries(user_id, &from, &to).await
 }
 
-/// [`year_balance_and_holidays`] of the year of `inputs` up to `today`.
+/// The balance of the year of `inputs` up to `today`, and the vacation of the whole year.
 pub(super) fn calculate_year(
-    entries: &[TimeEntry],
-    inputs: &YearInputs,
+    booked: &BookedHours,
+    inputs: &YearFacts,
     today: Date,
 ) -> (YearBalance, HolidayStats) {
-    year_balance_and_holidays(entries, balance_end(inputs.year, today), inputs)
+    year_balance_and_holidays(booked, balance_end(inputs.year, today), inputs)
 }
 
 /// The balance of the year of `inputs` up to `as_of`, and the vacation of the whole year.
 pub(super) fn year_balance_and_holidays(
-    all_entries: &[TimeEntry],
+    booked: &BookedHours,
     as_of: Date,
-    inputs: &YearInputs,
+    inputs: &YearFacts,
 ) -> (YearBalance, HolidayStats) {
     let public_holidays = swiss_public_holidays(inputs.year);
-    let booked = BookedHours::of(all_entries);
-    let balance = balance_until(inputs.balance_input(&booked, &public_holidays, as_of));
+    let balance = balance_until(inputs.balance_input(booked, &public_holidays, as_of));
     let holidays = easy_harvest_core::stats::holiday_stats(
-        &booked,
+        booked,
         inputs.year,
-        &inputs.holiday_task_ids,
-        inputs.total_holiday_days(),
+        &inputs.vacation_tasks,
+        inputs.entitlement,
         &inputs.hours,
     );
     (balance, holidays)

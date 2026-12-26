@@ -4,8 +4,8 @@
 use super::form::{act, fill};
 use super::*;
 use crate::app::drawn::{Drawn, Picture, double_click, draw, drawn_on, place, room_on_the_right};
-use crate::app::harvest_stub::{Request, answer_to, run};
-use crate::app::{AccountRequest, EntryMsg, NavMsg, ProjectTrackingMsg};
+use crate::app::harvest_stub::{Request, answer_to, finish, run, stub};
+use crate::app::{AccountRequest, EntryMsg, NavMsg, ProjectTrackingMsg, StatsMsg};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::templates::EntryTemplate;
@@ -180,7 +180,6 @@ pub(super) fn opened(dir: &Path, list: &List) -> EasyHarvest {
     app.vacation.year = 2025;
     assert_eq!(app.stats.year(), 2025);
     app.project_tracking.year = 2025;
-    app.recompute_vacation_summary();
     app
 }
 
@@ -445,7 +444,6 @@ fn tomorrow(dir: &Path) -> EasyHarvest {
     let mut app = started(dir);
     app.page = Page::Vacation;
     app.vacation.entries = vec![entry(2, "2025-01-16", 8.2, 99, false)];
-    app.recompute_vacation_summary();
     app
 }
 

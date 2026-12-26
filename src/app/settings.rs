@@ -2,6 +2,7 @@ use super::carryover_form::BroughtAlong;
 use super::profile::{PLAUSIBLE_YEARS, parse_first_work_day};
 use super::{EasyHarvest, Message, Page, Person, Task, Templates};
 use crate::app::Topic;
+use easy_harvest_core::carryover::YearStart;
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::time::Date;
@@ -113,6 +114,7 @@ impl SettingsFormState {
             first_work_day,
             vacation_task_ids: None,
             brought_along: None,
+            carried: None,
         })
     }
 }
@@ -126,8 +128,13 @@ pub(crate) struct ValidatedProfile {
     pub first_work_day: Option<Date>,
     /// `None` leaves the chosen ones.
     pub vacation_task_ids: Option<Vec<i64>>,
-    /// What the year of the first work day starts with; `None` leaves the carryover as it is.
+    /// What was left before the first work day, as the setup asks for it.
     pub(crate) brought_along: Option<BroughtAlong>,
+    /// What the year of the first work day starts with so far: see
+    /// [`Employment::enter_first_work_day`].
+    ///
+    /// [`Employment::enter_first_work_day`]: easy_harvest_core::state::employment::Employment::enter_first_work_day
+    pub(crate) carried: Option<YearStart>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -224,9 +231,15 @@ impl EasyHarvest {
 
             SettingsMsg::CarryoverEdit(year) => self.on_carryover_edit(year),
 
-            SettingsMsg::CarryoverDelete(year) => self.on_carryover_delete(Person::Own, year),
+            SettingsMsg::CarryoverDelete(year) => {
+                self.on_carryover_delete(Person::Own, year);
+                Task::none()
+            }
 
-            SettingsMsg::CarryoverReset => self.on_carryover_reset(Person::Own),
+            SettingsMsg::CarryoverReset => {
+                self.on_carryover_reset(Person::Own);
+                Task::none()
+            }
 
             SettingsMsg::SaveProfile => self.on_settings_save_profile(),
 
@@ -389,16 +402,13 @@ impl EasyHarvest {
             }
         };
         match self.save_profile(&profile) {
-            Ok(task) => {
+            Ok(()) => {
                 self.settings_form.saved.profile = true;
                 self.settings_form.profile_error = None;
-                task
             }
-            Err(e) => {
-                self.settings_form.profile_error = Some(format!("Save failed: {e}"));
-                Task::none()
-            }
+            Err(e) => self.settings_form.profile_error = Some(format!("Save failed: {e}")),
         }
+        Task::none()
     }
 
     fn on_settings_holiday_view_year_prev(&mut self) -> Task<Message> {
@@ -510,6 +520,6 @@ impl EasyHarvest {
             return Task::none();
         }
         self.drop_entries_of_old_team();
-        self.follow_team_lead_mode()
+        Task::none()
     }
 }

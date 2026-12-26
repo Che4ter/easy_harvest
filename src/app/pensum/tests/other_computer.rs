@@ -14,7 +14,7 @@ pub(super) fn two_computers() -> (tempfile::TempDir, EasyHarvest, EasyHarvest) {
     (dir, here, there)
 }
 
-/// Enters `percent` from `date` on for the user and saves it; no job answers.
+/// Enters `percent` from `date` on for the user and saves it.
 fn enter(app: &mut EasyHarvest, date: &str, percent: &str) {
     act(app, PensumMsg::AddOpen(Person::Own));
     fill(app, date, percent);
@@ -24,14 +24,6 @@ fn enter(app: &mut EasyHarvest, date: &str, percent: &str) {
 
 fn open(app: &mut EasyHarvest, page: Page) {
     send(app, Message::Nav(NavMsg::PageChanged(page)));
-}
-
-/// Takes the user's carryover into 2025 out of the history file, so that it is calculated.
-fn forget_last_year(dir: &Path) {
-    edit(dir, HISTORY, |history| {
-        let carryover = &mut history["own"]["carryover"];
-        carryover.as_object_mut().unwrap().remove("2025").unwrap();
-    });
 }
 
 /// A moment at which the history file is taken over.
@@ -86,10 +78,9 @@ fn a_change_of_today_follows_at_each_moment_without_a_write() {
         enter(&mut there, "10.01.2025", "60");
         let written = state_of(dir.path());
         here.vacation.entries = vec![entry(1, "2025-01-10", 4.92, 99, false)];
-        here.recompute_vacation_summary();
         follow(&mut here);
         assert_eq!(target(&here), 4.92, "{moment}");
-        let vacation = here.vacation.summary.as_ref().unwrap();
+        let vacation = shown_vacation(&here).unwrap();
         assert!((vacation.used_days - 1.0).abs() < 1e-9, "{moment}");
         assert_eq!(here.settings.work_percentage, 0.6, "{moment}");
         assert_eq!(here.pensum_changed_outside(Person::Own), None, "{moment}");
@@ -109,26 +100,7 @@ fn a_change_of_a_member_follows_too() {
         let sam = here.team_settings.member(9).unwrap();
         assert_eq!(sam.work_percentage, 0.6, "{moment}");
         assert_eq!(here.pensum_changed_outside(SAM), None, "{moment}");
-        // Their first year is a past one, and nobody has calculated it yet.
-        assert!(here.is_carryover_updating(SAM), "{moment}");
     }
-}
-
-/// Another computer moved the first work day, and the team file is half synced here.
-#[test]
-fn a_job_does_not_write_over_a_team_file_it_cannot_read() {
-    let (dir, mut here, mut there) = two_computers();
-    let moved = TeamMsg::FirstWorkDayInputChanged(9, "01.02.2024".into());
-    send(&mut there, Message::Team(moved));
-    send(&mut there, Message::Team(TeamMsg::FirstWorkDaySave(9)));
-    calculate(&mut there, SAM, &[2025]);
-    let file = dir.path().join("team_settings.json");
-    let text = std::fs::read_to_string(&file).unwrap();
-    std::fs::write(&file, half_of(&text)).unwrap();
-    here.take_over_history().unwrap();
-    drop(here.start_carryover_job(SAM));
-    let left = std::fs::read_to_string(&file).unwrap();
-    assert_eq!(left, half_of(&text));
 }
 
 #[test]
@@ -138,7 +110,6 @@ fn nothing_is_written_when_nothing_changed() {
         let written = state_of(dir.path());
         follow(&mut here);
         assert_eq!(state_of(dir.path()), written, "{moment}");
-        assert!(!here.is_carryover_updating(Person::Own), "{moment}");
     }
 }
 
@@ -162,101 +133,44 @@ fn an_old_field_that_is_not_synced_yet_is_no_change_by_an_older_version() {
     assert_eq!(here.settings.work_percentage, 0.6);
 }
 
-/// The other computer changed the past and was closed before its job ended.
+/// Nothing is read from Harvest again for it: the balance is calculated for each drawing.
 #[test]
-fn an_outdated_year_starts_the_job() {
+fn the_balance_follows_without_a_request() {
     for (moment, follow) in MOMENTS {
         let (_dir, mut here, mut there) = two_computers();
-        enter(&mut there, "01.07.2024", "60");
-        follow(&mut here);
-        assert!(here.is_carryover_updating(Person::Own), "{moment}");
-        let number = here.carryover_jobs.last_number;
-        open(&mut here, Page::Stats);
-        let after = here.carryover_jobs.last_number;
-        assert_eq!(after, number, "{moment}: the running job goes on");
-    }
-}
-
-#[test]
-fn a_missing_year_starts_the_job() {
-    for (moment, follow) in MOMENTS {
-        let (dir, mut here, _) = two_computers();
-        forget_last_year(dir.path());
-        let number = here.carryover_jobs.last_number;
-        follow(&mut here);
-        assert!(here.carryover_jobs.last_number > number, "{moment}");
-    }
-}
-
-/// Opening a page after a failure must not ask Harvest again and again; another year is new.
-#[test]
-fn a_failed_job_waits_for_the_next_day_unless_an_earlier_year_is_outdated() {
-    let dir = old_folder();
-    edit(dir.path(), "settings.json", |settings| {
-        settings["carryover"]["2024"]["is_user_defined"] = false.into();
-    });
-    let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
-    enter(&mut there, "01.07.2024", "60");
-    open(&mut here, Page::Vacation);
-    let number = here.carryover_jobs.last_number;
-    let failed = Message::CarryoverComputed(Person::Own, number, Err("offline".into()));
-    send(&mut here, failed);
-    open(&mut here, Page::Stats);
-    assert_eq!(here.carryover_jobs.last_number, number);
-    enter(&mut there, "01.07.2023", "50");
-    open(&mut here, Page::Vacation);
-    assert!(here.carryover_jobs.last_number > number);
-}
-
-#[test]
-fn the_balance_on_screen_follows() {
-    for (moment, follow) in MOMENTS {
-        let (_dir, mut here, mut there) = two_computers();
+        (here.client, here.harvest_user_id) = (Some(client(NOBODY)), Some(1));
+        drop(here.load_stats());
+        overtime_arrives(&mut here, &[entry(1, "2025-01-10", 8.2, 1, false)]);
+        let balance = |app: &EasyHarvest| shown_year(app).unwrap().balance.total_balance;
+        let before = balance(&here);
         enter(&mut there, "10.01.2025", "60");
-        here.page = Page::Stats;
-        assert!(!here.is_running(AccountRequest::Overtime), "{moment}");
+        assert_eq!(balance(&here), before, "{moment}");
         follow(&mut here);
-        let is_reloaded = here.is_running(AccountRequest::Overtime);
-        // An opened page loads itself.
-        assert_eq!(is_reloaded, here.page == Page::Stats, "{moment}");
+        // Friday to Wednesday with 1.64 h less each. Thursday does not count after midnight: the
+        // bookings are of Wednesday.
+        let found = balance(&here) - before;
+        assert!((found - 4.0 * 1.64).abs() < 1e-9, "{moment}: {found}");
+        assert!(!here.is_running(AccountRequest::Overtime), "{moment}");
     }
 }
 
-/// The answer of a job is saved, and that save already reads the change: the look at the file
-/// finds nothing new afterwards.
+/// Something else is saved, and that save already reads the change: the look at the file finds
+/// nothing new afterwards.
 #[test]
 fn a_change_that_came_in_through_a_save_follows_too() {
     for (moment, follow) in MOMENTS {
-        let (dir, mut here, mut there) = two_computers();
-        forget_last_year(dir.path());
-        open(&mut here, Page::Stats);
-        enter(&mut there, "10.01.2025", "60");
-        let answer = carryover_answer(&here, Person::Own, [(2025, COMPUTED)].into());
-        send(&mut here, answer);
-        assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
-        follow(&mut here);
-        assert_eq!(target(&here), 4.92, "{moment}");
-    }
-}
-
-/// That the years after a changed adjustment are stale is saved, which reads the change and counts no vacation.
-#[test]
-fn the_vacation_follows_a_change_that_came_in_through_a_save() {
-    for (moment, follow) in MOMENTS {
         let (_dir, mut here, mut there) = two_computers();
         here.vacation.entries = vec![entry(1, "2025-01-10", 4.92, 99, false)];
-        here.recompute_vacation_summary();
-        let used = |app: &EasyHarvest| app.vacation.summary.as_ref().unwrap().used_days;
         enter(&mut there, "10.01.2025", "60");
-        assert!(here.stale_adjusted_year(Person::Own, 2024).is_some());
+        assert!(here.change_history_or_warn(|history| {
+            let sam = entry_mut(history, SAM).unwrap();
+            sam.extra_vacation.add(2025, 1.0, "cake".into());
+        }));
         assert_eq!(here.pensum_today(Person::Own).share(), 0.6, "{moment}");
-        assert!((used(&here) - 0.75).abs() < 1e-9, "{moment}: not yet");
+        let used = shown_vacation(&here).unwrap().used_days;
+        assert!((used - 1.0).abs() < 1e-9, "{moment}: {used}");
         follow(&mut here);
-        assert!(
-            (used(&here) - 1.0).abs() < 1e-9,
-            "{moment}: {}",
-            used(&here)
-        );
+        assert_eq!(target(&here), 4.92, "{moment}");
     }
 }
 

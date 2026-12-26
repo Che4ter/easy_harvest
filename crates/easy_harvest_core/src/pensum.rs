@@ -1,6 +1,7 @@
 //! The pensum with its dated changes, and the hours it gives on each date.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
@@ -54,14 +55,6 @@ pub struct Pensum {
     pub changes: BTreeMap<Date, PensumChange>,
 }
 
-/// Where two pensum histories start to give different percentages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Difference {
-    /// Already before the first change of either.
-    FromStart,
-    From(Date),
-}
-
 /// Neighbouring days on which one pensum history gives `before` and another one `after`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChangedPeriod {
@@ -71,6 +64,13 @@ pub struct ChangedPeriod {
     pub until: Option<Date>,
     pub before: Percentage,
     pub after: Percentage,
+}
+
+impl ChangedPeriod {
+    /// The years with these days; without an end from `i32::MIN` or to `i32::MAX`.
+    pub fn years(&self) -> RangeInclusive<i32> {
+        self.from.map_or(i32::MIN, Date::year)..=self.until.map_or(i32::MAX, Date::year)
+    }
 }
 
 impl Pensum {
@@ -150,15 +150,6 @@ impl Pensum {
         }
         periods.retain(|period| period.before != period.after);
         periods
-    }
-
-    /// The first date with another percentage in force, `None` if there is none.
-    ///
-    /// Another `initial` is always [`Difference::FromStart`], whatever the changes: it is in
-    /// force on every date before the first of them.
-    pub fn first_difference(&self, other: &Self) -> Option<Difference> {
-        let first = self.changed_periods(other, None).into_iter().next()?;
-        Some(first.from.map_or(Difference::FromStart, Difference::From))
     }
 }
 
@@ -521,30 +512,6 @@ mod tests {
         assert_eq!(all.of_year(2028), Pensum::constant(pct(1.0)));
     }
 
-    #[test]
-    fn first_difference_is_the_first_date_with_another_percentage() {
-        let base = pensum(1.0, &[(date(7, 1), 0.8)]);
-        let differs = |other: &Pensum| {
-            let found = base.first_difference(other);
-            assert_eq!(other.first_difference(&base), found);
-            found
-        };
-        assert_eq!(differs(&base.clone()), None);
-        // The start counts although a change exists: it is in force before 1 July.
-        let start = pensum(0.9, &[(date(7, 1), 0.8)]);
-        assert_eq!(differs(&start), Some(Difference::FromStart));
-        let added = pensum(1.0, &[(date(3, 1), 0.9), (date(7, 1), 0.8)]);
-        assert_eq!(differs(&added), Some(Difference::From(date(3, 1))));
-        let edited = pensum(1.0, &[(date(7, 1), 0.6)]);
-        assert_eq!(differs(&edited), Some(Difference::From(date(7, 1))));
-        let moved = pensum(1.0, &[(date(8, 1), 0.8)]);
-        assert_eq!(differs(&moved), Some(Difference::From(date(7, 1))));
-        let removed = pensum(1.0, &[]);
-        assert_eq!(differs(&removed), Some(Difference::From(date(7, 1))));
-        // A change to the percentage already in force changes no day.
-        let same = pensum(1.0, &[(date(3, 1), 1.0), (date(7, 1), 0.8)]);
-        assert_eq!(differs(&same), None);
-    }
     fn period(from: Option<Date>, until: Option<Date>, before: f64, after: f64) -> ChangedPeriod {
         ChangedPeriod {
             from,

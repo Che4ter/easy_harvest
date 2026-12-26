@@ -23,7 +23,7 @@ fn opened(dir: &std::path::Path, page: Page) -> EasyHarvest {
     let mut app = connected(dir, NOBODY);
     app.settings.holiday_task_ids = vec![1];
     app.page = page;
-    app.recompute_vacation_summary();
+    app.vacation.is_loaded = true;
     app
 }
 

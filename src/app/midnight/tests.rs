@@ -1018,4 +1018,5 @@ fn an_end_that_arrives_removes_the_continuation_in_the_next_month() {
 
 mod day_question;
 mod month_files;
+mod new_day;
 mod new_year;

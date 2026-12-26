@@ -1,19 +1,22 @@
 //! The balance on the last page of the setup, calculated before anything is saved.
 
-use easy_harvest_core::show::{Decimals, is_negative, signed};
+use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 use std::pin::pin;
 use std::time::Duration;
 
 use iced::futures::SinkExt as _;
 
 use super::start::{short, vacation_days_text};
-use super::{FiguresOf, SetupReason, SetupStep};
-use crate::app::carryover::{YearNotLoaded, compute_years, remove_adopted_zeros};
-use crate::app::pensum::{JustRead, entry_mut, remove_before_start};
-use crate::app::person::YearInputs;
+use super::{SetupReason, SetupStep};
+use crate::app::person::Entered;
 use crate::app::tasks::{calculate_year, load_bookings};
-use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, without_full_stop};
-use easy_harvest_core::state::pensum_history::CalculatedWith;
+use crate::app::{EasyHarvest, Message, Person, SetupMsg, Task, report, without_full_stop};
+use easy_harvest_core::booked::BookedHours;
+use easy_harvest_core::carryover::{Facts, year_starts};
+use easy_harvest_core::show::{Decimals, is_negative, signed};
+use easy_harvest_core::state::pensum_history::Carried;
+use easy_harvest_core::stats::{HolidayStats, YearBalance};
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 
@@ -25,11 +28,10 @@ const UNUSUAL_HOURS: f64 = 100.0;
 /// after "too many requests" it can take minutes.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// What the last page knows of the balance.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// What the last page knows of the balance. Made for each drawing.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Preview {
     /// The bookings are on their way.
-    #[default]
     Loading,
     /// They are still on their way after [`PATIENCE`].
     Slow,
@@ -94,87 +96,175 @@ impl Balance {
     }
 }
 
-/// Why there is no balance. `Display` is the reason in the text of the page.
-#[derive(Debug, thiserror::Error)]
-enum PreviewError {
-    #[error(transparent)]
-    PastYear(#[from] YearNotLoaded),
-    #[error(transparent)]
-    Harvest(#[from] HarvestError),
+/// The bookings that the balance is calculated from, and the request for them.
+#[derive(Debug, Default)]
+pub(super) struct BalanceLoad {
+    /// The number of the last request; the answer of an earlier one is not used.
+    pub number: u64,
+    /// What that request was for; `None` when there is none.
+    asked: Option<Wanted>,
+    requests: Option<iced::task::Handle>,
+    phase: Phase,
+    /// By year, everything that `asked` names.
+    booked: Option<Booked>,
 }
 
-impl PreviewError {
-    /// Logs the request that failed, and returns the text.
-    fn report(&self) -> String {
-        let (Self::PastYear(YearNotLoaded { source, .. }) | Self::Harvest(source)) = self;
-        crate::app::report(source);
-        self.to_string()
+type Booked = BTreeMap<i32, BookedHours>;
+
+/// The years of the bookings, and the day they are asked for on: the next one has more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Wanted {
+    years: RangeInclusive<i32>,
+    on: Date,
+}
+
+/// How far a request is that has not brought the bookings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum Phase {
+    #[default]
+    Running,
+    Slow,
+    Failed(String),
+}
+
+impl BalanceLoad {
+    /// Whether nothing more has to be asked for.
+    fn covers(&self, wanted: &Wanted) -> bool {
+        self.asked.as_ref().is_some_and(|asked| {
+            let (asked_for, years) = (&asked.years, &wanted.years);
+            let has_years = asked_for.contains(years.start()) && asked_for.contains(years.end());
+            has_years && asked.on == wanted.on
+        })
     }
 }
 
-/// What a balance is calculated from.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct PreviewInputs {
-    /// The past years whose result is not known, in order.
-    past: Vec<(YearInputs, CalculatedWith)>,
-    this_year: YearInputs,
-    /// This year as the pages calculate it before anything is saved.
-    until_now: Option<YearInputs>,
-    /// Yesterday: today is hardly ever booked yet.
-    until: Date,
+/// Everything booked in `years`.
+async fn load(
+    client: HarvestClient,
+    user_id: Option<i64>,
+    years: RangeInclusive<i32>,
+) -> Result<Booked, HarvestError> {
+    let user_id = match user_id {
+        Some(id) => id,
+        None => client.get_current_user().await?.id,
+    };
+    let entries = load_bookings(&client, user_id, years.clone()).await?;
+    Ok(BookedHours::by_year(&entries, years))
 }
 
-impl PreviewInputs {
-    /// Without the user: that they are known a moment later changes no balance.
-    fn new(
-        past: Vec<(YearInputs, CalculatedWith)>,
-        this_year: YearInputs,
-        until_now: Option<YearInputs>,
-        until: Date,
-    ) -> Self {
-        let anybody = |inputs| YearInputs {
-            user_id: None,
-            ..inputs
+/// Waits for the answer `number`. After `patience` it says once that this takes long.
+fn wait_for(
+    number: u64,
+    answer: impl Future<Output = Result<Booked, String>> + Send + 'static,
+    patience: Duration,
+) -> Task<Message> {
+    let messages = iced::stream::channel(1, async move |mut messages| {
+        let mut answer = pin!(answer);
+        let in_time = tokio::time::timeout(patience, &mut answer).await;
+        let result = if let Ok(result) = in_time {
+            result
+        } else {
+            let slow = messages.send(SetupMsg::PreviewIsSlow(number)).await;
+            if slow.is_err() {
+                // Nobody listens any more: the setup was left.
+                return;
+            }
+            answer.await
         };
-        Self {
-            past: past
-                .into_iter()
-                .map(|(inputs, with)| (anybody(inputs), with))
-                .collect(),
-            this_year: anybody(this_year),
-            until_now: until_now.map(anybody),
-            until,
+        let told = messages.send(SetupMsg::Previewed(number, result)).await;
+        if told.is_err() {
+            tracing::debug!("the bookings came after the setup was left");
+        }
+    });
+    Task::run(messages, Message::Setup)
+}
+
+type Figures = (YearBalance, HolidayStats);
+
+/// This year of `facts` up to `until`; `None` while a year is not there.
+fn figures(facts: &Facts<'_>, booked: &Booked, until: Date, this_year: i32) -> Option<Figures> {
+    let start = year_starts(facts, booked, this_year).start_of(this_year)?;
+    let inputs = facts.year(this_year, start);
+    Some(calculate_year(booked.get(&this_year)?, &inputs, until))
+}
+
+impl EasyHarvest {
+    /// What the pages are calculated from after the last button: what is saved, with what was typed.
+    /// `None` while an answer is missing, and while the history cannot be used.
+    fn draft_facts(&self) -> Option<Entered> {
+        let saved_tasks = &self.settings.holiday_task_ids;
+        if self.is_second_computer() {
+            return Some(Entered {
+                employment: self.employment_of(Person::Own)?,
+                weekly_hours: self.settings.total_weekly_hours,
+                vacation_tasks: saved_tasks.clone(),
+            });
+        }
+        let profile = self.confirmed_profile().ok()?;
+        Some(Entered {
+            employment: self.facts_with(&profile)?,
+            weekly_hours: profile.weekly_hours,
+            vacation_tasks: profile
+                .vacation_task_ids
+                .unwrap_or_else(|| saved_tasks.clone()),
+        })
+    }
+
+    /// What will count as left from before the start day: typed on the page before, or earlier in
+    /// the settings.
+    pub(super) fn brought_along(&self) -> Option<Carried> {
+        let draft = self.draft_facts()?;
+        let year = draft.employment.first_work_day?.year();
+        let start = self.with_entered(Person::Own, &draft, |facts| {
+            year_starts(facts, &Booked::new(), year).start_of(year)
+        });
+        start??.typed()
+    }
+
+    /// Whether the last page compares with what the pages show without the change.
+    fn compares_with_saved(&self) -> bool {
+        !self.is_setup_open() && !self.has_figures_of_another()
+    }
+
+    /// The bookings for the balance of `draft`, and of what is saved when it is compared.
+    fn wanted_bookings(&self, draft: &Entered) -> Wanted {
+        let on = self.now.date();
+        let saved = self.first_work_day(Person::Own);
+        let saved = saved.filter(|_| self.compares_with_saved());
+        let days = [draft.employment.first_work_day, saved];
+        let first = days.into_iter().flatten().map(Date::year).min();
+        Wanted {
+            years: first.map_or(on.year(), |first| first.min(on.year()))..=on.year(),
+            on,
         }
     }
 
-    /// Loads the bookings, with the functions behind the pages and the carryover jobs.
-    ///
-    /// # Errors
-    ///
-    /// - [`PreviewError::PastYear`] when the bookings of a year before this one do not come.
-    /// - [`PreviewError::Harvest`] when those of this year or the user do not.
-    async fn balance(
-        self,
-        client: HarvestClient,
-        user_id: Option<i64>,
-    ) -> Result<Balance, PreviewError> {
-        let user_id = match user_id {
-            Some(id) => id,
-            None => client.get_current_user().await?.id,
-        };
-        let mut this_year = self.this_year;
-        let results = compute_years(&client, user_id, self.past, self.until).await?;
-        if let Some(last) = results.get(&this_year.year) {
-            this_year.carried = last.into();
+    /// The balance, or what the last page says in its place.
+    pub(crate) fn preview(&self) -> Preview {
+        if let Some(balance) = self.draft_balance() {
+            return Preview::Known(balance);
         }
-        let shown = this_year.year..=this_year.year;
-        let year = load_bookings(&client, user_id, shown).await?;
-        let (balance, vacation) = calculate_year(&year, &this_year, self.until);
-        let until_now = self.until_now;
-        let until_now = until_now.map(|inputs| calculate_year(&year, &inputs, self.until));
-        Ok(Balance {
+        match &self.setup.balance.phase {
+            Phase::Running => Preview::Loading,
+            Phase::Slow => Preview::Slow,
+            Phase::Failed(why) => Preview::Failed(why.clone()),
+        }
+    }
+
+    /// Up to yesterday: today is hardly ever booked yet.
+    fn draft_balance(&self) -> Option<Balance> {
+        let draft = self.draft_facts()?;
+        let wanted = self.wanted_bookings(&draft);
+        let load = &self.setup.balance;
+        let booked = load.booked.as_ref().filter(|_| load.covers(&wanted))?;
+        let (until, this_year) = (wanted.on.add_days(-1)?, wanted.on.year());
+        let read = |facts: &Facts<'_>| figures(facts, booked, until, this_year);
+        let (balance, vacation) = self.with_entered(Person::Own, &draft, read)??;
+        let until_now = self.compares_with_saved();
+        let until_now = until_now.then(|| self.with_facts(Person::Own, read)?);
+        Some(Balance {
             overtime: balance.total_balance,
-            until_now: until_now.map(|(balance, vacation)| UntilNow {
+            until_now: until_now.flatten().map(|(balance, vacation)| UntilNow {
                 overtime: balance.total_balance,
                 days_left: vacation.days_remaining,
             }),
@@ -182,108 +272,37 @@ impl PreviewInputs {
             days_left: vacation.days_remaining,
         })
     }
-}
 
-/// Waits for the balance `number`. After `patience` it says once that this takes long.
-fn wait_for(
-    number: u64,
-    balance: impl Future<Output = Result<Balance, PreviewError>> + Send + 'static,
-    patience: Duration,
-) -> Task<Message> {
-    let messages = iced::stream::channel(1, async move |mut messages| {
-        let mut balance = pin!(balance);
-        let in_time = tokio::time::timeout(patience, &mut balance).await;
-        let result = if let Ok(result) = in_time {
-            result
-        } else {
-            let slow = messages.send(SetupMsg::PreviewIsSlow(number)).await;
-            if slow.is_err() {
-                // Nobody listens any more: the page was left.
-                return;
-            }
-            balance.await
-        };
-        let result = result.map_err(|e| e.report());
-        let told = messages.send(SetupMsg::Previewed(number, result)).await;
-        if told.is_err() {
-            tracing::debug!("the balance came after its page was left");
-        }
-    });
-    Task::run(messages, Message::Setup)
-}
-
-impl EasyHarvest {
-    /// What the pages would be calculated from after the last button. Everything is put back.
-    fn preview_inputs(&mut self) -> Option<PreviewInputs> {
-        let profile = if self.is_second_computer() {
-            None
-        } else {
-            Some(self.confirmed_profile().ok()?)
-        };
-        let adjustments = self.setup.adjustments;
-        let today = self.now.date();
-        let until_now = (!self.is_setup_open()
-            && !matches!(self.setup.figures_of, FiguresOf::Another(_)))
-        .then(|| self.year_inputs(Person::Own, today.year()))
-        .flatten();
-        let tried = self.try_out(|app| {
-            let mut brought_along = None;
-            if let Some(profile) = &profile {
-                let change = app.enter_profile(profile);
-                app.change_history_in_memory(|history, files| change.apply(history, files));
-                let first = profile.first_work_day.map(Date::year);
-                brought_along = first.and_then(|year| app.typed_before(year));
-            }
-            app.pensum.read = JustRead {
-                settings: true,
-                team: false,
-                adjustments,
-            };
-            app.change_history_in_memory(|history, files| {
-                if files.settings.zero_carryovers_checked.is_none()
-                    && let Some(own) = entry_mut(history, Person::Own)
-                {
-                    remove_adopted_zeros(own, files.settings.first_work_day);
-                }
-                remove_before_start(history, Person::Own, files);
-            });
-            Some((brought_along, app.current_inputs(today, until_now)))
-        });
-        let (brought_along, inputs) = tried?;
-        self.setup.brought_along = brought_along;
-        inputs
-    }
-
-    /// What the pages are calculated from now, to compare with `until_now`.
-    fn current_inputs(&self, today: Date, until_now: Option<YearInputs>) -> Option<PreviewInputs> {
-        let past = self.years_to_calculate(Person::Own)?;
-        let this_year = self.year_inputs(Person::Own, today.year())?;
-        let until = today.add_days(-1)?;
-        Some(PreviewInputs::new(past, this_year, until_now, until))
-    }
-
-    /// After each message: asks for the balance while the last page is open, and again when it is
-    /// calculated from something else than before. `None` when nothing is to be asked for.
+    /// After each message: asks for the bookings when the last page is open and needs some that are
+    /// neither there nor on their way. They stay while another page of the setup is open, so other
+    /// figures ask for nothing. `None` when nothing is to be asked for.
     pub(super) fn follow_preview(&mut self) -> Option<Task<Message>> {
-        let client = self.client.clone();
-        let is_open = self.setup.step == Some(SetupStep::Check);
-        let wanted = client.filter(|_| is_open);
-        let Some((client, inputs)) =
-            wanted.and_then(|client| Some((client, self.preview_inputs()?)))
-        else {
+        let Some(client) = self.client.clone().filter(|_| self.setup.step.is_some()) else {
             self.forget_preview();
             return None;
         };
-        if self.setup.previewed.as_ref() == Some(&inputs) {
+        if self.setup.step != Some(SetupStep::Check) {
+            // The next time the page is opened they are asked for again.
+            if matches!(self.setup.balance.phase, Phase::Failed(_)) {
+                self.forget_preview();
+            }
             return None;
         }
+        let wanted = self.wanted_bookings(&self.draft_facts()?);
+        if self.setup.balance.covers(&wanted) {
+            return None;
+        }
+        let years = wanted.years.clone();
         self.forget_preview();
-        self.setup.preview_gen += 1;
-        let number = self.setup.preview_gen;
-        self.setup.previewed = Some(inputs.clone());
-        let balance = inputs.balance(client, self.harvest_user_id);
-        let (task, requests) = wait_for(number, balance, PATIENCE).abortable();
-        self.setup.preview_requests = Some(requests.abort_on_drop());
+        let number = self.setup.balance.number;
+        let user_id = self.harvest_user_id;
+        let answer = async move {
+            let booked = load(client, user_id, years).await;
+            booked.map_err(|e| report(&e))
+        };
+        let (task, requests) = wait_for(number, answer, PATIENCE).abortable();
+        self.setup.balance.asked = Some(wanted);
+        self.setup.balance.requests = Some(requests.abort_on_drop());
         Some(task)
     }
 
@@ -292,35 +311,40 @@ impl EasyHarvest {
         if self.setup.reason == SetupReason::SecondComputer {
             return false;
         }
-        let brought = self.setup.brought_along;
+        let brought = self.brought_along();
         balance.is_unusual(brought.map_or(0.0, |brought| brought.overtime_hours))
     }
 
-    /// Forgets the balance and does not wait for one that is on its way.
-    pub(super) fn forget_preview(&mut self) {
-        self.setup.preview = Preview::Loading;
-        self.setup.previewed = None;
-        self.setup.preview_requests = None;
+    /// Forgets the bookings and does not wait for those that are on their way.
+    pub(in crate::app) fn forget_preview(&mut self) {
+        self.setup.balance = BalanceLoad {
+            number: self.setup.balance.number + 1,
+            ..BalanceLoad::default()
+        };
     }
 
-    /// From now on the last button does not wait for the balance `number`.
+    /// From now on the last button does not wait for the answer `number`.
     pub(super) fn on_preview_is_slow(&mut self, number: u64) {
-        if number == self.setup.preview_gen && self.setup.preview == Preview::Loading {
-            self.setup.preview = Preview::Slow;
+        let load = &mut self.setup.balance;
+        if number == load.number && load.booked.is_none() {
+            load.phase = Phase::Slow;
         }
     }
 
-    pub(super) fn on_previewed(&mut self, number: u64, result: Result<Balance, String>) {
-        if number != self.setup.preview_gen || self.setup.previewed.is_none() {
+    pub(super) fn on_previewed(&mut self, number: u64, result: Result<Booked, String>) {
+        let load = &mut self.setup.balance;
+        if number != load.number || load.asked.is_none() {
             return;
         }
-        self.setup.preview = match result {
-            Ok(balance) => Preview::Known(balance),
-            Err(e) => Preview::Failed(format!(
-                "The balance cannot be calculated now: {}. You can start anyway.",
-                without_full_stop(&e)
-            )),
-        };
+        match result {
+            Ok(booked) => load.booked = Some(booked),
+            Err(e) => {
+                load.phase = Phase::Failed(format!(
+                    "The balance cannot be calculated now: {}. You can start anyway.",
+                    without_full_stop(&e)
+                ));
+            }
+        }
     }
 }
 
@@ -329,23 +353,17 @@ mod tests {
     use super::*;
     use crate::app::harvest_stub::messages;
 
-    /// The messages when the balance comes after `needs` and the button waits for `patience`.
+    /// The messages when the answer comes after `needs` and the button waits for `patience`.
     async fn told(needs: u64, patience: u64) -> Vec<Message> {
-        let balance = Balance {
-            overtime: 1.0,
-            until_now: None,
-            booked_days: 0.0,
-            days_left: 5.0,
-        };
         let answer = async move {
             tokio::time::sleep(Duration::from_millis(needs)).await;
-            Ok(balance)
+            Ok(Booked::new())
         };
         messages(wait_for(7, answer, Duration::from_millis(patience))).await
     }
 
     #[tokio::test]
-    async fn only_a_balance_that_takes_long_is_told_before_it_comes() {
+    async fn only_an_answer_that_takes_long_is_told_before_it_comes() {
         let slow = told(50, 1).await;
         let [
             Message::Setup(SetupMsg::PreviewIsSlow(7)),

@@ -260,14 +260,28 @@ fn a_first_1_january_keeps_what_was_carried_as_typed() {
 #[test]
 fn a_change_reaches_up_to_the_next_figure() {
     let mut person = since_2022();
-    assert_eq!(person.imported_after(2023), Some(2024));
-    assert_eq!(person.imported_after(2026), None);
+    assert_eq!(person.imported_after(2023..=2023), Some(2024));
+    assert_eq!(person.imported_after(2026..=2026), None);
     type_figure(&mut person, 2024);
-    assert_eq!(person.imported_after(2023), None);
-    assert_eq!(person.imported_after(2024), Some(2025));
+    assert_eq!(person.imported_after(2023..=2023), None);
+    assert_eq!(person.imported_after(2024..=2024), Some(2025));
 
     let without_start_day = chell(None);
-    assert_eq!(without_start_day.imported_after(2023), Some(2024));
+    assert_eq!(without_start_day.imported_after(2023..=2023), Some(2024));
+}
+
+/// It counts in the year of the typed figure too, and that year made the figure behind it.
+#[test]
+fn a_change_of_more_years_reaches_past_a_typed_figure() {
+    let mut person = since_2022();
+    type_figure(&mut person, 2023);
+    type_figure(&mut person, 2024);
+    assert_eq!(person.imported_after(2022..=2023), None);
+    assert_eq!(person.imported_after(2022..=2024), Some(2025));
+    assert_eq!(person.imported_after(i32::MIN..=i32::MAX), Some(2025));
+    type_figure(&mut person, 2025);
+    type_figure(&mut person, 2026);
+    assert_eq!(person.imported_after(2022..=i32::MAX), None);
 }
 
 /// Figures before the first year count nowhere, so none of them is in the way.
@@ -275,9 +289,9 @@ fn a_change_reaches_up_to_the_next_figure() {
 fn a_change_before_the_first_year_reaches_up_to_the_first_figure_after_it() {
     let mut person = chell(Some(date(2024, 6, 1)));
     type_figure(&mut person, 2023);
-    assert_eq!(person.imported_after(2020), Some(2025));
+    assert_eq!(person.imported_after(2020..=2020), Some(2025));
     person.first_work_day = None;
-    assert_eq!(person.imported_after(2020), None);
+    assert_eq!(person.imported_after(2020..=2020), None);
 }
 
 #[test]

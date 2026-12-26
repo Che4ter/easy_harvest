@@ -5,6 +5,8 @@ use std::fmt::Display;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 
+use crate::app::late_booking::SharedSetting;
+use crate::app::person::Person;
 use crate::app::work_day_save::DayChange;
 
 /// What a line is about.
@@ -71,18 +73,18 @@ pub(crate) enum Topic {
     /// A change in Harvest for an account that is no longer in use.
     LeftAccount(u64),
     UpdateRuns,
-    OwnCarryover,
-    TeamCarryover,
     /// The bookings of the user in earlier years.
     OwnPastYears,
     /// Those of the members.
     TeamPastYears,
-    /// A change that the carryover into `into`, taken over from an older version, does not count.
+    /// A change that the carryover of `who` into `into`, taken over from an older version, does not
+    /// count.
     NotCounted {
+        who: Person,
         into: i32,
-        /// Whether "Recalculate All" counts it.
-        is_calculated: bool,
     },
+    /// A change of this setting that such a carryover of somebody does not count.
+    SharedNotCounted(SharedSetting),
     /// The pensum history cannot be used.
     History,
     /// A change of the history that could not be written: one the user made, or the app's own.
@@ -156,7 +158,11 @@ impl Notices {
     /// The line about `topic` is "`what`: cause" from now on, a closed one too. Without one nothing
     /// happens.
     pub(crate) fn retell(&mut self, topic: Topic, what: &str, cause: &str) {
-        let text = failure_text(what, cause);
+        self.reword(topic, &failure_text(what, cause));
+    }
+
+    /// The line about `topic` is `text` from now on, a closed one too. Without one nothing happens.
+    pub(crate) fn reword(&mut self, topic: Topic, text: &str) {
         let lines = self.lines.iter_mut().chain(&mut self.closed);
         for line in lines.filter(|line| line.topic == topic) {
             text.clone_into(&mut line.text);
@@ -199,6 +205,11 @@ impl Notices {
 
     pub(crate) fn remove(&mut self, topic: Topic) {
         self.remove_where(|old| old == topic);
+    }
+
+    /// What the lines are about.
+    pub(crate) fn topics(&self) -> Vec<Topic> {
+        self.lines.iter().map(|line| line.topic).collect()
     }
 
     pub(crate) fn remove_where(&mut self, is_over: impl Fn(Topic) -> bool) {

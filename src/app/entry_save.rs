@@ -187,7 +187,7 @@ impl EasyHarvest {
             Err(e) => return self.on_save_failed(SaveKind::Create, request, &e),
         };
         self.mark_booked_pages_stale();
-        let mut follow = vec![self.follow_own_booking(request.date)];
+        self.follow_own_booking(request.date);
         // A create submitted as the lead can still be in flight when
         // impersonation starts; without this guard the response would
         // push the lead's own entry into the member's displayed list.
@@ -195,7 +195,7 @@ impl EasyHarvest {
             self.apply_booking_to_budgets(None, Some(&entry));
             // Harvest stops any other timer when a new one starts.
             if entry.is_running {
-                follow.push(self.stop_other_timers());
+                self.stop_other_timers();
             }
             // The user may have moved to another day while the request was in flight, or back to
             // this one, which then already lists the entry.
@@ -208,16 +208,16 @@ impl EasyHarvest {
         }
         let own_form = self.close_form_of(request);
         let Some(error) = timer_error else {
-            return Task::batch(follow);
+            return Task::none();
         };
         let text = timer_text(&error);
         let topic = Topic::EntryTimer(request.number);
         self.notices.add(topic, text.clone());
         self.leaving.note_failure(topic, text);
         if own_form && matches!(error, SaveError::Unconfirmed(_)) {
-            follow.push(self.reload_day());
+            return self.reload_day();
         }
-        Task::batch(follow)
+        Task::none()
     }
 
     /// Replaces the entry in the day's list and updates the budget bookings, then closes the
@@ -243,7 +243,8 @@ impl EasyHarvest {
             }
         }
         self.close_form_of(request);
-        self.follow_own_booking(request.date)
+        self.follow_own_booking(request.date);
+        Task::none()
     }
 
     /// Unlocks the form that sent the request and shows the error in it, or in the banner when
@@ -258,27 +259,25 @@ impl EasyHarvest {
         let topic = Topic::EntrySave(request.number);
         self.leaving.note_failure(topic, text.clone());
         let unconfirmed = matches!(error, SaveError::Unconfirmed(_));
-        let follow = if unconfirmed {
+        if unconfirmed {
             self.mark_booked_pages_stale();
-            self.follow_own_booking(request.date)
-        } else {
-            Task::none()
-        };
+            self.follow_own_booking(request.date);
+        }
         let Some(form) = self
             .entry_form
             .as_mut()
             .filter(|f| f.request == request.number)
         else {
             self.notices.add(topic, text);
-            return follow;
+            return Task::none();
         };
         form.submitting = false;
         form.error = Some(form_text(kind, error));
         form.check_day = unconfirmed && kind == SaveKind::Create;
         if unconfirmed {
-            Task::batch([follow, self.reload_day()])
+            self.reload_day()
         } else {
-            follow
+            Task::none()
         }
     }
 

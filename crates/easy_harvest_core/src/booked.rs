@@ -10,59 +10,76 @@ use crate::time::Date;
 /// counts once.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BookedHours {
-    days: BTreeMap<Date, BTreeMap<i64, f64>>,
+    /// Sorted by the day and the task, each pair once. One list and not a map for each day: the
+    /// years of a whole team are summed with each drawing.
+    hours: Vec<(Date, i64, f64)>,
 }
+
+type ByDayAndTask = BTreeMap<(Date, i64), f64>;
 
 impl BookedHours {
     pub fn of(entries: &[TimeEntry]) -> Self {
-        let mut booked = Self::default();
+        let mut hours = ByDayAndTask::new();
         for (date, entry) in dated_once(entries) {
-            booked.add(date, entry);
+            *hours.entry((date, entry.task.id)).or_default() += entry.hours;
         }
-        booked
+        Self::sorted(hours)
     }
 
     /// One value for each year of `years`, also for one without entries. An ID counts once over
     /// all of `entries`.
     pub fn by_year(entries: &[TimeEntry], years: RangeInclusive<i32>) -> BTreeMap<i32, Self> {
-        let mut by_year: BTreeMap<i32, Self> = years.map(|year| (year, Self::default())).collect();
+        let mut by_year: BTreeMap<_, _> = years.map(|year| (year, ByDayAndTask::new())).collect();
         for (date, entry) in dated_once(entries) {
-            if let Some(booked) = by_year.get_mut(&date.year()) {
-                booked.add(date, entry);
+            if let Some(hours) = by_year.get_mut(&date.year()) {
+                *hours.entry((date, entry.task.id)).or_default() += entry.hours;
             }
         }
+        let by_year = by_year.into_iter();
         by_year
+            .map(|(year, hours)| (year, Self::sorted(hours)))
+            .collect()
+    }
+
+    fn sorted(hours: ByDayAndTask) -> Self {
+        let hours = hours.into_iter();
+        Self {
+            hours: hours
+                .map(|((date, task), hours)| (date, task, hours))
+                .collect(),
+        }
     }
 
     /// The hours from `from` to `to`, both included.
     pub fn total(&self, from: Date, to: Date) -> f64 {
-        self.between(from, to).flat_map(BTreeMap::values).sum()
+        self.between(from, to).map(|(_, _, hours)| hours).sum()
     }
 
     /// The hours of [`Self::total`] that are on one of `tasks`.
     pub(crate) fn on_tasks(&self, tasks: &[i64], from: Date, to: Date) -> f64 {
         self.between(from, to)
-            .flatten()
-            .filter(|(task, _)| tasks.contains(task))
-            .map(|(_, hours)| hours)
+            .filter(|(_, task, _)| tasks.contains(task))
+            .map(|(_, _, hours)| hours)
             .sum()
     }
 
     /// The days from `from` to `to` that have an entry, also one of zero hours.
     pub(crate) fn days_with_entries(&self, from: Date, to: Date) -> u32 {
-        u32::try_from(self.between(from, to).count()).unwrap_or(u32::MAX)
+        let (mut days, mut last) = (0, None);
+        for (date, ..) in self.between(from, to) {
+            if last.replace(date) != Some(date) {
+                days += 1;
+            }
+        }
+        days
     }
 
-    fn add(&mut self, date: Date, entry: &TimeEntry) {
-        let tasks = self.days.entry(date).or_default();
-        *tasks.entry(entry.task.id).or_default() += entry.hours;
-    }
-
-    /// The days from `from` to `to`; none when `to` is before `from`.
-    fn between(&self, from: Date, to: Date) -> impl Iterator<Item = &BTreeMap<i64, f64>> {
-        // `range` panics on a start after the end.
-        let range = (from <= to).then(|| self.days.range(from..=to));
-        range.into_iter().flatten().map(|(_, tasks)| tasks)
+    /// What is booked from `from` to `to`, in the order of the days; nothing when `to` is before
+    /// `from`.
+    fn between(&self, from: Date, to: Date) -> impl Iterator<Item = (Date, i64, f64)> {
+        let start = self.hours.partition_point(|(date, ..)| *date < from);
+        let rest = self.hours.iter().skip(start);
+        rest.copied().take_while(move |(date, ..)| *date <= to)
     }
 }
 

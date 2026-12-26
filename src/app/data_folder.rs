@@ -405,15 +405,11 @@ impl EasyHarvest {
         easy_harvest_store::leftovers::remove_company_users(&new);
         if is_kept {
             self.reload_history_for_kept_settings();
-        } else if is_copy {
-            // The settings in memory may be older than the copied file, which the save below reads.
-            self.load_history_uncompared();
         } else {
             self.reload_history();
         }
         self.settings_form.saved.data_dir = !needs_save || self.save_settings_or_warn();
         self.recompute_expected_hours();
-        self.recompute_vacation_summary();
         Some(self.reload_after_folder_change())
     }
 
@@ -453,8 +449,7 @@ impl EasyHarvest {
         self.set_up_client(loaded.token);
     }
 
-    /// Discards the answers still on their way, loads the entries again and calculates the
-    /// carryovers of the new folder.
+    /// Discards the answers still on their way and loads the entries again.
     fn reload_after_folder_change(&mut self) -> Task<Message> {
         let is_of_folder = |kind| {
             !matches!(
@@ -468,17 +463,12 @@ impl EasyHarvest {
         };
         self.account_requests.reads.stop_where(is_of_folder);
         self.try_past_years_again();
-        self.carryover_jobs.stop_all();
         if self.client.is_none() {
             return Task::none();
         }
         if self.harvest_user_id.is_none() {
             return self.load_profile(Wait::Shown);
         }
-        Task::batch([
-            self.load_day(Wait::Shown),
-            self.load_assignments_task(),
-            self.start_carryover_jobs(),
-        ])
+        Task::batch([self.load_day(Wait::Shown), self.load_assignments_task()])
     }
 }

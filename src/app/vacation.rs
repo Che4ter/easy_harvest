@@ -2,10 +2,13 @@ use super::account::Wait;
 use super::entry_save::QuickChange;
 use super::vacation_booking::{DayRule, VacationBookingError, build_vacation_entries};
 use super::{
-    AccountRequest, EasyHarvest, ListEntry, Message, Person, SaveError, Task, TimeEntry,
-    VACATION_TASK_SEARCH_ID,
+    AccountRequest, EasyHarvest, ListEntry, Load, Message, Page, Person, SaveError, Task,
+    TimeEntry, VACATION_TASK_SEARCH_ID,
 };
 use crate::app::Topic;
+use easy_harvest_core::booked::BookedHours;
+use easy_harvest_core::carryover::YearFacts;
+use easy_harvest_core::stats::vacation_booked;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
 
@@ -85,7 +88,6 @@ pub(crate) struct VacationPageState {
     pub is_loaded: bool,
     pub year: i32,
     pub form: Option<VacationForm>,
-    pub summary: Option<VacationSummary>,
     /// Something was booked since the entries were loaded.
     pub stale: bool,
     /// A booking request is running, whether or not its form is still open.
@@ -99,7 +101,6 @@ impl VacationPageState {
             is_loaded: false,
             year,
             form: None,
-            summary: None,
             stale: false,
             booking: false,
         }
@@ -176,12 +177,17 @@ impl EasyHarvest {
         }
     }
 
+    /// Forgets the entries of the Vacation page; the year stays.
+    pub(super) fn empty_vacation(&mut self) {
+        self.vacation.entries.clear();
+        self.vacation.entries.shrink_to_fit();
+        self.vacation.is_loaded = false;
+    }
+
     /// Shows `year`, with nothing of the year before. The caller loads its entries.
     pub(super) fn show_vacation_year(&mut self, year: i32) {
         self.vacation.year = year;
-        self.vacation.entries.clear();
-        self.vacation.entries.shrink_to_fit();
-        self.vacation.summary = None;
+        self.empty_vacation();
         self.vacation.form = None;
         self.account_requests.reads.stop(AccountRequest::Vacation);
     }
@@ -195,9 +201,7 @@ impl EasyHarvest {
 
     /// Clears the vacation entries and reloads them.
     fn on_vacation_refresh(&mut self) -> Task<Message> {
-        self.vacation.entries.clear();
-        self.vacation.entries.shrink_to_fit();
-        self.vacation.summary = None;
+        self.empty_vacation();
         self.load_vacation(Wait::Shown)
     }
 
@@ -208,10 +212,7 @@ impl EasyHarvest {
         self.vacation.is_loaded = result.is_ok();
         self.note_outcome(Topic::Vacation, "Could not load the vacation", &result);
         match result {
-            Ok(entries) => {
-                self.vacation.entries = entries;
-                self.recompute_vacation_summary();
-            }
+            Ok(entries) => self.vacation.entries = entries,
             Err(_) => self.vacation.stale = true,
         }
         Task::none()
@@ -364,12 +365,14 @@ impl EasyHarvest {
                     self.vacation
                         .entries
                         .sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
-                    self.recompute_vacation_summary();
                 }
             }
             Err(e) => return self.on_vacation_booking_failed(&e),
         }
-        booked.map_or_else(Task::none, |date| self.follow_own_booking(date))
+        if let Some(date) = booked {
+            self.follow_own_booking(date);
+        }
+        Task::none()
     }
 
     /// Sends the delete request to Harvest.
@@ -391,7 +394,7 @@ impl EasyHarvest {
         ))
     }
 
-    /// Removes the entry and recomputes the vacation summary.
+    /// Removes the entry.
     fn on_vacation_entry_deleted(
         &mut self,
         id: i64,
@@ -406,50 +409,48 @@ impl EasyHarvest {
         {
             self.close_delete_question(Person::Own, ListEntry::Booking(id));
             self.vacation.entries.retain(|e| e.id != id);
-            self.recompute_vacation_summary();
         }
-        let follow = date.map_or_else(Task::none, |date| self.follow_own_booking(date));
-        Task::batch([look, follow])
+        if let Some(date) = date {
+            self.follow_own_booking(date);
+        }
+        look
     }
 
-    /// Counts the year's vacation of the shown person; none while their pensum is not known.
-    pub(super) fn recompute_vacation_summary(&mut self) {
-        let Some(inputs) = self.year_inputs(self.shown_person(), self.vacation.year) else {
-            self.vacation.summary = None;
-            return;
-        };
+    /// The year's vacation of the shown person.
+    pub(crate) fn vacation_summary(&self) -> Load<VacationSummary> {
+        let state = &self.vacation;
+        let entries = (state.is_loaded || !state.entries.is_empty()).then_some(&state.entries);
+        let entries = Load::of(entries, self.is_loading(&Page::Vacation));
         let today = self.now.date();
+        entries.and_then(|entries| {
+            self.year_of(self.shown_person(), state.year)
+                .map(|facts| summary_of(entries, &facts, today))
+        })
+    }
+}
 
-        // Days and hours of what is used and of what is planned.
-        let mut used = (0.0_f64, 0.0_f64);
-        let mut booked = (0.0_f64, 0.0_f64);
-        let entries = self.vacation.entries.iter();
-        for entry in entries.filter(|e| inputs.holiday_task_ids.contains(&e.task.id)) {
-            let Some(date) = Date::parse_iso(&entry.spent_date) else {
-                continue;
-            };
-            let sum = if date <= today {
-                &mut used
-            } else {
-                &mut booked
-            };
-            sum.0 += inputs.hours.days(entry.hours, date);
-            sum.1 += entry.hours;
-        }
-        let ((used_days, used_hours), (booked_days, booked_hours)) = (used, booked);
-
-        let total_days = inputs.total_holiday_days();
-        let days_remaining = total_days - used_days - booked_days;
-        self.vacation.summary = Some(VacationSummary {
-            used_days,
-            used_hours,
-            booked_days,
-            booked_hours,
-            days_remaining,
-            total_days,
-            carryover_days: inputs.carried.vacation_days,
-            extra_days: inputs.extra_days,
-        });
+/// Counts the vacation among `entries`, which are those of the year of `facts`.
+fn summary_of(entries: &[TimeEntry], facts: &YearFacts, today: Date) -> VacationSummary {
+    let booked = BookedHours::of(entries);
+    let between =
+        |from, to| vacation_booked(&booked, from, to, &facts.vacation_tasks, &facts.hours);
+    let (used, planned) = match (Date::year_bounds(facts.year), today.add_days(1)) {
+        (Some((first, last)), Some(tomorrow)) => (
+            between(first, last.min(today)),
+            between(first.max(tomorrow), last),
+        ),
+        // No date lies in an impossible year.
+        _ => Default::default(),
+    };
+    VacationSummary {
+        used_days: used.days,
+        used_hours: used.hours,
+        booked_days: planned.days,
+        booked_hours: planned.hours,
+        days_remaining: facts.entitlement - used.days - planned.days,
+        total_days: facts.entitlement,
+        carryover_days: facts.start.vacation_days,
+        extra_days: facts.extra_days,
     }
 }
 

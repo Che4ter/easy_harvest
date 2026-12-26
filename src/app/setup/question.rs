@@ -3,10 +3,10 @@
 //! the last two pages of the setup, and nothing is saved before their last button.
 
 use super::{SetupReason, SetupStep, Since, StartForm};
-use crate::app::carryover_form::BroughtAlong;
 use crate::app::{EasyHarvest, Message, Page, Person, Task};
+use easy_harvest_core::carryover::YearStart;
 use easy_harvest_core::state::cache::CacheOwner;
-use easy_harvest_core::state::pensum_history::{Carried, PersonPensum};
+use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 
 /// Whose carryovers the app has.
@@ -75,18 +75,16 @@ impl EasyHarvest {
     /// before, otherwise the one in which a version that notes it ran for the first time.
     pub(super) fn start_year_to_ask(&self) -> i32 {
         let this = self.now.date().year();
-        let is_typed = |year| {
-            let entry = self.settings.carryover.get(&year);
-            entry.is_some_and(|entry| entry.is_user_defined)
+        let own = self.employment_of(Person::Own);
+        let has_figure = |year| {
+            let figures = own.as_ref().map(|own| &own.figures);
+            figures.is_some_and(|figures| figures.contains_key(&year))
         };
-        let computed = self.person_pensum(Person::Own);
-        let is_computed =
-            |year| computed.is_some_and(|own: &PersonPensum| own.carryover.contains_key(&year));
-        let known = [this, this - 1].into_iter();
-        let mut known = known.filter(|&year| is_typed(year) || is_computed(year));
+        let mut known = [this, this - 1].into_iter();
+        let known = known.find(|&year| has_figure(year));
         let first = self.settings.midnight_split_since.map(Date::year);
         let first = first.map_or(this, |first| first.min(this));
-        known.next().unwrap_or(first)
+        known.unwrap_or(first)
     }
 
     /// Whether its pages are open, where something may be typed that is not saved yet.
@@ -97,7 +95,7 @@ impl EasyHarvest {
     pub(super) fn answer_start(&mut self) {
         if self.asks_for_start() {
             let year = self.start_year_to_ask();
-            self.open_question(StartForm::with_known(year, self.known_into(year)));
+            self.open_question(StartForm::with_known(year, self.known_fields(year)));
         }
     }
 
@@ -164,59 +162,37 @@ impl EasyHarvest {
         }
     }
 
-    /// What the app carries into `year` now, for the fields; `None` when it is known that these are
-    /// the figures of another person.
-    pub(super) fn known_into(&self, year: i32) -> Option<Carried> {
-        let inputs = self.year_inputs(Person::Own, year);
-        inputs
-            .filter(|_| !matches!(self.setup.figures_of, FiguresOf::Another(_)))
-            .map(|inputs| inputs.carried)
+    /// Whether the carryovers are those of somebody else.
+    pub(in crate::app) fn has_figures_of_another(&self) -> bool {
+        matches!(self.setup.figures_of, FiguresOf::Another(_))
     }
 
-    /// What is brought along when somebody without a start day types `first` in the settings: from
-    /// a 1 January on what the app has carried into that year, as with the same answer to the
-    /// bar.
-    pub(in crate::app) fn carried_into_start(&self, first: Option<Date>) -> Option<BroughtAlong> {
-        let first = first.filter(|_| self.settings.first_work_day.is_none())?;
-        let year = first.year();
-        let carried = self.known_into(year)?;
-        let is_kept = Date::new(year, 1, 1) == Some(first) && is_something(carried);
-        is_kept.then_some(BroughtAlong {
-            year,
-            vacation_days: carried.vacation_days,
-            overtime_hours: carried.overtime_hours,
-        })
+    /// What the app carries into `year` now; `None` when these are the figures of another person,
+    /// and while it is not known.
+    pub(in crate::app) fn known_into(&self, year: i32) -> Option<YearStart> {
+        let start = self.start_into(Person::Own, year);
+        start.filter(|_| !self.has_figures_of_another())
+    }
+
+    /// [`Self::known_into`] for the two fields.
+    pub(super) fn known_fields(&self, year: i32) -> Option<Carried> {
+        self.known_into(year).map(Carried::from)
     }
 
     /// The text beside "Counts from" in the settings. The figures of another person are not kept.
     pub(crate) fn start_day_text(&self) -> &'static str {
-        let is_of_another = matches!(self.setup.figures_of, FiguresOf::Another(_));
-        if self.settings.first_work_day.is_some() || is_of_another {
+        if self.settings.first_work_day.is_some() || self.has_figures_of_another() {
             "The day you started, or 1 January of the year from which the app shall count."
         } else {
             "The day you started, or 1 January of the year from which the app shall count. 1 January keeps what is carried into that year. You can change or delete it under Carryover below."
         }
     }
 
-    /// Whether the card of the member says that they have no start day: not while a figure is
-    /// carried into this year, which is right and which a start day would remove.
-    pub(crate) fn misses_start(&self, id: i64) -> bool {
-        let inputs = self.year_inputs(Person::Member(id), self.now.date().year());
-        inputs
-            .is_some_and(|inputs| inputs.first_work_day.is_none() && !is_something(inputs.carried))
-    }
-
-    /// The first year of this member that cannot be calculated without their start day.
-    pub(crate) fn waits_for_start(&self, id: i64) -> Option<i32> {
-        let inputs = self.carryover_inputs(Person::Member(id));
-        inputs?.waiting_for_start(self.now.date().year())
-    }
-
-    /// The figures of the fields can change while the page is open: a job of the start ends, or
+    /// The figures of the fields can change while the page is open: the earlier years come, or
     /// another computer saves. A field that nobody has touched follows.
     pub(super) fn follow_known(&mut self) {
         let is_open = self.setup.step.is_some() && !self.is_setup_open();
-        if let Some(now) = self.known_into(self.setup.start.year).filter(|_| is_open) {
+        if let Some(now) = self.known_fields(self.setup.start.year).filter(|_| is_open) {
             self.setup.start.follow(now);
         }
     }

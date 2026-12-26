@@ -1,60 +1,63 @@
 //! The facts of a person as `pensum_history.json` and the fields of older versions hold them, and
 //! the way back. A file of its own for the facts takes the place of all this.
 
-use super::{EasyHarvest, Person, entry_mut, is_same, old_carryover, old_share, typed_years_of};
-use crate::app::profile::PLAUSIBLE_YEARS;
+use super::{EasyHarvest, Person, entry_mut, is_same, old_share};
+use crate::app::profile::{PLAUSIBLE_YEARS, ProfileSaveError};
+use crate::app::settings_save::{SettingsSaveError, SettingsWrites};
 use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::WorkHours;
 use easy_harvest_core::state::employment::{
     CarriedVacation, DaysPerYear, Employment, Figure, FigureOrigin, OldPerson,
 };
 use easy_harvest_core::state::pensum_history::{
-    Carried, ComputedCarryover, PersonPensum, TypedVacation,
+    Carried, ComputedCarryover, PensumHistory, PersonPensum, TypedVacation,
 };
+use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::time::Date;
 use std::collections::BTreeMap;
 
-type Figures = BTreeMap<i32, Figure>;
-
 impl EasyHarvest {
-    /// What is known of `who` without the calculated years: the pensum, the typed figures and those
-    /// taken over from an older version. `None` while the history cannot be used and for a member
-    /// who is not in the team. A view for as long as the facts have no file of their own.
+    /// What is known of `who`: the pensum, the vacation days and the figures, typed or taken over
+    /// from an older version. `None` while the history cannot be used and for a member who is not in
+    /// the team. A view for as long as the facts have no file of their own.
     pub(in crate::app) fn employment_of(&self, who: Person) -> Option<Employment> {
         if !self.has_usable_history() {
             return None;
         }
         let weekly_hours = self.settings.total_weekly_hours;
-        let old_person = match who {
-            Person::Own => OldPerson::user(&self.settings),
-            Person::Member(id) => OldPerson::member(self.team_settings.member(id)?, weekly_hours),
+        let (old_person, old) = match who {
+            Person::Own => (OldPerson::user(&self.settings), &self.settings.carryover),
+            Person::Member(id) => {
+                let member = self.team_settings.member(id)?;
+                (OldPerson::member(member, weekly_hours), &member.carryover)
+            }
         };
         let mut known = Employment::imported(&old_person);
         // Of a person without an entry in the history every entry of the old field counts.
         let Some(person) = self.person_pensum(who) else {
             return Some(known);
         };
-        let (current, old) = old_carryover(who, &self.settings, &self.team_settings)?;
-        let first_work_day = current.first_work_day;
         known.pensum = person.pensum.clone();
         known.extra_vacation = person.extra_vacation.clone();
         known.vacation_days_per_year = days_per_year(person, &known, self.now.date().year());
-        // The others are copies of the results.
+        // The history has the others.
         known.figures.retain(|_, f| f.origin == FigureOrigin::Typed);
         for (year, figure) in &mut known.figures {
             if let Some(days) = typed_days(person, *year, old) {
                 figure.vacation = CarriedVacation::Days(days);
             }
         }
-        for year in typed_years_of(person, first_work_day, old) {
-            if let Some(figure) = person.typed_vacation.get(&year).and_then(kept_figure) {
+        // An older version writes the settings it has in memory, maybe without the entry.
+        for (&year, typed) in &person.typed_vacation {
+            if let Some(figure) = kept_figure(typed) {
                 known.figures.entry(year).or_insert(figure);
             }
         }
         for (&year, result) in person.carryover.range(PLAUSIBLE_YEARS) {
             let is_zero = result.vacation_days == 0.0 && result.overtime_hours == 0.0;
-            // A right zero is calculated as zero again.
-            if result.adopted && !(is_zero && first_work_day.is_some()) {
+            // Versions before 1.14 stored a zero for a year whose request failed. A right one is
+            // calculated as zero again.
+            if result.adopted && !(is_zero && known.first_work_day.is_some()) {
                 known.figures.entry(year).or_insert(imported(result));
             }
         }
@@ -62,22 +65,105 @@ impl EasyHarvest {
     }
 
     /// The way back of [`Self::employment_of`], for the user or a member of the team. Returns whether
-    /// both files were saved; else the banner says why, and nothing has changed. The vacation days
-    /// of a past year have a place only beside a result into the year after it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the forms use it with the calculated balance")
-    )]
+    /// both files were saved; else the banner says why, and nothing has changed.
     pub(in crate::app) fn store_employment(&mut self, who: Person, known: &Employment) -> bool {
+        match who {
+            Person::Own => match self.store_own_facts(known, |_| {}) {
+                Ok(()) => true,
+                Err(ProfileSaveError::History(e)) => {
+                    self.warn_history_not_saved::<()>(Err(e));
+                    false
+                }
+                Err(ProfileSaveError::Settings(e) | ProfileSaveError::Half { source: e, .. }) => {
+                    self.warn_settings_not_saved(&e);
+                    false
+                }
+            },
+            Person::Member(id) => self.store_member_facts(id, known),
+        }
+    }
+
+    /// Saves the facts of the user together with what `also` changes in the settings.
+    ///
+    /// # Errors
+    ///
+    /// Nothing has changed then:
+    ///
+    /// - [`ProfileSaveError::History`] when the history cannot be used or saved.
+    /// - [`ProfileSaveError::Settings`] when the settings cannot be saved.
+    pub(in crate::app) fn store_own_facts(
+        &mut self,
+        known: &Employment,
+        also: impl Fn(&mut Settings),
+    ) -> Result<(), ProfileSaveError> {
+        match self.save_own_facts(known, also) {
+            Err(ProfileSaveError::Half { source, before }) => {
+                self.take_back(before);
+                Err(source.into())
+            }
+            saved => saved,
+        }
+    }
+
+    /// [`Self::store_own_facts`] whose caller takes the history back.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::store_own_facts`], and [`ProfileSaveError::Half`] when the settings cannot be
+    /// saved: the history has the change then.
+    pub(in crate::app) fn save_own_facts(
+        &mut self,
+        known: &Employment,
+        also: impl Fn(&mut Settings),
+    ) -> Result<(), ProfileSaveError> {
+        if self.settings_writes == SettingsWrites::Blocked {
+            self.warn_settings_blocked();
+            return Err(SettingsSaveError::Blocked.into());
+        }
+        let known_before = self.employment_of(Person::Own);
+        let settings_before = self.settings.clone();
+        let mut next = settings_before.clone();
+        also(&mut next);
+        let hours = hours_with(known, next.total_weekly_hours);
+        let was_known = self.pensum.set_settings_known(true);
+        let saved = self.by_user().change_history(put_own(known, &hours));
+        let before = match saved {
+            Ok(before) => before,
+            Err(e) => {
+                self.pensum.set_settings_known(was_known);
+                return Err(e.into());
+            }
+        };
+        let unsaved = self.update_old_fields();
+        let days = known.vacation_days_per_year.of_year(self.now.date().year());
+        let facts = (known_before.as_ref(), known);
+        let entries = self.old_entries(Person::Own, &self.settings.carryover, facts, &hours);
+        let saved = self.change_settings(|settings| {
+            also(settings);
+            settings.first_work_day = known.first_work_day;
+            settings.total_holiday_days_per_year = days;
+            settings.carryover.clone_from(&entries);
+        });
+        if let Err(source) = saved {
+            self.settings = settings_before;
+            self.pensum.set_settings_known(was_known);
+            return Err(ProfileSaveError::Half { source, before });
+        }
+        if unsaved.team {
+            self.save_team_or_warn();
+        }
+        Ok(())
+    }
+
+    fn store_member_facts(&mut self, id: i64, known: &Employment) -> bool {
+        let who = Person::Member(id);
+        let known_before = self.employment_of(who);
         let Some(share) = old_share(who, &mut self.settings, &mut self.team_settings) else {
             return false;
         };
         let share_before = *share;
-        let hours = WorkHours {
-            weekly: self.settings.total_weekly_hours,
-            pensum: known.pensum.clone(),
-        };
-        let saved = self.by_user().change_history_with_files(|history, _| {
+        let hours = hours_with(known, self.settings.total_weekly_hours);
+        let saved = self.by_user().change_history(|history| {
             if let Some(person) = entry_mut(history, who) {
                 put_into(person, known, &hours);
             }
@@ -85,21 +171,15 @@ impl EasyHarvest {
         let Some(before) = self.warn_history_not_saved(saved) else {
             return false;
         };
-        let old = old_entries(&known.figures, &hours);
         let days = known.vacation_days_per_year.of_year(self.now.date().year());
-        let first_work_day = known.first_work_day;
-        let is_saved = match who {
-            Person::Own => self.change_settings_or_warn(|settings| {
-                settings.first_work_day = first_work_day;
-                settings.total_holiday_days_per_year = days;
-                settings.carryover = old;
-            }),
-            Person::Member(id) => self.change_member(id, |member| {
-                member.first_work_day = first_work_day;
-                member.total_holiday_days_per_year = days;
-                member.carryover = old;
-            }),
-        };
+        let old = self.team_settings.member(id).map(|m| m.carryover.clone());
+        let facts = (known_before.as_ref(), known);
+        let entries = self.old_entries(who, &old.unwrap_or_default(), facts, &hours);
+        let is_saved = self.change_member(id, |member| {
+            member.first_work_day = known.first_work_day;
+            member.total_holiday_days_per_year = days;
+            member.carryover.clone_from(&entries);
+        });
         if !is_saved {
             // The first save has put today's percentage there.
             if let Some(share) = old_share(who, &mut self.settings, &mut self.team_settings) {
@@ -108,6 +188,62 @@ impl EasyHarvest {
             self.take_back(before);
         }
         is_saved
+    }
+
+    /// The figures of `known` for the old field, which has `old` now, once the history is saved. One
+    /// that is as in `before` stays as it is there, also missing: another computer can have changed
+    /// or deleted it meanwhile.
+    fn old_entries(
+        &self,
+        who: Person,
+        old: &BTreeMap<i32, YearCarryover>,
+        (before, known): (Option<&Employment>, &Employment),
+        hours: &WorkHours,
+    ) -> BTreeMap<i32, YearCarryover> {
+        let in_history = self.person_pensum(who).map(|person| &person.typed_vacation);
+        let entry = |year: i32, figure: &Figure| {
+            let is_known = before.is_some_and(|before| before.figures.get(&year) == Some(figure));
+            if is_known {
+                return old.get(&year).cloned();
+            }
+            let mut entry = old_entry(year, figure, hours);
+            if figure.origin == FigureOrigin::Typed
+                && matches!(figure.vacation, CarriedVacation::Days(_))
+            {
+                entry.holiday_hours = in_history?.get(&year)?.holiday_hours;
+            }
+            Some(entry)
+        };
+        let figures = known.figures.iter();
+        figures
+            .filter_map(|(&year, figure)| Some((year, entry(year, figure)?)))
+            .collect()
+    }
+
+    /// The history that [`Self::save_own_facts`] writes into a folder without one, at `weekly` hours.
+    pub(in crate::app) fn first_history(
+        &mut self,
+        known: &Employment,
+        weekly: f64,
+    ) -> Option<PensumHistory> {
+        let hours = hours_with(known, weekly);
+        let (history, _) = self.changed_history(put_own(known, &hours)).ok()?;
+        Some((*history).clone())
+    }
+}
+
+fn hours_with(known: &Employment, weekly: f64) -> WorkHours {
+    WorkHours {
+        weekly,
+        pensum: known.pensum.clone(),
+    }
+}
+
+fn put_own(known: &Employment, hours: &WorkHours) -> impl FnOnce(&mut PensumHistory) {
+    |history| {
+        if let Some(own) = entry_mut(history, Person::Own) {
+            put_into(own, known, hours);
+        }
     }
 }
 
@@ -118,7 +254,7 @@ fn typed_days(person: &PersonPensum, year: i32, old: &BTreeMap<i32, YearCarryove
     is_same(typed.holiday_hours, entry.holiday_hours).then_some(typed.vacation_days)
 }
 
-/// The figure of which only the history still has both parts.
+/// The figure of which the history has both parts.
 fn kept_figure(typed: &TypedVacation) -> Option<Figure> {
     Some(Figure {
         origin: FigureOrigin::Typed,
@@ -135,76 +271,75 @@ const fn imported(result: &ComputedCarryover) -> Figure {
     }
 }
 
-/// The vacation days per year: a result has those of the year before it. The other years have the
-/// number of the old field, which is the one of `known`.
+/// The vacation days per year. The number of the old field, which `known` has, is the one of this
+/// year: another version may have changed it.
 fn days_per_year(person: &PersonPensum, known: &Employment, this_year: i32) -> DaysPerYear {
-    let first_year = known.first_work_day.map(Date::year);
-    let current = known.vacation_days_per_year.of_year(this_year);
-    // Any other year is from a damaged file, and to walk there would take for ever.
-    let noted = person.carryover.range(PLAUSIBLE_YEARS);
-    let noted: BTreeMap<_, _> = noted
-        .filter_map(|(into, result)| Some((into - 1, result.vacation_days_per_year?)))
-        .filter(|(year, _)| *year < this_year)
-        .collect();
-    let mut days = DaysPerYear::constant(current);
-    let Some(&first) = noted.keys().next() else {
-        return days;
-    };
-    for year in first..=this_year {
-        let of_year = noted.get(&year).copied().unwrap_or(current);
-        days.enter(year, of_year, first_year);
+    let current = &known.vacation_days_per_year;
+    let mut days = person
+        .vacation_days_per_year
+        .as_ref()
+        .unwrap_or(current)
+        .clone();
+    let of_this_year = current.of_year(this_year);
+    if days.of_year(this_year) != of_this_year {
+        days.enter(
+            this_year,
+            of_this_year,
+            known.first_work_day.map(Date::year),
+        );
     }
     days
 }
 
-/// Puts into the entry of the history what the old fields have no place for.
-fn put_into(person: &mut PersonPensum, known: &Employment, hours: &WorkHours) {
+/// Puts into the entry of the history what the old fields have no place for. A figure that is as
+/// before keeps the hours written for it: otherwise another full-time week would change each of
+/// them and win over what another computer has typed meanwhile.
+pub(super) fn put_into(person: &mut PersonPensum, known: &Employment, hours: &WorkHours) {
     person.pensum = known.pensum.clone();
     person.extra_vacation = known.extra_vacation.clone();
-    let typed = known.figures.iter().filter_map(|(&year, figure)| {
-        let CarriedVacation::Days(vacation_days) = figure.vacation else {
-            return None;
+    person.vacation_days_per_year = Some(known.vacation_days_per_year.clone());
+    let mut typed = BTreeMap::new();
+    for (&year, figure) in &known.figures {
+        if figure.origin != FigureOrigin::Typed {
+            continue;
+        }
+        let before = person.typed_vacation.get(&year).copied();
+        let entry = match figure.vacation {
+            // Typed in hours in an older version since then: the entry counts for nothing. Whoever
+            // removed it could remove a newer one of another computer.
+            CarriedVacation::Hours(_) => before,
+            CarriedVacation::Days(vacation_days) => {
+                let before = before.filter(|before| is_same(before.vacation_days, vacation_days));
+                let hours = before.map_or_else(
+                    || old_entry(year, figure, hours).holiday_hours,
+                    |before| before.holiday_hours,
+                );
+                Some(TypedVacation {
+                    vacation_days,
+                    holiday_hours: hours,
+                    overtime_hours: Some(figure.overtime_hours),
+                })
+            }
         };
-        let typed = TypedVacation {
-            vacation_days,
-            holiday_hours: old_entry(year, figure, hours).holiday_hours,
-            overtime_hours: Some(figure.overtime_hours),
-        };
-        (figure.origin == FigureOrigin::Typed).then_some((year, typed))
-    });
-    person.typed_vacation = typed.collect();
-    let is_imported = |figure: &Figure| figure.origin == FigureOrigin::Imported;
-    for (into, result) in person.carryover.range_mut(PLAUSIBLE_YEARS) {
-        result.vacation_days_per_year = Some(known.vacation_days_per_year.of_year(into - 1));
-        if result.adopted && !known.figures.get(into).is_some_and(is_imported) {
-            // No figure any more: the year before is calculated.
-            result.adopted = false;
-            result.stale = true;
+        if let Some(entry) = entry {
+            typed.insert(year, entry);
         }
     }
+    person.typed_vacation = typed;
+    // Any other year is from a damaged file and stays as it is.
+    person
+        .carryover
+        .retain(|year, _| !PLAUSIBLE_YEARS.contains(year));
     let figures = known.figures.range(PLAUSIBLE_YEARS);
-    for (&year, figure) in figures.filter(|(_, figure)| is_imported(figure)) {
-        let result = person.carryover.get(&year);
-        if !result.is_some_and(|result| result.adopted && imported(result) == *figure) {
-            let days = known.vacation_days_per_year.of_year(year - 1);
-            let adopted = ComputedCarryover {
-                vacation_days: vacation_days(year, figure, hours),
-                overtime_hours: figure.overtime_hours,
-                adopted: true,
-                vacation_days_per_year: Some(days),
-                stale: false,
-                calculated_with: None,
-            };
-            person.carryover.insert(year, adopted);
-        }
-    }
-}
-
-fn old_entries(figures: &Figures, hours: &WorkHours) -> BTreeMap<i32, YearCarryover> {
-    let figures = figures.iter();
-    figures
-        .map(|(&year, figure)| (year, old_entry(year, figure, hours)))
-        .collect()
+    let imported = figures.filter(|(_, figure)| figure.origin == FigureOrigin::Imported);
+    person.carryover.extend(imported.map(|(&year, figure)| {
+        let adopted = ComputedCarryover {
+            vacation_days: vacation_days(year, figure, hours),
+            overtime_hours: figure.overtime_hours,
+            adopted: true,
+        };
+        (year, adopted)
+    }));
 }
 
 fn old_entry(year: i32, figure: &Figure, hours: &WorkHours) -> YearCarryover {
@@ -296,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn a_figure_that_is_gone_is_calculated_and_the_days_of_its_year_stay() {
+    fn a_figure_that_is_gone_leaves_the_days_of_its_year() {
         let dir = old_folder();
         let mut app = started(dir.path());
         let mut known = everything();

@@ -1,19 +1,17 @@
 //! The card of a team member in the settings: pensum, first work day, carryovers, overtime
 //! adjustments and extra vacation days.
 
-use easy_harvest_core::show::{Decimals, signed};
 use iced::widget::{Row, Space, column, container, row};
 use iced::{Alignment, Element, Length};
 
-use super::amount::balance_color;
-use super::carryover_view::{carried_vacation_color, empty_years_note};
+use super::carryover_view::{carried_texts, carryover_list, empty_years_note};
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
     Ground, caption, error_line, field_label, inner_card, input, outline_btn, section_heading,
 };
-use super::theme::{DATE_FIELD_WIDTH, ITEM_GAP, LIST_ROW_SPACING, SMALL_GAP, SURFACE, WARNING};
+use super::theme::{DATE_FIELD_WIDTH, ITEM_GAP, SMALL_GAP, SURFACE, WARNING};
 use super::{adjustment_view, extra_vacation_view, pensum_view};
-use crate::app::{EasyHarvest, ListEntry, Message, Person, TeamMsg};
+use crate::app::{CarryoverRow, EasyHarvest, ListEntry, Message, Person, TeamMsg};
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::Date;
 
@@ -31,7 +29,7 @@ pub(super) fn member_card<'a>(
         .on_press(Message::Team(TeamMsg::CarryoverReset(id)));
 
     // While a figure of this year is carried without a start day, only a year that cannot be
-    // calculated asks for the day: 1 January would remove the figure.
+    // calculated asks for the day: a day later in this year would remove the figure.
     let about_start = if state.misses_start(id) {
         Some(caption("No start day: nothing is carried over for this person. Enter the day they started, or 1 January of this year.").color(WARNING))
     } else if let Some(into) = state.waits_for_start(id) {
@@ -51,9 +49,8 @@ pub(super) fn member_card<'a>(
     let carryovers = column![
         about_start,
         caption("Carryover"),
-        pensum_view::carryover_note(state, Person::Member(id)),
         empty_years_note(state, Person::Member(id)),
-        member_carryover_list(state, member),
+        carryover_list(state, who, |row| carryover_row(state, (id, who), row)),
     ]
     .spacing(ITEM_GAP);
     let body = column![
@@ -130,44 +127,39 @@ fn member_first_work_day_row<'a>(
     .align_y(Alignment::Center)
 }
 
-/// The carryover rows, or a hint when there are none.
-fn member_carryover_list<'a>(state: &EasyHarvest, member: &'a TeamMember) -> Element<'a, Message> {
-    let id = member.harvest_user_id;
-    let who = Person::Member(id);
-    let carryover_rows: Vec<Element<Message>> = {
-        let newest_first = member.carryover.iter().rev();
-        newest_first
-            .map(|(&year, c)| {
-                let values = row![
-                    field_label(format!("{} vac", state.carried_vacation_text(who, year, c)))
-                        .color(carried_vacation_color(state, who, year, c)),
-                    field_label(format!("{}h OT", signed(c.overtime_hours, Decimals::Two)))
-                        .color(balance_color(c.overtime_hours, Decimals::Two)),
-                ]
-                .spacing(ITEM_GAP)
-                .wrap();
-                let deletion = Deletion::new(
-                    state.delete_question(),
-                    who,
-                    ListEntry::Carryover(year),
-                    DeleteButton::Chip,
-                    Message::Team(TeamMsg::CarryoverDelete(id, year)),
-                );
-                let row = row![
-                    caption(format!("{} → {}", year - 1, year)),
-                    container(values).width(Length::Fill),
-                    deletion.button(),
-                ]
-                .spacing(ITEM_GAP)
-                .align_y(Alignment::Center);
-                deletion.over(row, SURFACE)
-            })
-            .collect()
-    };
-
-    if carryover_rows.is_empty() {
-        caption("No carryover entries yet.").into()
-    } else {
-        column(carryover_rows).spacing(LIST_ROW_SPACING).into()
+/// A year in the list of the carryovers of `who`.
+fn carryover_row<'a>(
+    state: &EasyHarvest,
+    (id, who): (i64, Person),
+    row: &CarryoverRow,
+) -> Element<'a, Message> {
+    let year = row.year;
+    let days = |days| state.vacation_text(who, days);
+    let [(vacation, vacation_color), (overtime, color)] = carried_texts(row, days);
+    let values = row![
+        field_label(format!("{vacation} vac")).color(vacation_color),
+        field_label(format!("{overtime} OT")).color(color),
+    ]
+    .spacing(ITEM_GAP)
+    .wrap();
+    let deletion = row.is_figure.then(|| {
+        Deletion::new(
+            state.delete_question(),
+            who,
+            ListEntry::Carryover(year),
+            DeleteButton::Chip,
+            Message::Team(TeamMsg::CarryoverDelete(id, year)),
+        )
+    });
+    let row = row![
+        caption(format!("{} → {}", year - 1, year)),
+        container(values).width(Length::Fill),
+        deletion.as_ref().map(Deletion::button),
+    ]
+    .spacing(ITEM_GAP)
+    .align_y(Alignment::Center);
+    match deletion {
+        Some(deletion) => deletion.over(row, SURFACE),
+        None => row.into(),
     }
 }

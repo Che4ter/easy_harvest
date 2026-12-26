@@ -1,4 +1,3 @@
-use super::super::carryover::tests::outdated_from;
 use super::super::harvest_stub::{
     Log, NO_ANSWER, NOBODY, Request, connected, entry_json, entry_list, finish, messages,
     messages_and_exit, run, stub,
@@ -6,11 +5,13 @@ use super::super::harvest_stub::{
 use super::super::{AccountRequest, Clock, NavMsg, PensumRow, SettingsMsg, TeamMsg, WorkDayMsg};
 use super::listed::{UnsureGroup, booking_lines};
 use super::*;
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{CorrectHours, Pensum, PensumChange, Percentage};
-use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
+use easy_harvest_core::state::overtime_adjustments::{OvertimeAdjustment, OvertimeAdjustmentStore};
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Time, Zone};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -120,7 +121,6 @@ fn app(dir: &Path, url: &str) -> EasyHarvest {
     app.settings.team_lead_mode = true;
     app.settings.first_work_day = Some(d(2024, 1, 1));
     app.settings.holiday_task_ids = vec![VACATION];
-    app.settings.zero_carryovers_checked = Some(d(2025, 1, 1));
     app.team_settings.members.push(TeamMember {
         harvest_user_id: 9,
         display_name: "Sam".into(),
@@ -134,18 +134,17 @@ fn app(dir: &Path, url: &str) -> EasyHarvest {
     app
 }
 
-/// Enters a change in the list of `who` and returns the task of its save.
+/// Enters a change in the list of `who` and returns what follows.
 fn change(app: &mut EasyHarvest, who: Person, date: &str, percent: &str) -> Task<Message> {
-    for msg in [
+    let tasks = [
         PensumMsg::AddOpen(who),
         PensumMsg::DateChanged(date.into()),
         PensumMsg::PercentageChanged(percent.into()),
-    ] {
-        drop(app.update(Message::Pensum(msg)));
-    }
-    let task = app.update(Message::Pensum(PensumMsg::Save));
+        PensumMsg::Save,
+    ]
+    .map(|msg| app.update(Message::Pensum(msg)));
     assert!(app.pensum_form(who).is_none(), "saved");
-    task
+    Task::batch(tasks)
 }
 
 /// [`change`], with everything that follows.
@@ -218,7 +217,7 @@ fn patch(id: i64, hours: f64) -> (String, serde_json::Value) {
     (line, serde_json::json!({ "hours": hours }))
 }
 
-/// The ranges read for `user` that are not whole past years, which the carryover reads.
+/// The ranges read for `user` without the whole past years, which every page needs.
 fn ranges(log: &Log, user: i64) -> Vec<(String, String)> {
     let user = user.to_string();
     let requests = log.all().into_iter().filter(|r| r.method == "GET");
@@ -227,10 +226,6 @@ fn ranges(log: &Log, user: i64) -> Vec<(String, String)> {
         .map(|r| (between(&r, "from=").into(), between(&r, "to=").into()))
         .filter(|(from, to): &(String, String)| from != "2024-01-01" || to != "2024-12-31")
         .collect()
-}
-
-fn first_wrong_year(app: &EasyHarvest) -> Option<i32> {
-    outdated_from(app, OWN)
 }
 
 // ── What is listed ───────────────────────────────────────────────────────────
@@ -337,9 +332,6 @@ async fn each_year_up_to_next_year_is_read_once_from_the_first_changed_day() {
                     vacation_days: 1.0,
                     overtime_hours: 1.0,
                     adopted: true,
-                    vacation_days_per_year: None,
-                    stale: false,
-                    calculated_with: None,
                 },
             );
         })
@@ -367,7 +359,7 @@ async fn each_year_up_to_next_year_is_read_once_from_the_first_changed_day() {
         ] {
             drop(app.update(Message::Pensum(msg)));
         }
-        // Without the job of the save only the search asks Harvest.
+        // Without the task of the save only the search asks Harvest.
         let search = app.read_bookings(OWN);
         for message in messages(search).await {
             drop(app.update(message));
@@ -638,7 +630,6 @@ async fn an_error_in_the_second_of_three_leaves_two_with_the_reason() {
     let (url, log, _) = harvest(&three, Some((2, Fault::Refused)));
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
-    let jobs = app.carryover_jobs.last_number;
     press(&mut app).await;
     let day = 6.56;
     assert_eq!(sent(&log), [patch(1, day), patch(2, day)]);
@@ -650,9 +641,6 @@ async fn an_error_in_the_second_of_three_leaves_two_with_the_reason() {
     };
     assert_eq!(app.pensum_follow_up(OWN), Some(expected));
     assert_eq!(app.notices.text(), None);
-    // The first one is in a past year.
-    assert_eq!(app.carryover_jobs.last_number, jobs + 1);
-    assert_eq!(first_wrong_year(&app), None, "calculated again");
 }
 
 /// At half the pensum the new full day is the old half day, and the other way round.
@@ -875,8 +863,6 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     };
     press_group(&mut app, 1).await;
     assert_eq!(sent(&log), [patch(5, 8.2)]);
-    // Only 2025 was corrected.
-    assert_eq!(first_wrong_year(&app), None);
     let listed = app.pensum_follow_up(OWN).unwrap();
     assert_eq!(listed.unsure.len(), 1);
     let left = ["05.08.2024", "06.08.2024 (locked in Harvest)"];
@@ -885,11 +871,6 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     let (_, group) = listed.unsure[0].correct.clone().unwrap();
     let correct = Message::Pensum(PensumMsg::CorrectBookings(group));
     let correction = app.update(correct.clone());
-    assert_eq!(
-        first_wrong_year(&app),
-        Some(2024),
-        "before anything is sent"
-    );
     let running = app.pensum_follow_up(OWN).unwrap();
     assert!(running.running.is_some());
     assert_eq!(running.unsure[0].bookings, left);
@@ -897,7 +878,6 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     assert_eq!(app.update(correct).units(), 0, "a second press");
     finish(&mut app, correction).await;
     assert_eq!(sent(&log)[1..], [patch(1, 2.05)]);
-    assert_eq!(first_wrong_year(&app), None);
 }
 
 #[tokio::test]
@@ -1221,63 +1201,42 @@ async fn log_out_another_folder_and_removing_the_member_forget_the_earlier_hours
 // ── What follows a correction ────────────────────────────────────────────────
 
 #[tokio::test]
-async fn the_carryover_is_calculated_again_from_the_corrected_hours() {
+async fn the_year_after_counts_the_corrected_hours_once_all_are_sent() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log, _) = harvest(&[held(1, "2024-08-05", 8.2)], None);
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.07.2024", "80").await;
-    let days = |app: &EasyHarvest| {
-        let person = app.person_pensum(OWN).unwrap();
-        person.carryover[&2025].vacation_days
-    };
+    let days = |app: &EasyHarvest| app.start_into(OWN, 2025).unwrap().vacation_days;
     assert!((days(&app) - 23.75).abs() < 1e-9, "{}", days(&app));
-
     let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(
-        first_wrong_year(&app),
-        Some(2024),
-        "before anything is sent"
-    );
     assert_eq!(sent(&log), []);
-    // A new job would count the old hours and store them.
-    assert_eq!(app.start_carryover_job(OWN).units(), 0);
-    assert_eq!(first_wrong_year(&app), Some(2024));
-    let (stored, _) = easy_harvest_store::pensum_history::load(dir.path());
-    let stored = &stored.own.as_ref().unwrap().carryover[&2025];
-    assert!(stored.stale, "also after a restart");
-
     finish(&mut app, correction).await;
-    assert_eq!(first_wrong_year(&app), None);
     assert!((days(&app) - 24.0).abs() < 1e-9, "{}", days(&app));
 }
 
-/// The job of the save may still run when the button is pressed; it read the old hours.
+/// The bookings of the past years are still on their way when the button is pressed: that answer has
+/// the old hours.
 #[tokio::test]
-async fn a_carryover_calculated_before_the_correction_does_not_count() {
+async fn bookings_read_before_the_correction_do_not_stay() {
     let dir = tempfile::tempdir().unwrap();
     let (url, _, _) = harvest(&[held(1, "2024-08-05", 8.2)], None);
     let mut app = app(dir.path(), &url);
     let save = change(&mut app, OWN, "01.07.2024", "80");
     let answers = messages(save).await;
-    let (found, carryover): (Vec<_>, Vec<_>) = answers
+    let (years, found): (Vec<_>, Vec<_>) = answers
         .into_iter()
-        .partition(|m| matches!(m, Message::Pensum(PensumMsg::BookingsRead(..))));
+        .partition(|m| matches!(m, Message::Answer(AccountRequest::PastYears(_), ..)));
+    assert!(!years.is_empty());
     for message in found {
         drop(app.update(message));
     }
     let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(carryover.len(), 1);
-    for message in carryover {
+    for message in years {
         drop(app.update(message));
     }
-    let is_known = |app: &EasyHarvest| {
-        let person = app.person_pensum(OWN).unwrap();
-        person.carryover.contains_key(&2025)
-    };
-    assert!(!is_known(&app));
     finish(&mut app, correction).await;
-    assert!(is_known(&app));
-    assert_eq!(first_wrong_year(&app), None);
+    let days = app.start_into(OWN, 2025).unwrap().vacation_days;
+    assert!((days - 24.0).abs() < 1e-9, "{days}");
 }
 
 #[tokio::test]
@@ -1307,34 +1266,6 @@ async fn a_member_who_is_added_again_starts_without_a_list() {
 }
 
 #[tokio::test]
-async fn a_correction_in_this_year_outdates_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let (url, _, _) = harvest(&[held(1, "2025-03-03", 8.2)], None);
-    let mut app = app(dir.path(), &url);
-    changed(&mut app, OWN, "01.02.2025", "80").await;
-    let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(first_wrong_year(&app), None);
-    finish(&mut app, correction).await;
-    assert_eq!(app.pensum_follow_up(OWN), None);
-}
-
-#[tokio::test]
-async fn a_correction_ended_by_another_save_leaves_its_years_to_the_job() {
-    let dir = tempfile::tempdir().unwrap();
-    let (url, log, _) = harvest(&[held(1, "2024-08-05", 8.2)], None);
-    let mut app = app(dir.path(), &url);
-    changed(&mut app, OWN, "01.07.2024", "80").await;
-    let correction = app.update(Message::Pensum(CORRECT));
-    let later = change(&mut app, OWN, "01.03.2025", "60");
-    assert!(messages(correction).await.is_empty(), "stopped");
-    assert_eq!(sent(&log), []);
-    assert_eq!(first_wrong_year(&app), Some(2024));
-    assert!(app.is_carryover_updating(OWN));
-    finish(&mut app, later).await;
-    assert_eq!(first_wrong_year(&app), None);
-}
-
-#[tokio::test]
 async fn the_pages_with_bookings_are_loaded_again() {
     for (page, reads) in [
         (Page::Settings, 0),
@@ -1353,7 +1284,8 @@ async fn the_pages_with_bookings_are_loaded_again() {
         app.page = page.clone();
         finish(&mut app, correction).await;
         let after = app.account_requests.reads.sent();
-        assert_eq!(after - before, reads, "{page:?}");
+        // The past years of the user are read again too.
+        assert_eq!(after - before, reads + 1, "{page:?}");
         assert_eq!(app.vacation.stale, page != Page::Vacation, "{page:?}");
         assert_eq!(sent(&log).len(), 1);
     }
@@ -1526,8 +1458,8 @@ async fn a_new_year_waits_for_the_correction() {
     drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
     finish(&mut app, correction).await;
     // One day of vacation in 2025, at its new hours.
-    let person = app.person_pensum(OWN).unwrap();
-    let days = person.carryover[&2026].vacation_days - person.carryover[&2025].vacation_days;
+    let into = |year| app.start_into(OWN, year).unwrap().vacation_days;
+    let days = into(2026) - into(2025);
     assert!((days - 24.0).abs() < 1e-9, "{days}");
 }
 

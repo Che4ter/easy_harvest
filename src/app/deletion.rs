@@ -2,7 +2,6 @@
 //! date or a year, which another computer may have given to something else meanwhile. So the entry
 //! is deleted only while it is as it was when the question was asked.
 
-use super::adjustments::refresh_of;
 use super::pensum::entry as pensum_entry;
 use super::stores::note_not_taken_over;
 use super::{
@@ -73,7 +72,7 @@ impl EasyHarvest {
         let mut team = self.team_settings.clone();
         let mut budgets = self.project_tracking.budgets.clone();
         let mut settings = self.settings.clone();
-        note_not_taken_over(own.take_over(dir));
+        note_not_taken_over(own.take_over_or_empty(dir));
         note_not_taken_over(team.take_over(dir));
         note_not_taken_over(budgets.take_over(dir));
         note_not_taken_over(settings::take_over(
@@ -122,9 +121,11 @@ impl EasyHarvest {
                     Person::Own => &lists.settings.carryover,
                     Person::Member(id) => &member(id)?.carryover,
                 };
-                // The vacation days are typed into the history, which arrives on its own.
-                let days = person().and_then(|person| person.typed_vacation.get(&year));
-                list.get(&year).map(|one| format!("{one:?} {days:?}"))
+                // The history arrives on its own, and has figures that are nowhere else.
+                let typed = person().and_then(|person| person.typed_vacation.get(&year));
+                let imported = person().and_then(|person| person.carryover.get(&year));
+                let one = (list.get(&year), typed, imported);
+                (one != (None, None, None)).then(|| format!("{one:?}"))
             }
             ListEntry::Budget(id) => {
                 let list = lists.budgets.budgets_for(self.project_tracking.year);
@@ -165,12 +166,6 @@ impl EasyHarvest {
         let dir = &self.settings.data_dir;
         note_not_taken_over(self.project_tracking.budgets.take_over(dir));
         self.recompute_project_tracking_summaries();
-        // The adjustments are in no file whose changes load the figures again.
-        let figures = if matches!(entry, ListEntry::Adjustment(_)) {
-            Task::done(refresh_of(who))
-        } else {
-            Task::none()
-        };
-        Task::batch([read, figures])
+        read
     }
 }

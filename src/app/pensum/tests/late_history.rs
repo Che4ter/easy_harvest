@@ -36,8 +36,6 @@ fn planned() -> (tempfile::TempDir, Vec<u8>) {
     let mut app = started(dir.path());
     for (who, percent) in [(Person::Own, 60.0), (SAM, 40.0)] {
         plan(&mut app, who, d(2025, 1, 10), percent);
-        // No past year is affected.
-        assert_eq!(app.start_carryover_job(who).units(), 0);
     }
     let history = read(dir.path(), HISTORY);
     (dir, history)
@@ -85,24 +83,12 @@ fn a_look_reads_a_history_that_arrived_after_the_start() {
             for who in [Person::Own, SAM] {
                 assert!(app.year_inputs(who, 2025).is_some(), "{way}, {name}");
             }
-            assert!(app.vacation.summary.is_some(), "{way}, {name}");
+            app.vacation.is_loaded = true;
+            assert!(shown_vacation(&app).is_some(), "{way}, {name}");
             assert!((app.cached_expected_hours - 4.92).abs() < 1e-9, "{way}");
             assert_eq!(read(dir.path(), HISTORY), history, "{way}, {name}");
         }
     }
-}
-
-/// The calculations that waited for it start, one for each.
-#[test]
-fn a_late_history_starts_the_calculations() {
-    let dir = old_folder();
-    drop(started(dir.path()));
-    let history = read(dir.path(), HISTORY);
-    break_history(dir.path(), "missing");
-    let mut app = started_on(dir.path(), d(2026, 1, 15));
-    assert_eq!(app.follow_other_computers_on_page().units(), 0);
-    arrive(dir.path(), &history);
-    assert_eq!(app.follow_other_computers_on_page().units(), 2);
 }
 
 /// As at a start: nobody here wrote the other percentage.
@@ -125,20 +111,6 @@ fn a_change_by_an_older_version_is_told_with_the_late_history() {
         let outside = app.pensum_changed_outside(Person::Own);
         assert_eq!(outside, Some(pct(70.0)), "{is_before_start}");
     }
-}
-
-/// An older version changed it before this one started, so a start with the history finds it too.
-#[test]
-fn another_first_work_day_outdates_the_late_history() {
-    let (dir, history) = planned();
-    break_history(dir.path(), "missing");
-    let older = |json: &mut serde_json::Value| json["first_work_day"] = "2023-04-01".into();
-    edit(dir.path(), "settings.json", older);
-    let mut app = started(dir.path());
-    arrive(dir.path(), &history);
-    app.follow_other_computers();
-    assert_eq!(outdated_from(&app, Person::Own), Some(2024));
-    assert_eq!(outdated_from(&app, SAM), None);
 }
 
 #[test]

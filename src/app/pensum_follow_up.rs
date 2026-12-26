@@ -1,14 +1,13 @@
 //! What to look at after a saved pensum change: vacation that is still booked with the old hours,
 //! which the user can correct in Harvest, and what was entered by hand in the years it affects.
 
-use super::pensum::{is_same, typed_years};
+use super::pensum::is_same;
+use super::profile::PLAUSIBLE_YEARS;
 use super::{EasyHarvest, HarvestClient, Message, Page, PensumMsg, Person, Task};
-use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::pensum::{StaleBooking, VacationScope, WorkHours, stale_bookings};
-use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
+use easy_harvest_core::state::employment::FigureOrigin;
 use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
-use std::collections::BTreeMap;
 
 mod correction;
 mod listed;
@@ -140,23 +139,19 @@ impl EasyHarvest {
         (!is_outdated).then_some(follow_up)
     }
 
-    /// The first year the app has something of `who` for: the one before the first carryover, or
-    /// the first with an adjustment; this year when there is neither.
+    /// The first year the app has something of `who` for: the one before the first figure, or the
+    /// first with an adjustment; this year when there is neither.
     fn first_known_year(&self, who: Person) -> i32 {
-        let (adjustments, old) = self.entered_by_hand(who).unzip();
-        let computed = self
-            .person_pensum(who)
-            .map(|person| person.carryover.keys());
-        let computed = computed.into_iter().flatten().copied();
-        let typed = old.map(typed_years).into_iter().flatten();
-        let carried_from = computed.chain(typed).map(|into| into - 1);
-        let adjusted = adjustments
-            .into_iter()
-            .flat_map(|a| a.years.keys().copied());
-        let known = carried_from.chain(adjusted).min();
-        known.map_or(self.now.date().year(), |year| {
-            year.min(self.now.date().year())
-        })
+        let this_year = self.now.date().year();
+        let known = self.employment_of(who);
+        let figures = known.iter().flat_map(|known| known.figures.keys());
+        let carried_from = figures
+            .filter(|into| PLAUSIBLE_YEARS.contains(into))
+            .map(|into| into - 1);
+        let adjustments = self.adjustments(who).into_iter();
+        let adjusted = adjustments.flat_map(|all| all.years.keys().copied());
+        let first = carried_from.chain(adjusted).min();
+        first.map_or(this_year, |year| year.min(this_year))
     }
 
     /// The first day on which `after` gives other hours than one of `before`; `None` without any.
@@ -175,18 +170,17 @@ impl EasyHarvest {
         before.iter().filter_map(first_of).min()
     }
 
-    /// The adjustments and the old carryover field of `who`.
-    fn entered_by_hand(
-        &self,
-        who: Person,
-    ) -> Option<(&OvertimeAdjustmentStore, &BTreeMap<i32, YearCarryover>)> {
-        match who {
-            Person::Own => Some((&self.overtime_adjustments, &self.settings.carryover)),
-            Person::Member(id) => {
-                let member = self.team_settings.member(id)?;
-                Some((&member.overtime_adjustments, &member.carryover))
-            }
-        }
+    /// What the user has typed for `who`, by the year that starts with it.
+    fn typed_figures(&self, who: Person) -> Vec<(i32, Carried)> {
+        let (Some(known), Some(starts)) = (self.employment_of(who), self.year_starts_of(who))
+        else {
+            return Vec::new();
+        };
+        let figures = known.figures.iter();
+        let typed = figures.filter(|(_, figure)| figure.origin == FigureOrigin::Typed);
+        typed
+            .filter_map(|(&into, _)| Some((into, starts.start_of(into)?.into())))
+            .collect()
     }
 
     /// What the list of `who` shows about their last change; `None` when nothing was found.
@@ -194,9 +188,9 @@ impl EasyHarvest {
         let follow_up = self.follow_up(who)?;
         let (before, after) = (&follow_up.before, &follow_up.after);
         let mut listed = follow_up.listed();
-        if let (Some(first), Some((adjustments, carryover))) = (
+        if let (Some(first), Some(adjustments)) = (
             self.first_changed_day(who, before, after),
-            self.entered_by_hand(who),
+            self.adjustments(who),
         ) {
             // The card of a member has only those of this year.
             let today = self.now.date();
@@ -205,16 +199,7 @@ impl EasyHarvest {
                 Person::Member(_) => today.year(),
             };
             let year = first.year();
-            let typed = carryover.iter().filter(|(_, entry)| entry.is_user_defined);
-            let typed: Vec<_> = typed
-                .map(|(&into, entry)| {
-                    let carried = Carried {
-                        vacation_days: self.vacation_days_into(who, into, entry, after),
-                        overtime_hours: entry.overtime_hours,
-                    };
-                    (into, carried)
-                })
-                .collect();
+            let typed = self.typed_figures(who);
             let daily_hours = after.daily_hours(today);
             listed.by_hand = by_hand_lines(year, first_editable, adjustments, &typed, daily_hours);
         }
@@ -266,6 +251,14 @@ impl EasyHarvest {
         };
         self.pensum.follow_ups.insert(who, follow_up);
         self.read_bookings(who)
+    }
+
+    /// [`Self::drop_outdated_follow_up`] of everybody.
+    pub(super) fn drop_outdated_follow_ups(&mut self) {
+        let people: Vec<_> = self.pensum.follow_ups.keys().copied().collect();
+        for who in people {
+            self.drop_outdated_follow_up(who);
+        }
     }
 
     /// Drops the list of `who` when it belongs to other hours than theirs now, and stops a
@@ -411,7 +404,7 @@ impl EasyHarvest {
             follow_up.scope = scope;
             follow_up.stopped = None;
             let ended = match self.set_follow_up_state(who, State::Reading) {
-                Some(_) => self.follow_correction(),
+                Some(_) => self.reload_booked_page(),
                 None => Task::none(),
             };
             Task::batch([ended, self.read_bookings(who)])
@@ -466,13 +459,7 @@ impl EasyHarvest {
         {
             follow_up.stopped = None;
         }
-        self.follow_correction()
-    }
-
-    /// Calculates and loads again what a correction changed. No carryover job ran meanwhile.
-    fn follow_correction(&mut self) -> Task<Message> {
-        let job = self.start_carryover_job(Person::Own);
-        Task::batch([job, self.reload_booked_page()])
+        self.reload_booked_page()
     }
 
     /// Closes the list of `who`. A running correction goes on, and its list stays to show the

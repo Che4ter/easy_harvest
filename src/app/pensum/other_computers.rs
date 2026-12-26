@@ -2,130 +2,72 @@
 //! day, when a page is opened and when the window is shown from the tray.
 
 use crate::app::Topic;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use super::super::stores::note_not_taken_over;
-use super::super::{Message, Task};
-use super::due::{JustRead, complete_notes, remove_before_start, stale_after};
-use super::{EasyHarvest, Person, entry, everyone};
+use super::super::{Message, Page, Task};
+use super::{EasyHarvest, Person};
 use easy_harvest_core::state::pensum_history::PensumHistory;
 use easy_harvest_store::NotTakenOver;
 
 /// Told once for as long as it lasts.
 const NOT_READ: &str = "The file pensum_history.json cannot be read right now, so pensum changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page.";
 
-/// What other computers changed in the history.
-#[derive(Debug, Default)]
-pub(in crate::app) struct Arrived {
-    /// Whose pensum, carryovers or extra vacation days are others now.
-    pub(in crate::app) changed: Vec<Person>,
-    /// Whose years are outdated from another one on.
-    pub(in crate::app) outdated: Vec<Person>,
-    /// Who is in the team file now and was not before.
-    pub(in crate::app) joined: Vec<Person>,
-    /// The history could not be used before: what a start does with it is still to be done.
-    pub(in crate::app) is_first_history: bool,
-}
-
-impl Arrived {
-    fn between(before: &PensumHistory, after: &PensumHistory) -> Self {
-        let mut arrived = Self::default();
-        for who in everyone(after) {
-            let (Some(now), then) = (entry(after, who), entry(before, who)) else {
-                continue;
-            };
-            if then.is_none_or(|t| {
-                t.pensum != now.pensum
-                    || t.carryover != now.carryover
-                    || t.extra_vacation != now.extra_vacation
-            }) {
-                arrived.changed.push(who);
-            }
-        }
-        arrived
-    }
-}
-
 impl EasyHarvest {
-    /// Takes over the history file and the files its results are calculated from, and lets
-    /// everything follow that is kept in memory. A history file that is missing or cannot be used is
-    /// told once and changes nothing: it may be on its way. One that could not be used so far is
-    /// used from now on when it is there.
+    /// Takes over the history file and the other files with facts, and lets everything follow that is
+    /// kept in memory. A history file that is missing or cannot be used is told once and changes
+    /// nothing: it may be on its way. One that could not be used so far is used from now on when it
+    /// is there. Returns who has joined the team.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every load of a changed store.
-    pub(in crate::app) fn follow_other_computers(&mut self) -> Arrived {
+    pub(in crate::app) fn follow_other_computers(&mut self) -> Vec<i64> {
         let shown = self.shown_pensum();
-        let before = self.history_now();
-        let outdated_before = self.outdated_people();
         let copies = self.old_fields_with_our_pensum();
         let known: BTreeSet<_> = self.member_ids().collect();
-        let mut just_read = JustRead {
-            settings: false,
-            team: self.take_over_team(),
-            adjustments: self.take_over_own_adjustments(),
-        };
+        self.take_over_team();
+        let joined = self.member_ids().filter(|id| !known.contains(id)).collect();
+        self.take_over_own_adjustments();
         let was_missed = !self.has_usable_history();
         if was_missed {
             self.read_history_again();
         } else if !self.take_over_history_or_tell() {
-            return Arrived::default();
+            return joined;
         }
-        let is_late = was_missed && self.has_usable_history();
-        just_read.settings = self.take_over_settings();
+        self.take_over_settings();
         // The history arrived before the file with its copy.
         for (who, share) in copies {
             if self.old_field(who) == Some(share) {
                 self.copy_percentage(who);
             }
         }
-        self.pensum.read = just_read;
-        let corrected = self.pensum.corrected_years.clone();
-        let is_known = self.pensum.settings_known;
-        self.bring_pensum_up_to_date(|history, files| {
-            for year in corrected {
-                stale_after(history, Person::Own, year, files);
-            }
-            for who in everyone(history).into_iter().filter(|_| is_known) {
-                remove_before_start(history, who, files);
-                complete_notes(history, who, files);
-            }
-        });
-        let mut outdated = self.outdated_people();
-        outdated.retain(|who, from| outdated_before.get(who) != Some(from));
-        let joined = self.member_ids().filter(|id| !known.contains(id));
-        let arrived = Arrived {
-            joined: joined.map(Person::Member).collect(),
-            outdated: outdated.into_keys().collect(),
-            is_first_history: is_late,
-            ..Arrived::between(&before, &self.history_now())
-        };
+        self.bring_pensum_up_to_date();
         // Also without a change found here: a save may have read it before.
         self.recompute_expected_hours();
-        self.recompute_vacation_summary();
-        for &who in &arrived.changed {
-            self.drop_outdated_follow_up(who);
-        }
-        if is_late {
+        self.drop_outdated_follow_ups();
+        if was_missed && self.has_usable_history() {
             self.remove_entries_of([]);
         }
+        self.settle_not_counted();
         self.tell_other_pensum(shown);
-        arrived
+        joined
     }
 
-    /// [`Self::follow_other_computers`] while the page stays: starts the calculations that are
-    /// due and loads the balances on screen that changed.
+    /// [`Self::follow_other_computers`] while the page stays: loads the cards of those who have
+    /// joined the team.
     pub(in crate::app) fn follow_other_computers_on_page(&mut self) -> Task<Message> {
-        let arrived = self.follow_other_computers();
-        let jobs = self.start_due_carryover_jobs(&arrived);
-        Task::batch([jobs, self.reload_changed_balances(&arrived)])
+        let mut joined = self.follow_other_computers();
+        joined.retain(|_| self.page == Page::Team);
+        let cards = joined.into_iter().map(|id| self.load_team_member_stats(id));
+        Task::batch(cards.collect::<Vec<_>>())
     }
 
-    /// Everyone with a wrong result, and the first past year that led to one.
-    fn outdated_people(&self) -> HashMap<Person, i32> {
-        let people = self.member_ids().map(Person::Member).chain([Person::Own]);
-        people
-            .filter_map(|who| Some((who, self.outdated_from(who)?)))
-            .collect()
+    /// Takes over the user's adjustments that another computer changed. Without a file there
+    /// is none, also when there was one; a file that cannot be read now changes nothing.
+    pub(in crate::app) fn take_over_own_adjustments(&mut self) {
+        let data_dir = &self.settings.data_dir;
+        if let Err(e) = self.overtime_adjustments.take_over_or_empty(data_dir) {
+            tracing::debug!(error = %e, "could not take over the adjustments");
+        }
     }
 
     fn member_ids(&self) -> impl Iterator<Item = i64> {

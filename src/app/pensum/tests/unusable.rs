@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::app::banner::Notice;
-use crate::app::drawn::said_by;
 
 /// How the history of a folder that had one cannot be used.
 pub(super) const WAYS: [&str; 3] = ["missing", "damaged", "unreadable"];
@@ -45,7 +44,7 @@ pub(super) fn at_history(dir: &Path) -> (bool, Option<Vec<u8>>) {
 fn it_shows_no_balance_and_no_vacation_and_says_so() {
     for way in WAYS {
         let dir = folder(way);
-        let mut app = started(dir.path());
+        let app = started(dir.path());
         assert!(!app.has_usable_history(), "{way}");
         let banner = app.notices.text().unwrap();
         assert!(
@@ -56,8 +55,7 @@ fn it_shows_no_balance_and_no_vacation_and_says_so() {
         for who in [Person::Own, SAM] {
             assert!(app.year_inputs(who, 2025).is_none(), "{way}");
         }
-        app.recompute_vacation_summary();
-        assert!(app.vacation.summary.is_none(), "{way}");
+        assert!(shown_vacation(&app).is_none(), "{way}");
         assert_eq!(app.pensum_changed_outside(Person::Own), None, "{way}");
         // The day view goes on with the old field.
         assert!((app.cached_expected_hours - 6.56).abs() < 1e-9, "{way}");
@@ -133,10 +131,8 @@ fn saving_actions() -> Vec<Action> {
             send(app, Message::Team(TeamMsg::CarryoverReset(9)));
         }),
         ("receive the statistics of a past year", |app| {
-            app.settings.carryover.remove(&2025);
             show_overtime_of(app, 2024);
-            let loaded = StatsMsg::Loaded(Ok(year_result()));
-            send(app, Message::Stats(loaded));
+            overtime_arrives(app, &[]);
         }),
         ("save a member", |app| {
             app.team
@@ -154,7 +150,6 @@ fn saving_actions() -> Vec<Action> {
         }),
         ("pass midnight", |app| read_clock_on(app, d(2025, 1, 16))),
         ("sign in", |app| {
-            app.settings.zero_carryovers_checked = None;
             let user = super::super::super::CurrentUserInfo {
                 id: 1,
                 is_admin: false,
@@ -200,7 +195,6 @@ fn no_carryover_is_stored_and_no_pensum_changed() {
                 continue;
             }
             let mut app = started(dir.path());
-            app.settings.zero_carryovers_checked = None;
             action(&mut app);
             let now = json(dir.path(), "settings.json");
             for field in [
@@ -216,30 +210,6 @@ fn no_carryover_is_stored_and_no_pensum_changed() {
                 team,
                 "{way}: {name}"
             );
-        }
-    }
-}
-
-/// The jobs were started while the history could be used.
-#[test]
-fn an_answer_that_finds_it_unusable_stores_nothing() {
-    for way in WAYS {
-        for who in [Person::Own, SAM] {
-            let dir = old_folder();
-            let mut app = started_on(dir.path(), d(2026, 1, 15));
-            assert_eq!(app.start_carryover_job(who).units(), 1);
-            let answer = carryover_answer(&app, who, BTreeMap::from([(2026, COMPUTED)]));
-            break_history(dir.path(), way);
-            app.pensum = PensumState::load(&app.settings, true);
-            assert!(!app.has_usable_history(), "{way}");
-            app.notices.clear();
-            let before = at_history(dir.path());
-            let files = ["settings.json", "team_settings.json"];
-            let others = files.map(|name| read(dir.path(), name));
-            send(&mut app, answer);
-            assert_eq!(app.notices.text().as_deref(), Some(notice(way)), "{way}");
-            assert_eq!(at_history(dir.path()), before, "{way}");
-            assert_eq!(files.map(|name| read(dir.path(), name)), others, "{way}");
         }
     }
 }
@@ -286,8 +256,6 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         let dir = old_folder();
         let mut app = started(dir.path());
         plan(&mut app, Person::Own, d(2025, 1, 10), 60.0);
-        // No past year is affected.
-        assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
         let history = read(dir.path(), HISTORY);
         let file = dir.path().join(HISTORY);
         std::fs::remove_file(&file).unwrap();
@@ -319,7 +287,8 @@ fn try_again_shows_the_balance_once_the_file_arrived() {
         assert_eq!(app.notices.text(), None, "{way}");
         assert_eq!(app.pensum_today(Person::Own), pct(60.0), "{way}");
         assert!(app.year_inputs(Person::Own, 2025).is_some(), "{way}");
-        assert!(app.vacation.summary.is_some(), "{way}");
+        app.vacation.is_loaded = true;
+        assert!(shown_vacation(&app).is_some(), "{way}");
         assert!((app.cached_expected_hours - 4.92).abs() < 1e-9, "{way}");
         assert_eq!(read(dir.path(), HISTORY), history, "{way}");
     }
@@ -376,9 +345,6 @@ fn no_new_history_starts_where_the_file_cannot_be_written() {
 fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
     let dir = old_folder();
     let mut app = started(dir.path());
-    let missing = SettingsMsg::CarryoverDelete(2025);
-    send(&mut app, Message::Settings(missing));
-    assert_eq!(app.start_carryover_job(Person::Own).units(), 1);
     // The file vanished for a folder: neither read nor written, whoever runs the test.
     std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
     std::fs::create_dir(dir.path().join(HISTORY)).unwrap();
@@ -398,7 +364,8 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
 
     app.team
         .first_work_day_inputs
-        .insert(9, "01.08.2024".into());
+        .insert(9, "01.02.2025".into());
+    // The figure into 2025, which the history has, would go with it.
     send(&mut app, Message::Team(TeamMsg::FirstWorkDaySave(9)));
     let sam = app.team_settings.member(9).unwrap();
     assert_eq!(sam.first_work_day, Some(d(2024, 7, 1)));
@@ -412,30 +379,8 @@ fn a_failed_save_leaves_the_old_fields_and_the_members_as_they_were() {
         .map(|m| m.harvest_user_id)
         .collect();
     assert_eq!(ids, [9]);
-    let years = BTreeMap::from([(2025, COMPUTED)]);
-    let answer = carryover_answer(&app, Person::Own, years);
-    assert_eq!(app.update(answer).units(), 0, "it is not repeated");
     assert_eq!(app.person_pensum(Person::Own).cloned(), history);
     assert_eq!(state_of(dir.path()), before);
-}
-
-#[test]
-fn the_waiting_calculations_start_once_the_history_can_be_used() {
-    let dir = folder("missing");
-    let started = || started_on(dir.path(), d(2026, 1, 15));
-    // The user's and the member's carryover into 2026.
-    let mut app = started();
-    let task = app.update(Message::Pensum(PensumMsg::StartNew));
-    assert_eq!(task.units(), 2);
-
-    let history = read(dir.path(), HISTORY);
-    std::fs::remove_file(dir.path().join(HISTORY)).unwrap();
-    let mut app = started();
-    let task = app.update(Message::Pensum(PensumMsg::TryAgain));
-    assert_eq!(task.units(), 0, "still missing");
-    std::fs::write(dir.path().join(HISTORY), history).unwrap();
-    let task = app.update(Message::Pensum(PensumMsg::TryAgain));
-    assert_eq!(task.units(), 2);
 }
 
 #[test]
@@ -449,19 +394,6 @@ fn a_new_history_without_real_settings_takes_nobody_over() {
         json(dir.path(), HISTORY),
         serde_json::json!({ "members": {} })
     );
-}
-
-#[test]
-fn no_carryover_is_stored_without_real_settings() {
-    let dir = old_folder();
-    drop(started(dir.path()));
-    std::fs::remove_file(dir.path().join("settings.json")).unwrap();
-    let before = state_of(dir.path());
-    let mut app = started_on(dir.path(), d(2026, 1, 15));
-    app.settings.first_work_day = Some(d(2023, 3, 1));
-    assert_eq!(app.start_carryover_job(Person::Own).units(), 0);
-    calculate(&mut app, Person::Own, &[2026]);
-    assert_eq!(state_of(dir.path()), before);
 }
 
 #[test]
@@ -484,15 +416,17 @@ fn the_page_that_shows_the_notice_has_no_banner_with_it() {
     assert!(app.banner_text().unwrap().contains(HISTORY_UNUSABLE));
 }
 
-/// Its form would ask for vacation days, and those are not known.
+/// Half of each figure is in the history.
 #[tokio::test]
-async fn a_typed_carryover_cannot_be_edited() {
+async fn no_carryover_is_listed_and_none_can_be_edited() {
     let dir = folder("missing");
     let mut app = started(dir.path());
     app.page = Page::Settings;
+    assert!(app.settings.carryover.contains_key(&2024));
     let texts = shown(&app).await;
-    assert_eq!(texts.iter().filter(|text| *text == "Edit").count(), 1);
-    assert!(said_by(&app, "Edit").await.is_empty());
+    let listed = texts.iter().filter(|text| text.contains(" \u{2192} 20"));
+    assert_eq!(listed.count(), 0, "{texts:?}");
+    assert!(!texts.iter().any(|text| text == "Edit"), "{texts:?}");
 }
 
 #[test]

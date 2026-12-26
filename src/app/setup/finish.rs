@@ -87,12 +87,12 @@ impl EasyHarvest {
         // From here on the folder is written.
         let step = self.setup.step.take();
         let saved = if is_setup {
-            self.store_profile(&profile)
+            self.store_first_profile(&profile)
         } else {
             self.save_profile(&profile)
         };
-        let jobs = match saved {
-            Ok(jobs) => jobs,
+        match saved {
+            Ok(()) => {}
             Err(e) => {
                 // The page goes on asking for what is not saved. Half of it stays nowhere.
                 if is_setup {
@@ -117,23 +117,26 @@ impl EasyHarvest {
                 });
                 return Task::none();
             }
-        };
+        }
         if is_setup {
-            // The start begins them again, with everything that is in the folder: each new job takes
-            // the place of the one before.
-            drop(jobs);
             return self.start_with_folder();
         }
         self.setup.is_changing = false;
         // They have confirmed them.
         self.set_figures_of(FiguresOf::User);
         self.fill_profile_form();
-        let jobs = if self.settings.holiday_task_ids == before.holiday_task_ids {
-            jobs
-        } else {
-            Task::batch([jobs, self.start_jobs_with_own_tasks()])
-        };
-        Task::batch([self.open_day_page(), jobs])
+        self.open_day_page()
+    }
+
+    /// Writes the facts and the settings into the folder.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::save_own_facts`].
+    fn store_first_profile(&mut self, profile: &ValidatedProfile) -> Result<(), ProfileSaveError> {
+        let known = self.facts_with(profile);
+        let known = known.ok_or_else(|| self.without_facts())?;
+        self.save_own_facts(&known, |settings| profile.put_into(settings))
     }
 
     /// After a save of `profile` into a folder without a history, which wrote the history but not
@@ -141,11 +144,9 @@ impl EasyHarvest {
     /// it for the first file of another computer.
     fn take_back_history(&mut self, profile: &ValidatedProfile) {
         self.pensum = PensumState::before_setup();
-        let ours = self.try_out(|app| {
-            let change = app.enter_profile(profile);
-            app.change_history_in_memory(|history, files| change.apply(history, files));
-            Some(app.history_now())
-        });
+        self.pensum.set_settings_known(true);
+        let known = self.facts_with(profile);
+        let ours = known.and_then(|known| self.first_history(&known, profile.weekly_hours));
         let dir = &self.settings.data_dir;
         let is_gone = ours.map(|ours| easy_harvest_store::pensum_history::take_back(dir, &ours));
         if let Some(Err(e)) = is_gone {
@@ -164,6 +165,7 @@ impl EasyHarvest {
             return Task::none();
         }
         self.setup.error = None;
+        let shown = self.preview();
         let arrived = if self.is_setup_open() {
             let (look, goes_on) = self.look_before_going_on();
             if !goes_on {
@@ -180,12 +182,15 @@ impl EasyHarvest {
         if let Some(preview) = self.follow_preview() {
             return Task::batch([arrived, preview]);
         }
+        if self.preview() != shown {
+            return arrived;
+        }
         Task::batch([arrived, self.save_setup()])
     }
 
     /// Whether the last page has everything, also the balance or why there is none.
     pub(crate) fn can_finish(&self) -> bool {
-        self.can_confirm_work() && self.setup.preview != Preview::Loading
+        self.can_confirm_work() && self.preview() != Preview::Loading
     }
 
     /// Whether Enter is the orange button. The page before says which values its button confirms, so

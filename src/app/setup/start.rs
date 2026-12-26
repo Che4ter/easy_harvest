@@ -225,7 +225,7 @@ impl EasyHarvest {
             self.start_year_to_ask()
         };
         if self.setup.start.year != year {
-            let known = (!is_setup).then(|| self.known_into(year)).flatten();
+            let known = (!is_setup).then(|| self.known_fields(year)).flatten();
             self.setup.start = StartForm::with_known(year, known);
         }
     }
@@ -238,7 +238,7 @@ impl EasyHarvest {
                 if !self.is_setup_open() {
                     // In the setup they come with each look into the folder. Synchronous in
                     // `update`: named exception to RSUI-08, as every load of a changed store.
-                    self.setup.adjustments = self.take_over_own_adjustments();
+                    self.take_over_own_adjustments();
                 }
             }
             Err(e) => {
@@ -271,7 +271,7 @@ impl EasyHarvest {
         };
         let start = profile.first_work_day;
         let days = format!("You have {} a year.", vacation_days_text(work.days.into()));
-        let start = start.map(|first| start_sentence(first, self.setup.brought_along));
+        let start = start.map(|first| start_sentence(first, self.brought_along()));
         let mut sentences = vec![
             (work.line(), SetupStep::Work),
             (format!("{days} {}", self.booked_on()), SetupStep::Work),

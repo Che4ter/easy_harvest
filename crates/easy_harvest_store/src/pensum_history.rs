@@ -118,9 +118,10 @@ mod tests {
     use super::*;
     use crate::migrate::{create_writable, holds_data};
     use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
+    use easy_harvest_core::state::employment::DaysPerYear;
     use easy_harvest_core::state::extra_vacation::ExtraVacationDays;
     use easy_harvest_core::state::pensum_history::{
-        CalculatedWith, ComputedCarryover, ComputedFor, PersonPensum, TypedVacation,
+        ComputedCarryover, PersonPensum, TypedVacation,
     };
     use easy_harvest_core::time::Date;
 
@@ -139,6 +140,7 @@ mod tests {
             carryover: BTreeMap::new(),
             extra_vacation: ExtraVacationDays::default(),
             typed_vacation: BTreeMap::new(),
+            vacation_days_per_year: None,
         }
     }
 
@@ -147,9 +149,6 @@ mod tests {
             vacation_days,
             overtime_hours,
             adopted: false,
-            vacation_days_per_year: None,
-            stale: false,
-            calculated_with: None,
         }
     }
 
@@ -330,17 +329,16 @@ mod tests {
     fn the_vacation_days_per_year_are_saved_and_left_out_without_one() {
         let dir = folder();
         let mut history = loaded(dir.path());
-        let years = &mut history.own.as_mut().unwrap().carryover;
-        years.insert(2025, computed(1.0, 1.0));
-        let noted = ComputedCarryover {
-            vacation_days_per_year: Some(27),
-            ..computed(2.0, 2.0)
-        };
-        years.insert(2026, noted);
+        let mut days = DaysPerYear::constant(25);
+        days.enter(2026, 27, Some(2024));
+        history.own.as_mut().unwrap().vacation_days_per_year = Some(days);
         history.save(dir.path()).unwrap();
-        let saved = &json_in(dir.path())["own"]["carryover"];
-        assert_eq!(saved["2025"].get("vacation_days_per_year"), None);
-        assert_eq!(saved["2026"]["vacation_days_per_year"], 27);
+        let saved = json_in(dir.path());
+        assert_eq!(
+            saved["own"]["vacation_days_per_year"],
+            json!({"initial": 25, "changes": {"2026": 27}})
+        );
+        assert_eq!(saved["members"]["7"].get("vacation_days_per_year"), None);
         assert_eq!(*loaded(dir.path()), *history);
     }
 
@@ -638,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn a_year_two_sessions_computed_is_one_whole_result() {
+    fn a_figure_two_sessions_changed_is_one_whole_figure() {
         let dir = folder();
         let mut first = loaded(dir.path());
         let years = &mut first.own.as_mut().unwrap().carryover;
@@ -661,136 +659,6 @@ mod tests {
         );
     }
 
-    /// The job here left that year out, because its result was typed when it began.
-    #[test]
-    fn a_result_deleted_there_is_not_written_back() {
-        let stale = ComputedCarryover {
-            stale: true,
-            ..computed(1.0, 0.0)
-        };
-        let dir = folder();
-        let mut a = loaded(dir.path());
-        a.own.as_mut().unwrap().carryover = BTreeMap::from([(2025, stale.clone()), (2026, stale)]);
-        a.save(dir.path()).unwrap();
-        let mut b = loaded(dir.path());
-
-        a.own.as_mut().unwrap().carryover.remove(&2025);
-        a.save(dir.path()).unwrap();
-        let years = &mut b.own.as_mut().unwrap().carryover;
-        years.insert(2026, computed(1.0, 0.0));
-        b.save(dir.path()).unwrap();
-        let own = loaded(dir.path()).own.clone().unwrap();
-        assert_eq!(own.carryover, BTreeMap::from([(2026, computed(1.0, 0.0))]));
-    }
-
-    /// The carryover into 2026 in the file, after a session that saw `seen` saves `mine` while the
-    /// file holds `theirs`: its vacation days and whether it is stale.
-    fn result_left(
-        seen: (f64, bool),
-        mine: (f64, bool),
-        theirs: Option<(f64, bool)>,
-    ) -> Option<(f64, bool)> {
-        let dir = folder();
-        let result = |(days, stale)| ComputedCarryover {
-            stale,
-            ..computed(days, 0.0)
-        };
-        let of = |known: Option<(f64, bool)>| {
-            let mut person = full_time();
-            let results = known.map(|known| (2026, result(known)));
-            person.carryover.extend(results);
-            PensumHistory {
-                own: Some(person),
-                members: BTreeMap::new(),
-            }
-        };
-        let write_history = |history: &PensumHistory| {
-            write(dir.path(), &serde_json::to_string(history).unwrap());
-        };
-        write_history(&of(Some(seen)));
-        let mut history = loaded(dir.path());
-        write_history(&of(theirs));
-        *history = of(Some(mine));
-        history.save(dir.path()).unwrap();
-        let file = loaded(dir.path());
-        let left = file.own.as_ref().unwrap().carryover.get(&2026);
-        left.map(|left| (left.vacation_days, left.stale))
-    }
-
-    #[test]
-    fn a_result_is_stale_until_somebody_who_knows_it_has_calculated_it() {
-        let (right, stale) = (|days| (days, false), |days| (days, true));
-        for (seen, mine, theirs, left) in [
-            // Calculated here.
-            (stale(1.0), right(2.0), Some(stale(1.0)), Some(right(2.0))),
-            (stale(1.0), right(1.0), Some(stale(1.0)), Some(right(1.0))),
-            (stale(1.0), right(1.0), Some(stale(6.0)), Some(right(1.0))),
-            (stale(1.0), right(2.0), Some(right(3.0)), Some(right(2.0))),
-            // Something happened there while it was calculated here.
-            (right(1.0), right(2.0), Some(stale(1.0)), Some(stale(2.0))),
-            (right(1.0), right(1.0), Some(stale(1.0)), Some(stale(1.0))),
-            // Something happened here.
-            (right(1.0), stale(1.0), Some(right(1.0)), Some(stale(1.0))),
-            (right(1.0), stale(1.0), Some(right(3.0)), Some(stale(3.0))),
-            (right(1.0), stale(1.0), Some(stale(3.0)), Some(stale(3.0))),
-            (right(1.0), stale(1.0), None, None),
-            // Calculated there since this session saw that it is due.
-            (stale(1.0), stale(1.0), Some(right(3.0)), Some(right(3.0))),
-        ] {
-            let found = result_left(seen, mine, theirs);
-            assert_eq!(found, left, "{seen:?} {mine:?} {theirs:?}");
-        }
-    }
-
-    /// Neither session had seen a result. Without the first work day a year is calculated from
-    /// 1 January, which is wrong for the first one.
-    #[test]
-    fn a_result_from_1_january_does_not_replace_one_of_the_first_work_year() {
-        let of_day = |days, first_work_day| {
-            let computed_for = ComputedFor {
-                first_work_day,
-                weekly_hours: 40.0,
-            };
-            let note = CalculatedWith {
-                pensum: full_time().pensum,
-                extra_days: 0.0,
-                computed_for: Some(computed_for),
-                adjustments: None,
-                vacation_task_ids: None,
-                carried: None,
-            };
-            ComputedCarryover {
-                calculated_with: Some(note),
-                ..computed(days, 0.0)
-            }
-        };
-        let taken_over = ComputedCarryover {
-            adopted: true,
-            ..of_day(9.0, None)
-        };
-        let march = Date::new(2025, 3, 1);
-        for (theirs, mine, left) in [
-            (march, of_day(9.0, None), 1.0),
-            (march, of_day(9.0, Date::new(2025, 1, 1)), 9.0),
-            (march, taken_over, 9.0),
-            (Date::new(2025, 1, 1), of_day(9.0, None), 9.0),
-            (Date::new(2024, 3, 1), of_day(9.0, None), 9.0),
-            (None, of_day(9.0, None), 9.0),
-        ] {
-            let dir = folder();
-            let [mut here, mut there] = [loaded(dir.path()), loaded(dir.path())];
-            let own = there.own.as_mut().unwrap();
-            own.carryover.insert(2026, of_day(1.0, theirs));
-            there.save(dir.path()).unwrap();
-            let own = here.own.as_mut().unwrap();
-            own.carryover.insert(2026, mine.clone());
-            here.save(dir.path()).unwrap();
-            let own = loaded(dir.path()).own.clone().unwrap();
-            let found = own.carryover[&2026].vacation_days;
-            assert!((found - left).abs() < 1e-9, "{theirs:?} {mine:?}: {found}");
-        }
-    }
-
     /// This session found no file and adopted the old fields; the synced file came before its save.
     #[test]
     fn a_history_that_arrives_late_is_kept() {
@@ -798,6 +666,9 @@ mod tests {
         change(&mut real, 7, 0.8);
         real.mirrored = pct(0.9);
         real.carryover.insert(2026, computed(3.0, 12.5));
+        let mut days = DaysPerYear::constant(20);
+        days.enter(2026, 27, None);
+        real.vacation_days_per_year = Some(days);
 
         let adopted = |vacation_days| ComputedCarryover {
             adopted: true,
@@ -807,6 +678,7 @@ mod tests {
         mine.pensum.initial = pct(0.8);
         mine.mirrored = pct(0.8);
         mine.carryover = BTreeMap::from([(2025, adopted(1.5)), (2026, adopted(3.75))]);
+        mine.vacation_days_per_year = Some(DaysPerYear::constant(25));
         change(&mut mine, 10, 0.6);
 
         let mut expected = real.clone();
@@ -827,33 +699,6 @@ mod tests {
         assert_eq!(*loaded(dir.path()), of(expected));
     }
 
-    /// What was adopted became stale in the save in which the synced file came.
-    #[test]
-    fn a_history_that_arrives_with_a_stale_result_keeps_its_figure_and_is_stale() {
-        let person = |vacation_days, stale| {
-            let result = ComputedCarryover {
-                stale,
-                ..computed(vacation_days, 1.0)
-            };
-            PersonPensum {
-                carryover: BTreeMap::from([(2026, result)]),
-                ..full_time()
-            }
-        };
-        let of = |person| PensumHistory {
-            own: Some(person),
-            members: BTreeMap::new(),
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let mut history = load(dir.path()).0;
-        Tracked::from(of(person(3.0, false)))
-            .save(dir.path())
-            .unwrap();
-        history.own = Some(person(1.5, true));
-        history.save(dir.path()).unwrap();
-        assert_eq!(*loaded(dir.path()), of(person(3.0, true)));
-    }
-
     /// Test versions wrote what is due and what it was calculated with beside the results.
     #[test]
     fn a_history_with_the_fields_of_a_test_version_loads() {
@@ -862,7 +707,7 @@ mod tests {
             dir.path(),
             r#"{"own": {"initial": 1.0, "mirrored": 1.0, "recalculate_from": 2024,
                 "computed_for": {"first_work_day": "2021-01-01", "weekly_hours": 41.0},
-                "carryover": {"2025": {"vacation_days": 3.0, "overtime_hours": 12.5}}},
+                "carryover": {"2025": {"vacation_days": 3.0, "overtime_hours": 12.5, "stale": true}}},
               "members": {}}"#,
         );
         let mut expected = full_time();

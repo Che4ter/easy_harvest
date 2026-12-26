@@ -3,6 +3,7 @@
 use super::extra_vacation::{act, count, error, fill_and_save, in_file};
 use super::other_computer::{MOMENTS, two_computers};
 use super::*;
+use crate::app::AccountRequest;
 use crate::app::drawn::{button_of, texts_in};
 
 /// The settings with the card of Sam, who started on 1 July 2024.
@@ -24,21 +25,12 @@ fn days_of_a_coming_year_are_in_their_list_and_nowhere_else() {
     let dir = old_folder();
     let mut app = card(dir.path());
     let team = read(dir.path(), "team_settings.json");
-    assert_eq!(enter(&mut app, "2027", "5", "gift"), 0, "no job");
+    enter(&mut app, "2027", "5", "gift");
     assert_eq!(in_file(dir.path(), SAM, 2027), [(0, 5.0, "gift".into())]);
     assert_eq!(in_file(dir.path(), Person::Own, 2027), []);
     assert_eq!(read(dir.path(), "team_settings.json"), team);
     let totals = [SAM, Person::Own].map(|who| app.vacation_entitlement(who, 2027));
     assert_eq!(totals, [Some(25.0), Some(25.0)], "20 + 5, and 25");
-}
-
-#[test]
-fn days_of_a_past_year_calculate_the_years_after_it() {
-    let dir = old_folder();
-    let mut app = card(dir.path());
-    assert_eq!(enter(&mut app, "2024", "5", "cake"), 1);
-    assert!(app.is_carryover_updating(SAM));
-    assert!(!app.is_carryover_updating(Person::Own));
 }
 
 #[test]
@@ -164,31 +156,18 @@ fn the_list_goes_with_the_member() {
     assert_eq!(in_file(dir.path(), SAM, 2027), []);
 }
 
-/// Two computers on which no year is left to calculate.
-fn calculated_on_both() -> (tempfile::TempDir, EasyHarvest, EasyHarvest) {
-    let (dir, mut here, mut there) = two_computers();
-    for app in [&mut here, &mut there] {
-        for who in [Person::Own, SAM] {
-            calculate(app, who, &[2025]);
-        }
-    }
-    (dir, here, there)
-}
-
 /// Added on the other computer, for the member and for the user.
 #[test]
 fn days_added_there_count_here_at_each_moment() {
     for (moment, follow) in MOMENTS {
         for year in [2025, 2024] {
-            let (_dir, mut here, mut there) = calculated_on_both();
+            let (_dir, mut here, mut there) = two_computers();
             enter(&mut there, &year.to_string(), "5", "cake");
             follow(&mut here);
             let extra = here.year_inputs(SAM, year).unwrap().extra_days;
             assert_eq!(extra, 5.0, "{moment} {year}");
             let own = here.year_inputs(Person::Own, year).unwrap().extra_days;
             assert_eq!(own, 0.0, "{moment} {year}");
-            let is_past = year == 2024;
-            assert_eq!(here.is_carryover_updating(SAM), is_past, "{moment}");
         }
     }
 }
@@ -196,20 +175,17 @@ fn days_added_there_count_here_at_each_moment() {
 #[test]
 fn days_of_the_user_added_there_are_in_the_summary_here_at_each_moment() {
     for (moment, follow) in MOMENTS {
-        let (_dir, mut here, mut there) = calculated_on_both();
-        for app in [&mut here, &mut there] {
-            app.vacation.year = 2025;
-        }
-        here.recompute_vacation_summary();
+        let (_dir, mut here, mut there) = two_computers();
+        here.vacation.year = 2025;
         for (year, extra) in [(2025, 5.0), (2024, 5.0)] {
             there.vacation.year = year;
             drop(act(&mut there, ExtraVacationMsg::Open(Person::Own)));
             fill_and_save(&mut there, "5", "cake");
             follow(&mut here);
-            let summary = here.vacation.summary.as_ref().unwrap();
+            here.account_requests.reads.stop(AccountRequest::Vacation);
+            here.vacation.is_loaded = true;
+            let summary = shown_vacation(&here).unwrap();
             assert_eq!(summary.extra_days, extra, "{moment} {year}");
-            let is_updating = here.is_carryover_updating(Person::Own);
-            assert_eq!(is_updating, year == 2024, "{moment} {year}");
         }
     }
 }

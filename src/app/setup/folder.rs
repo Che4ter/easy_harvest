@@ -186,7 +186,7 @@ impl EasyHarvest {
         let found = look.settings;
         let connection = found.map_or_else(Task::none, |found| self.take_over_folder(found));
         self.use_history(look.history);
-        self.setup.adjustments = self.use_adjustments(look.adjustments);
+        self.overtime_adjustments = look.adjustments;
         self.tell_other_pensum(shown);
         if is_loading {
             self.show_folder_page();
@@ -289,7 +289,7 @@ impl EasyHarvest {
         self.fill_work();
         let taken_over = look.settings.map(|found| self.take_over_folder(found));
         self.use_history(look.history);
-        self.setup.adjustments = self.use_adjustments(look.adjustments);
+        self.overtime_adjustments = look.adjustments;
         if self.setup.reason == SetupReason::First {
             self.open_work_page();
         }

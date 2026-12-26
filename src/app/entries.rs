@@ -383,8 +383,10 @@ impl EasyHarvest {
             self.apply_booking_to_budgets(old.as_ref(), None);
             self.entries.retain(|e| e.id != id);
         }
-        let follow = date.map_or_else(Task::none, |date| self.follow_own_booking(date));
-        Task::batch([look, follow])
+        if let Some(date) = date {
+            self.follow_own_booking(date);
+        }
+        look
     }
 
     /// Asks Harvest to restart the entry's timer, once until it has answered.
@@ -423,14 +425,14 @@ impl EasyHarvest {
         let Some(updated) = self.take_own_answer(Topic::TimerStart(id), what, result) else {
             return look;
         };
-        let stopped = self.stop_other_timers();
+        self.stop_other_timers();
         // The user may have moved to another day while the request was in flight.
         if updated.spent_date == self.current_date.iso()
             && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
         {
             *e = updated;
         }
-        stopped
+        look
     }
 
     /// Stores the stopped entry; ignores responses for another date.
@@ -447,8 +449,10 @@ impl EasyHarvest {
         {
             *e = updated;
         }
-        let follow = date.map_or_else(Task::none, |date| self.follow_own_booking(date));
-        Task::batch([look, follow])
+        if let Some(date) = date {
+            self.follow_own_booking(date);
+        }
+        look
     }
 
     /// Fills the hours input with the gap between the work-day timer and the booked hours.

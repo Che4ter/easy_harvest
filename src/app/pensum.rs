@@ -4,21 +4,11 @@
 pub(crate) use adopt::PensumState;
 pub(super) use adopt::{FoundHistory, old_percentage};
 use adopt::{HistoryProblem, adopt_missing, constant};
-#[cfg(test)]
-pub(super) use due::Inputs;
-#[cfg(test)]
-pub(super) use due::stale_from;
-pub(super) use due::{
-    AdjustmentsFile, JustRead, OtherFiles, old_carryover, remove_before_start, stale_after,
-    start_over, typed_years, typed_years_of,
-};
-use due::{complete_notes, follow_changed_pensum, restore_typed};
 pub(crate) use extra_vacation::ExtraVacationForm;
 pub(crate) use extra_vacation::ExtraVacationMsg;
 pub(crate) use form::{ListEntry, PensumFormError, Row};
 pub(crate) use form::{ListedPensum, PensumEffect, PensumForm};
 use old_fields::{changed_outside, old_share};
-pub(super) use other_computers::Arrived;
 pub(super) use take_back::HistoryBefore;
 
 use super::profile::percentage_text;
@@ -31,7 +21,6 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store::{StoreError, Tracked};
 
 mod adopt;
-mod due;
 mod extra_vacation;
 mod form;
 mod old_fields;
@@ -193,11 +182,17 @@ impl EasyHarvest {
         self.work_hours(who).pensum.at(self.now.date())
     }
 
-    /// The one way the history changes: adds who is missing, applies `change` and saves. Results
-    /// after a year with another pensum are stale then; the caller starts the calculation. The old
+    /// The next change of the history is one the user makes; any other is the app's own.
+    pub(super) fn by_user(&mut self) -> &mut Self {
+        self.pensum.next_change = Changer::User;
+        self
+    }
+
+    /// The one way the history changes: adds who is missing, applies `change` and saves. The old
     /// percentages follow at once in memory, except where something else changed them; the caller
     /// goes on with [`Self::update_old_fields`]. The entry of somebody who is not in the team stays
-    /// as it is: the team file with them may still be on its way.
+    /// as it is: the team file with them may still be on its way. Returns what
+    /// [`Self::take_back`] needs when a second file cannot be saved.
     ///
     /// # Errors
     ///
@@ -208,26 +203,6 @@ impl EasyHarvest {
     pub(super) fn change_history(
         &mut self,
         change: impl FnOnce(&mut PensumHistory),
-    ) -> Result<(), HistorySaveError> {
-        self.change_history_with_files(|history, _| change(history))
-            .map(|_| ())
-    }
-
-    /// The next change of the history is one the user makes; any other is the app's own.
-    pub(super) fn by_user(&mut self) -> &mut Self {
-        self.pensum.next_change = Changer::User;
-        self
-    }
-
-    /// [`Self::change_history`] with a `change` that needs the other files as they are in memory.
-    /// Returns what [`Self::take_back`] needs when a second file cannot be saved.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::change_history`].
-    pub(super) fn change_history_with_files(
-        &mut self,
-        change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
     ) -> Result<HistoryBefore, HistorySaveError> {
         let changer = std::mem::take(&mut self.pensum.next_change);
         self.pensum.last_change = changer;
@@ -254,7 +229,7 @@ impl EasyHarvest {
     /// The history as [`Self::change_history`] saves it, and whose old percentage follows it.
     fn changed_history(
         &mut self,
-        change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
+        change: impl FnOnce(&mut PensumHistory),
     ) -> Result<(Tracked<PensumHistory>, Vec<Person>), HistorySaveError> {
         let history = match &self.pensum.history {
             Ok(history) => history,
@@ -267,20 +242,9 @@ impl EasyHarvest {
             let own_before = self.pensum.own_before.as_ref();
             adopt_missing(&mut next, own_before, &self.settings, &self.team_settings);
         }
-        let adopted = next.clone();
-        change(&mut next, self.other_files());
+        change(&mut next);
         let mut followers = Vec::new();
         for who in everyone(&next) {
-            if is_known {
-                restore_typed(&mut next, who, self.other_files());
-            }
-            if let (Some(before), Some(person), Some((current, old))) = (
-                entry(&adopted, who),
-                entry_mut(&mut next, who),
-                old_carryover(who, &self.settings, &self.team_settings),
-            ) {
-                follow_changed_pensum(person, &before.pensum, current.first_work_day, old);
-            }
             let share = old_share(who, &mut self.settings, &mut self.team_settings);
             let (Some(share), Some(person)) = (share, entry_mut(&mut next, who)) else {
                 continue;
@@ -296,32 +260,6 @@ impl EasyHarvest {
         Ok((next, followers))
     }
 
-    /// Calls `read` on the app as it would be with other settings and another history, and puts
-    /// both back; `None` while the history cannot be used. `read` changes them only in memory, the
-    /// history with [`Self::change_history_in_memory`].
-    pub(super) fn try_out<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
-        let history = self.pensum.history.as_ref().ok()?.clone();
-        let settings = self.settings.clone();
-        let was_known = self.pensum.set_settings_known(true);
-        let was_read = self.pensum.read;
-        let result = read(self);
-        self.pensum.read = was_read;
-        self.pensum.set_settings_known(was_known);
-        self.settings = settings;
-        self.pensum.history = Ok(history);
-        result
-    }
-
-    /// [`Self::change_history`] without a save, for [`Self::try_out`].
-    pub(super) fn change_history_in_memory(
-        &mut self,
-        change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>),
-    ) {
-        if let Ok((next, _)) = self.changed_history(change) {
-            self.pensum.history = Ok(next);
-        }
-    }
-
     /// [`Self::change_history`]; an error is added to the error banner. Returns whether the
     /// change was saved.
     pub(super) fn change_history_or_warn(
@@ -330,15 +268,6 @@ impl EasyHarvest {
     ) -> bool {
         let saved = self.change_history(change);
         self.warn_history_not_saved(saved).is_some()
-    }
-
-    pub(super) fn other_files(&self) -> OtherFiles<'_> {
-        OtherFiles {
-            settings: &self.settings,
-            team: &self.team_settings,
-            adjustments: &self.overtime_adjustments,
-            read: self.pensum.read,
-        }
     }
 
     /// Adds an error to the error banner; returns what was saved.
@@ -360,16 +289,12 @@ impl EasyHarvest {
         None
     }
 
-    /// Adds who is missing in the history, applies `change` and makes the old fields follow: for
-    /// each load and each new day. Writes no file when nothing changed.
+    /// Adds who is missing in the history and makes the old percentages follow: for each load and each
+    /// new day. Writes no file when nothing changed.
     ///
     /// Synchronous in `update`: named exception to RSUI-08, as every save of a changed store.
-    fn bring_pensum_up_to_date(&mut self, change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>)) {
-        if !self.has_usable_history() {
-            return;
-        }
-        let saved = self.change_history_with_files(change);
-        if self.warn_history_not_saved(saved).is_some() {
+    fn bring_pensum_up_to_date(&mut self) {
+        if self.has_usable_history() && self.change_history_or_warn(|_| {}) {
             self.copy_pensum_to_old_fields();
         }
     }
@@ -383,13 +308,6 @@ impl EasyHarvest {
     pub(super) fn reload_history(&mut self) {
         self.load_pensum_state();
         self.start_with_loaded_history();
-    }
-
-    /// Reads the history from the data folder without comparing its carryovers with the settings:
-    /// those were read earlier and may be older.
-    pub(super) fn load_history_uncompared(&mut self) {
-        self.load_pensum_state();
-        self.use_loaded_history(|_, _| {});
     }
 
     /// Reads the history from a folder that had no settings and got the current ones. Its own
@@ -419,32 +337,12 @@ impl EasyHarvest {
         }
     }
 
-    /// Uses the history loaded together with the settings and the team.
-    ///
-    /// Only for settings and a team that were just read: with older ones in memory the results of
-    /// another computer would look outdated.
+    /// Uses the history just loaded, or says that it cannot be used.
     pub(super) fn start_with_loaded_history(&mut self) {
-        self.pensum.read = JustRead {
-            settings: true,
-            team: true,
-            // Read once more, because that says how the file was found.
-            adjustments: self.take_over_own_adjustments(),
-        };
-        let is_known = self.pensum.settings_known;
-        self.use_loaded_history(|history, files| {
-            for who in everyone(history).into_iter().filter(|_| is_known) {
-                remove_before_start(history, who, files);
-                complete_notes(history, who, files);
-            }
-        });
-    }
-
-    /// Uses the history just loaded with `change`, or says that it cannot be used.
-    fn use_loaded_history(&mut self, change: impl FnOnce(&mut PensumHistory, OtherFiles<'_>)) {
         if let Some(banner) = self.pensum.banner() {
             self.notices.add(Topic::History, banner);
         }
-        self.bring_pensum_up_to_date(change);
+        self.bring_pensum_up_to_date();
         self.fill_profile_form();
     }
 
@@ -473,17 +371,17 @@ impl EasyHarvest {
                 let typed = self.unsaved_profile();
                 let shown = self.shown_pensum();
                 let gone = std::mem::take(&mut self.pensum.gone);
-                self.load_history_uncompared();
+                self.reload_history();
                 self.remove_entries_of(gone);
                 self.keep_unsaved_profile(typed);
                 self.tell_other_pensum(shown);
-                return self.show_with_history();
+                self.recompute_expected_hours();
             }
             PensumMsg::StartNew => {
                 self.clear_history_banner();
                 self.close_delete_question(Person::Own, ListEntry::MissingHistory);
                 self.start_new_history();
-                return self.show_with_history();
+                self.recompute_expected_hours();
             }
             PensumMsg::IgnoreOutside(who) => self.ignore_outside(who),
             PensumMsg::BookingsRead(who, number, found) => {
@@ -531,18 +429,7 @@ impl EasyHarvest {
         }
         self.pensum.history = Ok(history);
         self.pensum.in_file = true;
-        self.use_loaded_history(|_, _| {});
-    }
-
-    /// Shows the figures again after the history was loaded, and starts the calculations that
-    /// waited for it. The other pages load when they are opened.
-    fn show_with_history(&mut self) -> Task<Message> {
-        self.recompute_expected_hours();
-        self.recompute_vacation_summary();
-        if !self.has_usable_history() || self.harvest_user_id.is_none() {
-            return Task::none();
-        }
-        self.start_carryover_jobs()
+        self.start_with_loaded_history();
     }
 
     /// Starts the history of a member who is about to be added, also when an earlier one with
@@ -557,7 +444,7 @@ impl EasyHarvest {
         if let Err(e) = self.take_over_history() {
             tracing::warn!(error = %e, "could not read the pensum history again");
         }
-        let saved = self.by_user().change_history_with_files(|history, _| {
+        let saved = self.by_user().change_history(|history| {
             history.members.insert(id, constant(start));
         });
         self.warn_history_not_saved(saved)

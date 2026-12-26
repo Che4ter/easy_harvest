@@ -8,16 +8,16 @@ use iced::{Alignment, Color, Element, Length};
 use super::amount::balance_color;
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
-    Ground, accent_chip_style, amount, caption, card, error_line, field_label, inner_row, input,
-    outline_btn, primary_btn, section_heading, small_btn,
+    DELETE_CHIP_WIDTH, Ground, accent_chip_style, amount, caption, card, error_line, field_label,
+    inner_row, input, muted, outline_btn, primary_btn, section_heading, small_btn,
 };
-use super::pensum_view;
 use super::theme::{
     ACCENT, DANGER, FORM_FIELD_GAP, ITEM_GAP, LINE_GAP, LIST_ROW_SPACING, SECTION_GAP, SMALL_GAP,
     SURFACE, TEXT_MUTED, TEXT_PRIMARY, WARNING,
 };
-use crate::app::{EasyHarvest, ListEntry, Message, Person, SettingsMsg, SetupMsg};
-use easy_harvest_core::holidays::YearCarryover;
+use crate::app::{
+    CarryoverRow, EasyHarvest, ListEntry, Load, Message, Person, SettingsMsg, SetupMsg,
+};
 
 /// Enough for four digits and the padding.
 const YEAR_WIDTH: f32 = 72.0;
@@ -37,15 +37,7 @@ const VACATION_WIDTH: f32 = 157.0;
 const EDIT_WIDTH: f32 = 40.0;
 
 pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
-    let newest_first = state.settings.carryover.iter().rev();
-    let rows: Vec<Element<Message>> = newest_first
-        .map(|(&year, entry)| carryover_row(state, year, entry))
-        .collect();
-    let list: Element<Message> = if rows.is_empty() {
-        caption("No carryover entries yet.").into()
-    } else {
-        column(rows).spacing(LIST_ROW_SPACING).into()
-    };
+    let list = carryover_list(state, Person::Own, |row| carryover_row(state, row));
     let error = state.settings_form.carryover_error.as_ref();
     // The notes come and go: in one part with what is around them, so that the form keeps its
     // place.
@@ -54,7 +46,6 @@ pub(super) fn carryover_section(state: &EasyHarvest) -> Element<'_, Message> {
             "What a year leaves goes into the next one. The app calculates it. \
              Do you have an official figure? Enter it here, then it counts.",
         ),
-        pensum_view::carryover_note(state, Person::Own),
         empty_years_note(state, Person::Own),
         list,
     ]
@@ -88,33 +79,63 @@ pub(crate) fn empty_years_note(
     Some(column![note, count].spacing(ITEM_GAP).into())
 }
 
-/// Red for vacation days that are owed.
-pub(super) fn carried_vacation_color(
+/// What stands in the place of a balance until the earlier years are there.
+pub(crate) const LOADING_YEARS: &str = "Loading earlier years…";
+
+/// What stands there when they did not come. `refresh` asks for them again.
+pub(crate) fn years_missing<'a>(refresh: Message, ground: Ground) -> Element<'a, Message> {
+    row![
+        muted("Earlier years are missing"),
+        outline_btn("Refresh", ground).on_press(refresh),
+    ]
+    .spacing(ITEM_GAP)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The years of `who`, each as `show` draws it, or why there are none.
+pub(super) fn carryover_list<'a>(
     state: &EasyHarvest,
     who: Person,
-    year: i32,
-    entry: &YearCarryover,
-) -> Color {
-    let days = state.carried_vacation(who, year, entry);
-    if is_negative(days.unwrap_or(entry.holiday_hours), Decimals::Two) {
+    show: impl Fn(&CarryoverRow) -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let Some(rows) = state.carryover_rows(who) else {
+        return caption(state.history_notice().unwrap_or_default()).into();
+    };
+    if rows.is_empty() {
+        return caption("No carryover entries yet.").into();
+    }
+    column(rows.iter().map(show))
+        .spacing(LIST_ROW_SPACING)
+        .into()
+}
+
+/// The vacation, as `vacation_text` writes its days, and the overtime of `row` for reading, each
+/// with its colour: red for what is owed.
+pub(super) fn carried_texts(
+    row: &CarryoverRow,
+    vacation_text: impl FnOnce(f64) -> String,
+) -> [(String, Color); 2] {
+    let without = |text: &str| [(text.to_owned(), TEXT_MUTED), (text.to_owned(), TEXT_MUTED)];
+    let start = match &row.start {
+        Load::Loaded(start) => start,
+        Load::Loading | Load::LoadingYears => return without("…"),
+        Load::NotLoaded | Load::YearsMissing => return without("not loaded"),
+    };
+    let vacation_color = if is_negative(start.vacation_days, Decimals::Two) {
         DANGER
     } else {
         TEXT_PRIMARY
-    }
+    };
+    let overtime = format!("{}h", signed(start.overtime_hours, Decimals::Two));
+    [
+        (vacation_text(start.vacation_days), vacation_color),
+        (overtime, balance_color(start.overtime_hours, Decimals::Two)),
+    ]
 }
 
-fn carryover_row<'a>(
-    state: &EasyHarvest,
-    year: i32,
-    entry: &YearCarryover,
-) -> Element<'a, Message> {
-    let deletion = Deletion::new(
-        state.delete_question(),
-        Person::Own,
-        ListEntry::Carryover(year),
-        DeleteButton::Chip,
-        Message::Settings(SettingsMsg::CarryoverDelete(year)),
-    );
+fn carryover_row<'a>(state: &EasyHarvest, row: &CarryoverRow) -> Element<'a, Message> {
+    let year = row.year;
     // The year before leaves it, this one starts with it.
     let years = amount(format!("{} → {}", year - 1, year), ACCENT);
     let year_chip =
@@ -126,10 +147,8 @@ fn carryover_row<'a>(
         let content = field_label(content).color(color);
         row![caption(label).width(LABEL_WIDTH), content].spacing(SMALL_GAP)
     };
-    let vacation = state.carried_vacation_text(Person::Own, year, entry);
-    let overtime = format!("{}h", signed(entry.overtime_hours, Decimals::Two));
-    let color = balance_color(entry.overtime_hours, Decimals::Two);
-    let vacation_color = carried_vacation_color(state, Person::Own, year, entry);
+    let days = |days| state.vacation_text(Person::Own, days);
+    let [(vacation, vacation_color), (overtime, color)] = carried_texts(row, days);
     // On two lines where they do not fit on one.
     let values = row![
         column![
@@ -141,13 +160,21 @@ fn carryover_row<'a>(
     .spacing(ITEM_GAP)
     .wrap()
     .vertical_spacing(LINE_GAP);
-    let is_typed = entry.is_user_defined || state.is_typed_carryover(Person::Own, year);
-    let typed = is_typed.then(|| caption("entered by you"));
-    let edit = entry.is_user_defined.then(|| {
-        // The days are not known while the history cannot be used.
+    let typed = row.is_typed.then(|| caption("entered by you"));
+    let edit = row.is_typed.then(|| {
         let edit = Message::Settings(SettingsMsg::CarryoverEdit(year));
-        small_btn("Edit", TEXT_MUTED).on_press_maybe(state.has_usable_history().then_some(edit))
+        small_btn("Edit", TEXT_MUTED).on_press(edit)
     });
+    let deletion = row.is_figure.then(|| {
+        Deletion::new(
+            state.delete_question(),
+            Person::Own,
+            ListEntry::Carryover(year),
+            DeleteButton::Chip,
+            Message::Settings(SettingsMsg::CarryoverDelete(year)),
+        )
+    });
+    let delete = container(deletion.as_ref().map(Deletion::button)).width(DELETE_CHIP_WIDTH);
     let row = row![
         year_chip,
         Space::new().width(ITEM_GAP),
@@ -155,10 +182,14 @@ fn carryover_row<'a>(
         Space::new().width(SMALL_GAP),
         container(edit).width(EDIT_WIDTH),
         Space::new().width(SMALL_GAP),
-        deletion.button(),
+        delete,
     ]
     .align_y(Alignment::Center);
-    inner_row(deletion.over(row, SURFACE)).into()
+    let row = match deletion {
+        Some(deletion) => deletion.over(row, SURFACE),
+        None => row.into(),
+    };
+    inner_row(row).into()
 }
 
 fn form(state: &EasyHarvest) -> Element<'_, Message> {

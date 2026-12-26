@@ -526,7 +526,7 @@ fn the_overtime_of_the_old_folder_is_forgotten_with_it() {
     let mut app = connected(&old, NOBODY);
     app.settings.account_id = "1".into();
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Stats))));
-    overtime_arrives(&mut app, crate::app::tests::zero_year());
+    overtime_arrives(&mut app, &[]);
     let typed = ["10.01.2025", "2", "cake"];
     type_adjustment(&mut app, crate::app::Person::Own, typed);
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));

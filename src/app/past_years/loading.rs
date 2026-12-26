@@ -1,10 +1,10 @@
 //! Which past years are asked for, when, and what comes of it.
 
-use super::{BTreeMap, BookedHours, PastYearsMsg, RangeInclusive, YearsState};
+use super::{BTreeMap, BookedHours, PastYearsMsg, RangeInclusive};
 use crate::app::account::{AccountRequest, Wait};
 use crate::app::tasks::load_bookings;
-use crate::app::{EasyHarvest, Message, Person, Task, Topic, report};
-use easy_harvest_core::carryover::{Facts, YearStarts, needed_years, year_starts};
+use crate::app::{EasyHarvest, Message, Page, Person, Task, Topic, report};
+use easy_harvest_core::carryover::needed_years;
 
 const fn is_for_past_years(kind: AccountRequest) -> bool {
     matches!(kind, AccountRequest::PastYears(_))
@@ -25,13 +25,6 @@ impl EasyHarvest {
     /// again, unless a request for them runs or the next try after an error has to wait. It does
     /// not matter why they are missing. The members come after the user and one after the other:
     /// Harvest allows 100 requests in 15 seconds.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the end of each update calls it with the calculated balance"
-        )
-    )]
     pub(in crate::app) fn load_missing_years(&mut self) -> Task<Message> {
         let past_years = &self.account_requests.past_years;
         let mut missing = self.needed_years();
@@ -60,12 +53,15 @@ impl EasyHarvest {
         Task::batch(tasks)
     }
 
-    /// The past years that the user and, in team lead mode, the members need. Nobody without one.
+    /// The past years that the user and the members need. Nobody without one. The mode can go off
+    /// while members are shown, here or on another computer: then those who are shown need theirs.
     fn needed_years(&self) -> Vec<(Person, RangeInclusive<i32>)> {
+        let is_team_shown = self.settings.team_lead_mode || self.page == Page::Team;
+        let shown = self.shown_person();
         let members = self.team_settings.members.iter();
         let members = members
-            .filter(|_| self.settings.team_lead_mode)
-            .map(|member| Person::Member(member.harvest_user_id));
+            .map(|member| Person::Member(member.harvest_user_id))
+            .filter(|&who| is_team_shown || who == shown);
         std::iter::once(Person::Own)
             .chain(members)
             .filter_map(|who| Some((who, self.needed_years_of(who)?)))
@@ -168,6 +164,35 @@ impl EasyHarvest {
         }
     }
 
+    /// `page` is opened, which has emptied the banner: says again what did not come of the years that
+    /// it needs. Also when those of an earlier answer count until then.
+    pub(in crate::app) fn say_missing_years_again(&mut self, page: &Page) {
+        let shown = self.shown_person();
+        let needs = |who| match page {
+            Page::Stats | Page::Vacation => who == shown,
+            Page::Team => who != Person::Own,
+            Page::Settings => who == Person::Own || self.settings.team_lead_mode,
+            _ => false,
+        };
+        let past_years = &self.account_requests.past_years;
+        let failed = past_years.people.iter();
+        let failed = failed.filter(|(who, person)| person.failure.is_some() && needs(**who));
+        let (own, members): (Vec<_>, Vec<_>) = failed.partition(|(who, _)| **who == Person::Own);
+        let own = own.first().and_then(|(_, person)| person.failure.as_ref());
+        let own = own.map(|failure| {
+            (
+                Topic::OwnPastYears,
+                FAILED.to_owned(),
+                failure.cause.clone(),
+            )
+        });
+        let of_members = self.failed_members().filter(|_| !members.is_empty());
+        let of_members = of_members.map(|(what, cause)| (Topic::TeamPastYears, what, cause));
+        for (topic, what, cause) in [own, of_members].into_iter().flatten() {
+            self.note_repeated(topic, &what, &Err::<(), _>(cause));
+        }
+    }
+
     /// How the line about the members whose years failed begins, and the last cause; `None` without
     /// such a member.
     fn failed_members(&self) -> Option<(String, String)> {
@@ -241,29 +266,8 @@ impl EasyHarvest {
         self.account_requests.past_years.booked(who)
     }
 
-    /// What can be said about the start of `year`: it is known exactly when [`year_starts`] gives
-    /// one.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the pages use it with the calculated balance")
-    )]
-    pub(crate) fn years_state(&self, who: Person, year: i32) -> YearsState {
-        let starts = self.year_starts_of(who);
-        if starts.is_some_and(|starts| starts.start_of(year).is_some()) {
-            return YearsState::Known;
-        }
-        match self.needed_years_of(who) {
-            Some(years) if self.is_coming(who, &years) => YearsState::Loading,
-            _ => YearsState::Failed,
-        }
-    }
-
     /// How many of the members whose past years are needed have them, and how many there are;
     /// `None` when no more are on their way.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the pages use it with the calculated balance")
-    )]
     pub(crate) fn years_progress(&self) -> Option<(usize, usize)> {
         let mut members = self.needed_years();
         members.retain(|(who, _)| *who != Person::Own);
@@ -278,6 +282,13 @@ impl EasyHarvest {
         is_any_coming.then_some((wanted - members.len(), wanted))
     }
 
+    /// Whether the past years of `who` that are not loaded are still to come.
+    pub(in crate::app) fn are_years_coming(&self, who: Person) -> bool {
+        let needed = self.needed_years().into_iter();
+        let mut of_person = needed.filter(|(person, _)| *person == who);
+        of_person.any(|(_, years)| self.is_coming(who, &years))
+    }
+
     /// Whether `years` are on their way or have their turn soon: not after an error, whatever is
     /// tried later.
     fn is_coming(&self, who: Person, years: &RangeInclusive<i32>) -> bool {
@@ -286,28 +297,5 @@ impl EasyHarvest {
         let past_years = &self.account_requests.past_years;
         self.is_running(AccountRequest::PastYears(who))
             || (can_ask && !past_years.has_failed(who, years))
-    }
-
-    /// What each year of `who` starts with, up to this one; `None` while the facts are not known.
-    fn year_starts_of(&self, who: Person) -> Option<YearStarts> {
-        let this_year = self.now.date().year();
-        self.with_facts(who, |facts| year_starts(facts, self.booked(who), this_year))
-    }
-
-    /// `None` while the facts of `who` are not known.
-    fn with_facts<T>(&self, who: Person, read: impl FnOnce(&Facts<'_>) -> T) -> Option<T> {
-        let employment = self.employment_of(who)?;
-        let adjustments = match who {
-            Person::Own => &*self.overtime_adjustments,
-            Person::Member(id) => &self.team_settings.member(id)?.overtime_adjustments,
-        };
-        let years = adjustments.years.keys();
-        let adjustments = years.map(|&year| (year, adjustments.adjustments_total(year)));
-        Some(read(&Facts {
-            employment: &employment,
-            weekly_hours: self.settings.total_weekly_hours,
-            vacation_tasks: self.vacation_tasks(who)?,
-            adjustments: &adjustments.collect(),
-        }))
     }
 }

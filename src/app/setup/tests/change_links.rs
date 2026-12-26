@@ -25,7 +25,7 @@ async fn last_page() -> (Computer, EasyHarvest) {
 }
 
 fn overtime(app: &EasyHarvest) -> f64 {
-    match &app.setup.preview {
+    match app.preview() {
         Preview::Known(balance) => (balance.overtime * 100.0).round() / 100.0,
         other => panic!("no balance: {other:?}"),
     }

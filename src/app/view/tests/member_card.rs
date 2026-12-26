@@ -105,9 +105,6 @@ async fn the_text_is_only_there_while_nothing_is_carried_into_this_year() {
                 vacation_days: days,
                 overtime_hours: 0.0,
                 adopted: true,
-                vacation_days_per_year: None,
-                stale: false,
-                calculated_with: None,
             };
             wheatley.carryover = [(into, result)].into();
         })

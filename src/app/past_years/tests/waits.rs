@@ -20,11 +20,28 @@ async fn after_an_error_the_next_try_waits() {
         tick_after(&mut app, minutes);
         load(&mut app).await;
         tries.push((minutes, log.all().len() - before));
-        assert_eq!(app.years_state(OWN, 2026), YearsState::Failed);
+        assert_eq!(state(&app, OWN, 2026), Load::YearsMissing);
         assert_eq!(lines(&app).len(), 1, "{:?}", lines(&app));
     }
     let expected = [(4, 0), (5, 1), (64, 0), (65, 1), (124, 0), (125, 1)];
     assert_eq!(tries, expected);
+}
+
+/// Else the wait would last as long as the clock was wrong.
+#[tokio::test]
+async fn a_clock_that_was_set_back_ends_the_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = stub(|_, _| (500, String::new()));
+    let mut app = app_since(dir.path(), &url, since_2022());
+    tick_after(&mut app, 180);
+    load(&mut app).await;
+    let mut requests = vec![log.all().len()];
+    for minutes in [181, 0, 1] {
+        tick_after(&mut app, minutes);
+        load(&mut app).await;
+        requests.push(log.all().len());
+    }
+    assert_eq!(requests, [1, 1, 2, 2]);
 }
 
 /// The first message of a day often comes from a computer that wakes up.
@@ -41,7 +58,7 @@ async fn a_new_day_without_a_network_keeps_the_bookings_of_yesterday() {
         tick(&mut app, next_day, 7, minute);
         load(&mut app).await;
         requests.push(log.all().len());
-        assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+        assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
         assert_eq!(hours_in(&app, OWN, 2025), 8.0);
         assert_eq!(lines(&app).len(), 1, "{:?}", lines(&app));
     }
@@ -63,9 +80,9 @@ async fn a_late_booking_whose_answer_fails_is_read_later() {
     let mut app = app_since(dir.path(), &url, since_2022());
     load(&mut app).await;
     is_down.store(true, Ordering::Relaxed);
-    drop(app.follow_own_booking(d(2025, 3, 3)));
+    app.follow_own_booking(d(2025, 3, 3));
     load(&mut app).await;
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
     is_down.store(false, Ordering::Relaxed);
     load(&mut app).await;
     assert_eq!(log.all().len(), 2, "it waits");
@@ -85,12 +102,12 @@ async fn requests_after(who: Person, message: Message) -> [usize; 3] {
     lead(&mut app, vec![member(9, "Wheatley", start_of(WHEATLEY))]);
     load(&mut app).await;
     is_down.store(true, Ordering::Relaxed);
-    drop(app.update(message.clone()));
+    send(&mut app, message.clone());
     load(&mut app).await;
     let after_it = log.all().len();
     load(&mut app).await;
     let in_the_wait = log.all().len();
-    drop(app.update(message));
+    send(&mut app, message);
     load(&mut app).await;
     [after_it, in_the_wait, log.all().len()]
 }
@@ -135,7 +152,7 @@ async fn other_years_do_not_wait() {
     load(&mut app).await;
     let last = asked(&log).pop();
     assert_eq!(last, Some(span(1, "2022-01-01", "2025-12-31")));
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
     assert_eq!(lines(&app), NO_LINES);
 }
 
@@ -158,11 +175,11 @@ async fn a_closed_line_stays_closed_until_the_user_asks() {
     let (url, _) = stub(|_, _| (500, String::new()));
     let mut app = app_since(dir.path(), &url, since_2022());
     load(&mut app).await;
-    drop(app.update(Message::NoticeClosed(Notice::Errors)));
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
     tick_after(&mut app, 5);
     load(&mut app).await;
     assert_eq!(lines(&app), NO_LINES);
-    drop(app.update(Message::Stats(StatsMsg::Refresh)));
+    send(&mut app, Message::Stats(StatsMsg::Refresh));
     load(&mut app).await;
     assert_eq!(lines(&app).len(), 1);
 }

@@ -6,28 +6,28 @@
 //! history and, for the balance, the adjustments is read. The folder in the pointer file and the
 //! token are kept at once; the rest is asked again when the app ends in the middle.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_core::state::pensum_history::Carried;
 use easy_harvest_core::time::Date;
 use easy_harvest_store::token::{self, TokenLoad};
 
 use super::account::Wait;
 use super::off_thread::Kind;
-use super::pensum::AdjustmentsFile;
 use super::startup::StartupStores;
 use super::{
     AssignmentsLoad, BootstrapConfig, EasyHarvest, Message, Page, Task, WorkDayMsg,
     load_startup_stores,
 };
 use look::{GoOn, Look};
-use preview::PreviewInputs;
+use preview::BalanceLoad;
 
 pub(crate) use look::FolderState;
 pub(super) use look::unfinished;
+#[cfg(test)]
 pub(crate) use preview::Balance;
 pub(crate) use preview::Preview;
 #[cfg(test)]
@@ -107,17 +107,7 @@ pub(crate) struct SetupState {
     pub task: TaskChoice,
     pub task_search: String,
     pub start: StartForm,
-    pub preview: Preview,
-    /// What will count as left from before the start day: typed on page 4, or earlier in the
-    /// settings.
-    brought_along: Option<Carried>,
-    /// What is known of the file with the adjustments of the overtime.
-    adjustments: AdjustmentsFile,
-    /// The number of the last request for the balance; the answer of an earlier one is not used.
-    preview_gen: u64,
-    /// What that request is for; `None` when there is none.
-    previewed: Option<PreviewInputs>,
-    preview_requests: Option<iced::task::Handle>,
+    balance: BalanceLoad,
     pub error: Option<String>,
     /// What was found in the folder, as far as anybody has looked.
     pub folder: Option<FolderState>,
@@ -202,9 +192,9 @@ pub(crate) enum SetupMsg {
     OvertimeChanged(String),
     VacationChanged(String),
     StartDayChanged(String),
-    /// The balance, with the number of the request.
-    Previewed(u64, Result<Balance, String>),
-    /// The balance with this number takes long.
+    /// The bookings by year for the balance, with the number of the request.
+    Previewed(u64, Result<BTreeMap<i32, BookedHours>, String>),
+    /// The request with this number takes long.
     PreviewIsSlow(u64),
     /// Ask for the bookings again.
     TryPreview,

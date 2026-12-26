@@ -174,7 +174,7 @@ pub(super) fn balance(state: &EasyHarvest) -> Option<Element<'_, Message>> {
     if state.client.is_none() || !state.has_usable_history() {
         return None;
     }
-    Some(match &state.setup.preview {
+    Some(match &state.preview() {
         Preview::Loading => caption("Loading your bookings from Harvest…").into(),
         Preview::Slow => column![
             caption("Loading your bookings from Harvest…"),

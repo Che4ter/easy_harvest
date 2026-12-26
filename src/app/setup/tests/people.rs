@@ -1,13 +1,15 @@
 //! One walk through the whole setup for each kind of person, with messages only. What page 5 says
 //! has to be what the overtime and the vacation page show after "Start".
 
+use super::question::{CALCULATED, computer_with_bookings, on, write_old_folder};
 use super::*;
-use crate::app::harvest_stub::{shown_year, type_adjustment};
+use crate::app::harvest_stub::{shown_vacation, shown_year, type_adjustment};
 use crate::app::pensum::Row;
 use crate::app::pensum::tests::json;
 use crate::app::tasks::calculate_year;
 use crate::app::{AdjustmentMsg, ExtraVacationMsg, StatsMsg, VacationMsg};
 use easy_harvest_core::holidays::YearCarryover;
+use easy_harvest_core::state::pensum_history::Carried;
 
 const JANUARY: (i32, u32, u32) = (2027, 1, 4);
 
@@ -27,17 +29,18 @@ pub(super) async fn on_the_pages(app: &mut EasyHarvest) -> (f64, f64) {
     }
     assert_eq!(app.notices.text(), None);
     let balance = shown_year(app).unwrap().balance.total_balance;
-    let vacation = app.vacation.summary.as_ref().unwrap().days_remaining;
+    let vacation = shown_vacation(app).unwrap().days_remaining;
     let inputs = app.year_inputs(Person::Own, app.vacation.year).unwrap();
-    let (_, there) = calculate_year(&app.vacation.entries, &inputs, app.now.date());
+    let booked = BookedHours::of(&app.vacation.entries);
+    let (_, there) = calculate_year(&booked, &inputs, app.now.date());
     let there = there.days_remaining;
     assert!(close(vacation, there), "{vacation} {there}");
     (balance, vacation)
 }
 
 fn previewed(app: &EasyHarvest) -> Balance {
-    match &app.setup.preview {
-        Preview::Known(balance) => *balance,
+    match app.preview() {
+        Preview::Known(balance) => balance,
         other => panic!("no balance: {other:?}"),
     }
 }
@@ -182,6 +185,32 @@ async fn somebody_who_is_there_for_a_long_time() {
     assert!(asked.iter().all(|year| *year >= 2026), "{asked:?}");
 }
 
+/// For somebody new, on a second computer, and for somebody who answers in the settings.
+#[tokio::test]
+async fn the_last_page_shows_what_the_pages_show_after_saving() {
+    let first = Computer::new();
+    let (dir, mut app) = long_time_employee(&first).await;
+    assert_figures(start_and_compare(&mut app).await, 17.6, 30.0);
+    drop(app);
+
+    let second = Computer::new();
+    second.book(booked(&hours(41.0, 100.0), d(2026, 1, 1), d(2027, 1, 4), 5));
+    let default = second.root.path().join("default");
+    let mut app = second.start(&default, false).await;
+    choose(&mut app, &dir).await;
+    connect(&mut app).await;
+    assert_eq!(app.setup.step, Some(SetupStep::Check));
+    assert_figures(start_and_compare(&mut app).await, 17.6, 30.0);
+
+    let mut third = computer_with_bookings();
+    let dir = third.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut third, &dir, (2026, 12, 23)).await;
+    send(&mut app, SetupMsg::AnswerStart).await;
+    say_before(&mut app, "12.5", "3").await;
+    assert_figures(start_and_compare(&mut app).await, 12.5 + 1.37, 23.0);
+}
+
 #[tokio::test]
 async fn somebody_who_starts_with_the_app_in_january() {
     let mut computer = Computer::new();
@@ -232,7 +261,6 @@ async fn a_second_computer() {
         run(&mut app, Message::ExtraVacation(msg)).await;
     }
     drop(app);
-    // It has calculated and saved what there is.
     let shown = again_on(&mut first, &dir, (2026, 12, 23)).await;
     assert_figures(shown, 1.6, 32.0);
     let before = files(&dir);
@@ -260,9 +288,8 @@ async fn a_second_computer() {
     assert_eq!(files(&dir), before);
 }
 
-/// Years that are already calculated, and last year, which is calculated again: the late bookings
-/// of last year are in the balance. An adjustment of 2024 has arrived after 2024 was calculated, so
-/// that year is calculated again too.
+/// Bookings of last year that came late and an adjustment of 2024 that has just arrived are in the
+/// balance.
 #[tokio::test]
 async fn a_second_computer_with_years_before() {
     let mut first = Computer::new();
@@ -292,8 +319,7 @@ async fn a_second_computer_with_years_before() {
     assert_figures(shown, 2.0, first_days + 50.0 - 40.0);
 }
 
-/// The settings are lost, the history of the years before is not: 60 % of 41 h, with a year that is
-/// calculated and 2 extra days.
+/// The settings are lost, the history of the years before is not: 60 % of 41 h, with 2 extra days.
 #[tokio::test]
 async fn somebody_who_sets_up_a_folder_with_a_history_anew() {
     let mut first = Computer::new();
@@ -319,10 +345,6 @@ async fn somebody_who_sets_up_a_folder_with_a_history_anew() {
         run(&mut app, Message::ExtraVacation(msg)).await;
     }
     drop(app);
-    assert_eq!(
-        json(&dir, "pensum_history.json")["own"]["carryover"]["2026"]["vacation_days"],
-        20.0
-    );
     std::fs::remove_file(dir.join("settings.json")).unwrap();
     let before = files(&dir);
 

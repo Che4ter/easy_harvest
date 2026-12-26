@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::app::drawn::{button_of, texts_in};
-use crate::app::harvest_stub::numbers_of;
 use crate::app::{AccountRequest, NavMsg};
 
 const EVERYONE: [Person; 2] = [Person::Own, SAM];
@@ -43,30 +42,6 @@ fn a_save_by_v1_13_0_leaves_them_alone() {
     assert!(!settings.contains("extra"), "{settings}");
 }
 
-/// No year is calculated for days of this year, so only the changed list says that the card is old.
-#[test]
-fn days_added_on_another_computer_load_the_card_of_the_member_again() {
-    let dir = old_folder();
-    drop(started(dir.path()));
-    let [mut here, mut there] = [(); 2].map(|()| started(dir.path()));
-    for app in [&mut here, &mut there] {
-        for who in EVERYONE {
-            calculate(app, who, &[2025]);
-        }
-    }
-    here.page = Page::Team;
-    here.window_id = Some(iced::window::Id::unique());
-    let requests = |app: &EasyHarvest| numbers_of(app, [AccountRequest::Member(9)]);
-    let look = |app: &mut EasyHarvest| send(app, Message::TrayToggle);
-    look(&mut here);
-    let before = requests(&here);
-    look(&mut here);
-    assert_eq!(requests(&here), before, "nothing changed");
-    give(&mut there, SAM);
-    look(&mut here);
-    assert!(requests(&here) > before);
-}
-
 #[test]
 fn days_added_on_another_computer_are_on_the_vacation_page_when_it_opens() {
     let dir = old_folder();
@@ -75,7 +50,9 @@ fn days_added_on_another_computer_are_on_the_vacation_page_when_it_opens() {
     give(&mut there, Person::Own);
     here.vacation.year = 2025;
     send(&mut here, Message::Nav(NavMsg::PageChanged(Page::Vacation)));
-    let extra = here.vacation.summary.as_ref().unwrap().extra_days;
+    here.account_requests.reads.stop(AccountRequest::Vacation);
+    here.vacation.is_loaded = true;
+    let extra = shown_vacation(&here).unwrap().extra_days;
     assert_eq!(extra, 5.0);
 }
 
@@ -109,7 +86,7 @@ fn page_of(dir: &Path, year: i32) -> EasyHarvest {
     let mut app = started(dir);
     app.page = Page::Vacation;
     app.vacation.year = year;
-    app.recompute_vacation_summary();
+    app.vacation.is_loaded = true;
     app
 }
 
@@ -126,7 +103,7 @@ pub(super) fn in_file(dir: &Path, who: Person, year: i32) -> Vec<(u64, f64, Stri
 
 /// All days and the extra ones among them on the vacation page.
 fn days_on_page(app: &EasyHarvest) -> (f64, f64) {
-    let summary = app.vacation.summary.as_ref().unwrap();
+    let summary = shown_vacation(app).unwrap();
     ((summary.total_days * 1e6).round() / 1e6, summary.extra_days)
 }
 
@@ -134,38 +111,17 @@ fn days_on_page(app: &EasyHarvest) -> (f64, f64) {
 fn days_of_this_year_count_at_once_until_they_are_deleted() {
     let dir = old_folder();
     let mut app = page_of(dir.path(), 2025);
-    // From now on a job would take last year again.
-    send(&mut app, Message::Settings(SettingsMsg::CarryoverReset));
-    calculate(&mut app, Person::Own, &[2025]);
-    assert_eq!(days_on_page(&app), (29.0, 0.0));
-    let jobs = enter(&mut app, Person::Own, "5", " ten years of testing ");
-    assert_eq!(jobs, 0);
+    assert_eq!(days_on_page(&app), (30.0, 0.0));
+    enter(&mut app, Person::Own, "5", " ten years of testing ");
     let entry = (0, 5.0, "ten years of testing".to_owned());
     assert_eq!(in_file(dir.path(), Person::Own, 2025), [entry]);
     assert!(app.extra_vacation_form(Person::Own).is_none(), "it closes");
-    assert_eq!(days_on_page(&app), (34.0, 5.0));
-
-    let job = act(&mut app, ExtraVacationMsg::Delete(Person::Own, 0));
-    assert_eq!(in_file(dir.path(), Person::Own, 2025), []);
-    assert_eq!(days_on_page(&app), (29.0, 0.0));
-    assert_eq!(job.units(), 0);
-    assert_eq!(app.notices.text(), None);
-}
-
-#[test]
-fn days_of_a_past_year_calculate_the_years_after_it() {
-    let dir = old_folder();
-    let mut app = page_of(dir.path(), 2024);
-    let jobs = enter(&mut app, Person::Own, "5", "ten years of testing");
-    assert_eq!(jobs, 1);
-    assert_eq!(in_file(dir.path(), Person::Own, 2024).len(), 1);
-    assert!(app.is_carryover_updating(Person::Own));
-    calculate(&mut app, Person::Own, &[2025]);
-    assert!(!app.is_carryover_updating(Person::Own));
+    assert_eq!(days_on_page(&app), (35.0, 5.0));
 
     drop(act(&mut app, ExtraVacationMsg::Delete(Person::Own, 0)));
-    assert_eq!(in_file(dir.path(), Person::Own, 2024), []);
-    assert!(app.is_carryover_updating(Person::Own));
+    assert_eq!(in_file(dir.path(), Person::Own, 2025), []);
+    assert_eq!(days_on_page(&app), (30.0, 0.0));
+    assert_eq!(app.notices.text(), None);
 }
 
 /// A double click on the button, or Enter twice.
@@ -236,7 +192,6 @@ fn a_failed_save_changes_nothing_and_says_why() {
     let dir = old_folder();
     let mut app = page_of(dir.path(), 2025);
     give(&mut app, Person::Own);
-    app.recompute_vacation_summary();
     let list = app.extra_vacation(Person::Own).cloned();
     super::unusable::break_history(dir.path(), "unreadable");
     enter(&mut app, Person::Own, "3", "cake");
@@ -247,8 +202,7 @@ fn a_failed_save_changes_nothing_and_says_why() {
     assert_eq!(app.extra_vacation(Person::Own).cloned(), list);
 
     app.notices.clear();
-    let job = act(&mut app, ExtraVacationMsg::Delete(Person::Own, 0));
-    assert_eq!(job.units(), 0);
+    drop(act(&mut app, ExtraVacationMsg::Delete(Person::Own, 0)));
     assert_eq!(app.extra_vacation(Person::Own).cloned(), list);
     assert_eq!(days_on_page(&app), (35.0, 5.0));
     let banner = app.notices.text().unwrap();
@@ -497,7 +451,6 @@ async fn a_viewed_member_shows_their_days_without_buttons() {
     enter(&mut app, Person::Own, "5", "ten years of testing");
     enter(&mut app, SAM, "2", "held the portal gun");
     app.impersonating = Some(9);
-    app.recompute_vacation_summary();
     drop(act(&mut app, ExtraVacationMsg::Open(SAM)));
     let texts = shown(&app).await;
     for text in [
@@ -510,19 +463,6 @@ async fn a_viewed_member_shows_their_days_without_buttons() {
     for text in ["+5.00 days", "+ Add days", "Add days", "Cancel", "Delete"] {
         assert_eq!(count(&texts, text), 0, "{text}: {texts:?}");
     }
-}
-
-#[tokio::test]
-async fn the_vacation_page_says_that_the_carryover_is_being_updated() {
-    let dir = old_folder();
-    let mut app = page_of(dir.path(), 2024);
-    app.vacation.is_loaded = true;
-    let note = "Carryover is being updated";
-    assert_eq!(count(&shown(&app).await, note), 0);
-    enter(&mut app, Person::Own, "5", "ten years of testing");
-    let texts = shown(&app).await;
-    let at = |wanted: &str| texts.iter().position(|text| text == wanted).unwrap();
-    assert!(at(note) < at("Used"), "{texts:?}");
 }
 
 /// The list is in the same file, so a new one starts without it.

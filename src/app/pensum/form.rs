@@ -5,8 +5,7 @@ use super::super::person::hours_at;
 use super::super::profile::{is_plausible_year, parse_percentage};
 use super::extra_vacation::{ExtraVacationError, ExtraVacationForm};
 use super::{
-    EasyHarvest, HistorySaveError, Message, Page, Person, Task, entry_mut, old_carryover,
-    percentage_text,
+    EasyHarvest, HistorySaveError, Message, Page, Person, Task, entry_mut, percentage_text,
 };
 use easy_harvest_core::pensum::{ChangedPeriod, Pensum, PensumChange, Percentage, WorkHours};
 use easy_harvest_core::show::month_name;
@@ -384,11 +383,6 @@ impl PensumEffect {
 }
 
 impl EasyHarvest {
-    pub(in crate::app) fn first_work_day(&self, who: Person) -> Option<Date> {
-        let (settings, _) = old_carryover(who, &self.settings, &self.team_settings)?;
-        settings.first_work_day
-    }
-
     pub(crate) fn pensum_rows(&self, who: Person) -> Vec<ListedPensum> {
         let first_work_day = self.first_work_day(who);
         listed(&self.work_hours(who), first_work_day, self.now.date())
@@ -462,11 +456,9 @@ impl EasyHarvest {
                 year.is_some_and(|year| who != Person::Own || year == self.vacation.year)
             }
             ListEntry::Adjustment(id) => self.lists_adjustment(who, id),
-            ListEntry::Carryover(year) => {
-                let own = (who == Person::Own).then_some(&self.settings.carryover);
-                let list = own.or_else(|| member.map(|member| &member.carryover));
-                list.is_some_and(|list| list.contains_key(&year))
-            }
+            ListEntry::Carryover(year) => self
+                .employment_of(who)
+                .is_some_and(|known| known.figures.contains_key(&year)),
             ListEntry::DayEntry(id) => self.entries.iter().any(|entry| entry.id == id),
             ListEntry::Booking(id) => {
                 let entry = self.vacation.entries.iter().find(|entry| entry.id == id);
@@ -631,14 +623,20 @@ impl EasyHarvest {
         self.follow_changed_pensum(who, before)
     }
 
-    /// After a saved change of `who`, whose hours were `before`: the old fields and the figures on
-    /// screen follow, the carryovers it makes wrong are calculated again, and what else no longer
-    /// fits is looked for.
+    /// After a saved change of `who`, whose hours were `before`: the old fields follow, the banner
+    /// says which figure does not count it, and the bookings that no longer fit are looked for.
     fn follow_changed_pensum(&mut self, who: Person, before: WorkHours) -> Task<Message> {
         self.copy_pensum_to_old_fields();
         self.recompute_expected_hours();
-        self.recompute_vacation_summary();
-        let job = self.start_carryover_job(who);
-        Task::batch([job, self.start_follow_up(who, before)])
+        let after = self.work_hours(who).pensum;
+        let periods = before
+            .pensum
+            .changed_periods(&after, self.first_work_day(who));
+        for period in periods {
+            if self.note_not_counted(who, period.years()) {
+                break;
+            }
+        }
+        self.start_follow_up(who, before)
     }
 }

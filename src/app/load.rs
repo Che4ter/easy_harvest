@@ -7,6 +7,10 @@ pub(crate) enum Load<T> {
     /// Nothing was asked for, or it did not come.
     NotLoaded,
     Loading,
+    /// It is there, but the bookings of an earlier year are on their way or wait for their turn.
+    LoadingYears,
+    /// It is there, but those of an earlier year did not come, or nobody can ask for them.
+    YearsMissing,
     Loaded(T),
 }
 
@@ -18,5 +22,20 @@ impl<T> Load<T> {
         } else {
             data.map_or(Self::NotLoaded, Self::Loaded)
         }
+    }
+
+    /// What `next` makes of the data.
+    pub(crate) fn and_then<U>(self, next: impl FnOnce(T) -> Load<U>) -> Load<U> {
+        match self {
+            Self::NotLoaded => Load::NotLoaded,
+            Self::Loading => Load::Loading,
+            Self::LoadingYears => Load::LoadingYears,
+            Self::YearsMissing => Load::YearsMissing,
+            Self::Loaded(data) => next(data),
+        }
+    }
+
+    pub(crate) fn map<U>(self, change: impl FnOnce(T) -> U) -> Load<U> {
+        self.and_then(|data| Load::Loaded(change(data)))
     }
 }

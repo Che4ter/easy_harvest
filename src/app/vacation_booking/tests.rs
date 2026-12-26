@@ -1,8 +1,10 @@
 use super::*;
 use crate::app::harvest_stub::{
-    Log, NO_ANSWER, NOBODY, client, connected, entry, entry_json, entry_list, no_entries, run, stub,
+    Log, NO_ANSWER, NOBODY, client, connected, entry, entry_json, entry_list, no_entries, run,
+    shown_vacation, stub,
 };
 use crate::app::tasks::year_balance_and_holidays;
+use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::pensum::{Pensum, PensumChange, Percentage};
 use std::sync::{Arc, Mutex};
 
@@ -495,7 +497,8 @@ async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balanc
         .collect();
 
     let inputs = app.year_inputs(Person::Own, 2026).unwrap();
-    let (balance, holidays) = year_balance_and_holidays(&entries, d("2026-12-28"), &inputs);
+    let (balance, holidays) =
+        year_balance_and_holidays(&BookedHours::of(&entries), d("2026-12-28"), &inputs);
     assert!(balance.period.balance_hours.abs() < 1e-9, "{balance:?}");
     assert!((holidays.days_taken - 2.5).abs() < 1e-9, "{holidays:?}");
     let remaining = holidays.total_days - 2.5;
@@ -503,8 +506,9 @@ async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balanc
         (holidays.days_remaining - remaining).abs() < 1e-9,
         "{holidays:?}"
     );
-    // The whole year, as the carryover into the next one counts it.
-    let (balance, holidays) = year_balance_and_holidays(&entries, d("2026-12-31"), &inputs);
+    // The whole year, as the next one starts with it.
+    let (balance, holidays) =
+        year_balance_and_holidays(&BookedHours::of(&entries), d("2026-12-31"), &inputs);
     let missing = -8.2 * 2.5; // 29 and 30 December and half of the 31st
     assert!(
         (balance.total_balance - missing).abs() < 1e-9,
@@ -516,8 +520,8 @@ async fn a_range_with_a_half_holiday_counts_half_a_day_less_and_leaves_no_balanc
     );
 
     app.vacation.entries = entries;
-    app.recompute_vacation_summary();
-    let summary = app.vacation.summary.unwrap();
+    app.vacation.is_loaded = true;
+    let summary = shown_vacation(&app).unwrap();
     let days = summary.used_days + summary.booked_days;
     assert!((days - 2.5).abs() < 1e-9, "{summary:?}");
 }

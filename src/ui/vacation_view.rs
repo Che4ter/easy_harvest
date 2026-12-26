@@ -4,6 +4,7 @@ use iced::widget::{Button, Row, Space, column, container, row};
 use iced::{Alignment, Color, Element, Length};
 
 use super::amount::days_with_hours;
+use super::carryover_view::{LOADING_YEARS, years_missing};
 use super::delete_question::{DeleteButton, Deletion};
 use super::kit::{
     Ground, accent_card, amount, caption, error_line, field_label, form_buttons, input, list_row,
@@ -14,7 +15,7 @@ use super::theme::{
     SURFACE_RAISED,
 };
 use crate::app::{
-    EasyHarvest, ListEntry, Message, Page, Person, VacationForm, VacationMsg, VacationSummary,
+    EasyHarvest, ListEntry, Load, Message, Page, Person, VacationForm, VacationMsg, VacationSummary,
 };
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::pensum::WorkHours;
@@ -65,20 +66,23 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
         .collect();
     vac_entries.sort_by(|a, b| a.spent_date.cmp(&b.spent_date));
 
-    let is_loaded = state.vacation.is_loaded || !state.vacation.entries.is_empty();
-    let summary = state.vacation.summary.as_ref().filter(|_| is_loaded);
-    let is_loading = state.is_loading(&Page::Vacation);
-    let (figures, entries) = if is_loading {
-        (column![muted("Loading…")], None)
-    } else if let Some(summary) = summary {
-        let figures = column![
-            summary_row(summary, daily_hours),
-            caption(entitlement_text(year, summary, daily_hours)),
-        ];
-        let entries = entries_list(state, &vac_entries, &hours);
-        (figures.spacing(SECTION_GAP), Some(entries))
-    } else {
-        (column![muted("Not loaded.")], None)
+    // The entries are of this year only, so they need no earlier one.
+    let entries = || Some(entries_list(state, &vac_entries, &hours));
+    let (figures, entries) = match state.vacation_summary() {
+        Load::Loading => (column![muted("Loading…")], None),
+        Load::NotLoaded => (column![muted("Not loaded.")], None),
+        Load::LoadingYears => (column![muted(LOADING_YEARS)], entries()),
+        Load::YearsMissing => {
+            let refresh = Message::Vacation(VacationMsg::Refresh);
+            (column![years_missing(refresh, Ground::Page)], entries())
+        }
+        Load::Loaded(summary) => {
+            let figures = column![
+                summary_row(&summary, daily_hours),
+                caption(entitlement_text(year, &summary, daily_hours)),
+            ];
+            (figures.spacing(SECTION_GAP), entries())
+        }
     };
 
     // Add form
@@ -87,9 +91,6 @@ pub(crate) fn view(state: &EasyHarvest) -> Element<'_, Message> {
 
     // Parts that come with an answer are grouped, so that the fields of both forms keep their
     // places.
-    let note = super::pensum_view::carryover_note(state, state.shown_person());
-    let note = note.filter(|_| !is_loading);
-    let figures = column![note, figures].spacing(SECTION_GAP);
     let own_days = column![figures, form_el, entries].spacing(SECTION_GAP);
 
     page(column![

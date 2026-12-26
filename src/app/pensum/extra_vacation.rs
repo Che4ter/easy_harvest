@@ -166,8 +166,8 @@ impl EasyHarvest {
             ExtraVacationMsg::NoteChanged(v) => {
                 self.type_in_extra_vacation_form(|form| form.note_input = v);
             }
-            ExtraVacationMsg::Save => return self.save_extra_vacation_form(),
-            ExtraVacationMsg::Delete(who, id) => return self.delete_extra_vacation(who, id),
+            ExtraVacationMsg::Save => self.save_extra_vacation_form(),
+            ExtraVacationMsg::Delete(who, id) => self.delete_extra_vacation(who, id),
         }
         Task::none()
     }
@@ -186,36 +186,29 @@ impl EasyHarvest {
     }
 
     /// Saves the open form and closes it; without a save it stays open and says why.
-    fn save_extra_vacation_form(&mut self) -> Task<Message> {
+    fn save_extra_vacation_form(&mut self) {
         let Some(PensumEdit::ExtraVacation(form)) = &self.pensum.edit else {
-            return Task::none();
+            return;
         };
         if !self.can_change_extra_vacation(form.who) {
-            return Task::none();
+            return;
         }
         let form = form.clone();
         match self.store_extra_vacation(&form) {
-            Ok(task) => {
-                self.pensum.edit = None;
-                task
-            }
+            Ok(()) => self.pensum.edit = None,
             Err(e) => {
                 if let Some(PensumEdit::ExtraVacation(form)) = &mut self.pensum.edit {
                     form.error = Some(e.to_string());
                 }
-                Task::none()
             }
         }
     }
 
     /// Adds the entry `form` describes. Nothing is written when the member is gone.
-    fn store_extra_vacation(
-        &mut self,
-        form: &ExtraVacationForm,
-    ) -> Result<Task<Message>, PensumSaveError> {
+    fn store_extra_vacation(&mut self, form: &ExtraVacationForm) -> Result<(), PensumSaveError> {
         let who = form.who;
         if !self.is_still_in_team_or_warn(who) {
-            return Ok(Task::none());
+            return Ok(());
         }
         let first_work_day = self.first_work_day(who);
         let ValidExtraVacation { year, days, note } =
@@ -228,39 +221,34 @@ impl EasyHarvest {
         if self.person_pensum(who).is_none() {
             return Err(PensumSaveError::NoProfile);
         }
-        Ok(self.follow_changed_extra_vacation(who, year))
+        self.follow_changed_extra_vacation(who, year);
+        Ok(())
     }
 
     /// Deletes the entry of `who` with this id; when that cannot be saved the banner says why.
-    fn delete_extra_vacation(&mut self, who: Person, id: u64) -> Task<Message> {
+    fn delete_extra_vacation(&mut self, who: Person, id: u64) {
         if !self.can_change_extra_vacation(who) || !self.is_still_in_team_or_warn(who) {
-            return Task::none();
+            return;
         }
         self.close_delete_question(who, ListEntry::ExtraVacation(id));
         let Some(year) = self.extra_vacation(who).and_then(|list| list.year_of(id)) else {
-            return Task::none();
+            return;
         };
         let is_deleted = self.by_user().change_history_or_warn(|history| {
             if let Some(person) = entry_mut(history, who) {
                 person.extra_vacation.remove(id);
             }
         });
-        if !is_deleted {
-            return Task::none();
+        if is_deleted {
+            self.follow_changed_extra_vacation(who, year);
         }
-        self.follow_changed_extra_vacation(who, year)
     }
 
-    /// After a saved change of the days of `who` in `year`: the old fields and the figures on
-    /// screen follow, and the years after a past one are calculated again.
-    fn follow_changed_extra_vacation(&mut self, who: Person, year: i32) -> Task<Message> {
+    /// After a saved change of the days of `who` in `year`: the banner says which figure does not
+    /// count it.
+    fn follow_changed_extra_vacation(&mut self, who: Person, year: i32) {
         self.copy_pensum_to_old_fields();
-        self.recompute_vacation_summary();
-        if year < self.now.date().year() {
-            self.start_carryover_job(who)
-        } else {
-            Task::none()
-        }
+        self.note_not_counted_from_start(who, year);
     }
 }
 

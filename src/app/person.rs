@@ -1,17 +1,14 @@
 //! Whose hours and vacation are calculated, and what a calculation needs to know of them.
 
 use easy_harvest_core::show::{Decimals, unsigned};
-use std::collections::BTreeMap;
 
-use super::EasyHarvest;
-use super::pensum::{old_carryover, old_percentage};
-use easy_harvest_core::booked::BookedHours;
-use easy_harvest_core::holidays::{PublicHoliday, YearCarryover, effective_holiday_days};
+use super::pensum::old_percentage;
+use super::{EasyHarvest, Load};
+use easy_harvest_core::carryover::{Facts, YearFacts, YearStarts, year_starts};
 use easy_harvest_core::pensum::{Pensum, Percentage, WorkHours};
-use easy_harvest_core::state::pensum_history::{Carried, ComputedCarryover};
+use easy_harvest_core::state::employment::Employment;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::team::TeamSettings;
-use easy_harvest_core::stats::YearBalanceInput;
 use easy_harvest_core::time::Date;
 
 #[cfg(test)]
@@ -22,55 +19,6 @@ mod tests;
 pub(crate) enum Person {
     Own,
     Member(i64),
-}
-
-/// What the balance and the vacation of one person and year are calculated from.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct YearInputs {
-    pub(super) year: i32,
-    /// `None` while the signed-in user's profile is not loaded.
-    pub(super) user_id: Option<i64>,
-    pub(super) hours: WorkHours,
-    pub(super) carried: Carried,
-    pub(super) holiday_task_ids: Vec<i64>,
-    /// For a calculated past year the number it was calculated with, otherwise today's.
-    pub(super) holiday_days_per_year: u32,
-    pub(super) first_work_day: Option<Date>,
-    /// The sum of the manual overtime adjustments.
-    pub(super) adjustments: f64,
-    /// The extra vacation days of the year; 0 before the year of the first work day.
-    pub(super) extra_days: f64,
-}
-
-impl YearInputs {
-    /// What the balance of the year up to `as_of` is calculated from.
-    pub(super) fn balance_input<'a>(
-        &'a self,
-        booked: &'a BookedHours,
-        public_holidays: &'a [PublicHoliday],
-        as_of: Date,
-    ) -> YearBalanceInput<'a> {
-        YearBalanceInput {
-            booked,
-            year: self.year,
-            effective_start: self.first_work_day,
-            hours: &self.hours,
-            public_holidays,
-            carryover_hours: self.carried.overtime_hours,
-            manual_adjustments_hours: self.adjustments,
-            as_of,
-        }
-    }
-
-    /// The vacation entitlement of the year with the carried and the extra days.
-    pub(super) fn total_holiday_days(&self) -> f64 {
-        effective_holiday_days(
-            self.holiday_days_per_year,
-            self.first_work_day,
-            self.carried.vacation_days + self.extra_days,
-            self.year,
-        )
-    }
 }
 
 /// The full-time week of `weekly` hours at one percentage for all days.
@@ -108,6 +56,14 @@ pub(super) fn vacation_tasks<'a>(
     })
 }
 
+/// What the years of a person are calculated from, besides the overtime adjustments and the bookings.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Entered {
+    pub employment: Employment,
+    pub weekly_hours: f64,
+    pub vacation_tasks: Vec<i64>,
+}
+
 impl EasyHarvest {
     /// See [`vacation_tasks`].
     pub(crate) fn vacation_tasks(&self, who: Person) -> Option<&[i64]> {
@@ -140,143 +96,92 @@ impl EasyHarvest {
         }
     }
 
-    /// The computed carryover of `who` into `year`, unless a typed one in `old` counts.
-    fn computed_into(
-        &self,
-        who: Person,
-        year: i32,
-        old: &BTreeMap<i32, YearCarryover>,
-    ) -> Option<&ComputedCarryover> {
-        let is_typed = old.get(&year).is_some_and(|entry| entry.is_user_defined);
-        let computed = self.person_pensum(who)?.carryover.get(&year);
-        computed.filter(|_| !is_typed)
-    }
-
-    /// The vacation days that `entry` of the old field of `who` carries into `year`.
-    pub(super) fn vacation_days_into(
-        &self,
-        who: Person,
-        year: i32,
-        entry: &YearCarryover,
-        hours: &WorkHours,
-    ) -> f64 {
-        self.person_pensum(who).map_or_else(
-            || entry.vacation_days(year, hours),
-            |person| person.vacation_days_into(year, entry, hours),
-        )
-    }
-
-    /// What `who` carries into `year`: the typed entry, else the computed one, else nothing.
-    /// Of a person without an entry in the history every entry of the old field counts.
-    fn carried_into(
-        &self,
-        who: Person,
-        year: i32,
-        old: &BTreeMap<i32, YearCarryover>,
-        hours: &WorkHours,
-    ) -> Carried {
-        if let Some(computed) = self.computed_into(who, year, old) {
-            return computed.into();
+    pub(super) fn first_work_day(&self, who: Person) -> Option<Date> {
+        match who {
+            Person::Own => self.settings.first_work_day,
+            Person::Member(id) => self.team_settings.member(id)?.first_work_day,
         }
-        let is_known = self.person_pensum(who).is_some();
-        old.get(&year)
-            .filter(|entry| entry.is_user_defined || !is_known)
-            .map_or(
-                Carried {
-                    vacation_days: 0.0,
-                    overtime_hours: 0.0,
-                },
-                |entry| Carried {
-                    vacation_days: self.vacation_days_into(who, year, entry, hours),
-                    overtime_hours: entry.overtime_hours,
-                },
-            )
     }
 
-    /// The vacation days `who` carries into `year` by `entry` of their old carryover field; `None`
-    /// while the history cannot be used.
-    pub(crate) fn carried_vacation(
+    /// Calls `read` with the facts of `who`; `None` while they are not known.
+    pub(super) fn with_facts<T>(
         &self,
         who: Person,
-        year: i32,
-        entry: &YearCarryover,
-    ) -> Option<f64> {
-        if !self.has_usable_history() {
-            return None;
-        }
-        let computed = old_carryover(who, &self.settings, &self.team_settings)
-            .and_then(|(_, old)| self.computed_into(who, year, old));
-        let typed = || self.vacation_days_into(who, year, entry, &self.work_hours(who));
-        Some(computed.map_or_else(typed, |c| c.vacation_days))
-    }
-
-    /// [`Self::carried_vacation`] in days and hours; only the hours while the history cannot be
-    /// used.
-    pub(crate) fn carried_vacation_text(
-        &self,
-        who: Person,
-        year: i32,
-        entry: &YearCarryover,
-    ) -> String {
-        let daily_hours = self.work_hours(who).daily_hours(self.now.date());
-        self.carried_vacation(who, year, entry).map_or_else(
-            || format!("{}h", unsigned(entry.holiday_hours, Decimals::Two)),
-            |days| vacation_text(days, daily_hours),
-        )
-    }
-
-    /// `None` when the member does not exist and while the pensum history cannot be used: then
-    /// no balance and no vacation is right.
-    pub(super) fn year_inputs(&self, who: Person, year: i32) -> Option<YearInputs> {
-        if !self.has_usable_history() {
-            return None;
-        }
-        let hours = self.work_hours(who);
-        let (user_id, days_per_year, first_work_day, carryover, adjustments) = match who {
-            Person::Own => (
-                self.harvest_user_id,
-                self.settings.total_holiday_days_per_year,
-                self.settings.first_work_day,
-                &self.settings.carryover,
-                &*self.overtime_adjustments,
-            ),
-            Person::Member(id) => {
-                let member = self.team_settings.member(id)?;
-                (
-                    Some(id),
-                    member.total_holiday_days_per_year,
-                    member.first_work_day,
-                    &member.carryover,
-                    &member.overtime_adjustments,
-                )
-            }
+        read: impl FnOnce(&Facts<'_>) -> T,
+    ) -> Option<T> {
+        let entered = Entered {
+            employment: self.employment_of(who)?,
+            weekly_hours: self.settings.total_weekly_hours,
+            vacation_tasks: self.vacation_tasks(who)?.to_vec(),
         };
-        let carried = self.carried_into(who, year, carryover, &hours);
-        let is_past = year < self.now.date().year();
-        let result = self
-            .computed_into(who, year + 1, carryover)
-            .filter(|_| is_past);
-        Some(YearInputs {
-            year,
-            user_id,
-            holiday_days_per_year: result
-                .and_then(|result| result.vacation_days_per_year)
-                .unwrap_or(days_per_year),
-            hours,
-            carried,
-            holiday_task_ids: self.vacation_tasks(who)?.to_vec(),
-            first_work_day,
-            adjustments: adjustments.adjustments_total(year),
-            extra_days: self
-                .person_pensum(who)
-                .filter(|_| first_work_day.is_none_or(|first| first.year() <= year))
-                .map_or(0.0, |person| person.extra_vacation.total(year)),
-        })
+        self.with_entered(who, &entered, read)
+    }
+
+    /// [`Self::with_facts`] with `entered` in the place of what is saved.
+    pub(super) fn with_entered<T>(
+        &self,
+        who: Person,
+        entered: &Entered,
+        read: impl FnOnce(&Facts<'_>) -> T,
+    ) -> Option<T> {
+        let adjustments = match who {
+            Person::Own => &*self.overtime_adjustments,
+            Person::Member(id) => &self.team_settings.member(id)?.overtime_adjustments,
+        };
+        let years = adjustments.years.keys();
+        let adjustments = years.map(|&year| (year, adjustments.adjustments_total(year)));
+        Some(read(&Facts {
+            employment: &entered.employment,
+            weekly_hours: entered.weekly_hours,
+            vacation_tasks: &entered.vacation_tasks,
+            adjustments: &adjustments.collect(),
+        }))
+    }
+
+    /// What each year of `who` starts with, up to this one; `None` while the facts are not known.
+    pub(crate) fn year_starts_of(&self, who: Person) -> Option<YearStarts> {
+        let this_year = self.now.date().year();
+        self.with_facts(who, |facts| year_starts(facts, self.booked(who), this_year))
+    }
+
+    /// What `year` of `who` is calculated from, besides its bookings. `None` for somebody who is not
+    /// in the team, while the facts are not known, and while a year before it is not loaded.
+    pub(super) fn year_inputs(&self, who: Person, year: i32) -> Option<YearFacts> {
+        let this_year = self.now.date().year();
+        let inputs = self.with_facts(who, |facts| {
+            let starts = year_starts(facts, self.booked(who), this_year);
+            Some(facts.year(year, starts.start_of(year)?))
+        });
+        inputs.flatten()
+    }
+
+    /// [`Self::year_inputs`] with the reason when there are none.
+    pub(super) fn year_of(&self, who: Person, year: i32) -> Load<YearFacts> {
+        match self.year_inputs(who, year) {
+            Some(inputs) => Load::Loaded(inputs),
+            None => self.without_years(who),
+        }
+    }
+
+    /// What is shown in place of a figure of `who` that is not known.
+    pub(super) fn without_years<T>(&self, who: Person) -> Load<T> {
+        if !self.has_usable_history() {
+            Load::NotLoaded
+        } else if self.are_years_coming(who) {
+            Load::LoadingYears
+        } else {
+            Load::YearsMissing
+        }
     }
 
     /// The vacation days of `year` with the carried and the extra ones; `None` when they are not
     /// known.
     pub(crate) fn vacation_entitlement(&self, who: Person, year: i32) -> Option<f64> {
-        self.year_inputs(who, year).map(|i| i.total_holiday_days())
+        self.year_inputs(who, year).map(|inputs| inputs.entitlement)
+    }
+
+    /// `days` of vacation, also in hours with those of a day of today.
+    pub(crate) fn vacation_text(&self, who: Person, days: f64) -> String {
+        vacation_text(days, self.work_hours(who).daily_hours(self.now.date()))
     }
 }

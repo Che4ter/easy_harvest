@@ -2,7 +2,7 @@ use crate::app::drawn::said_by;
 use crate::app::entry_save::{CreatedEntry, SaveRequest};
 use crate::app::harvest_stub::{
     NO_ANSWER, NOBODY, answer_to, connected, entry, entry_json, entry_list, entry_msg, messages,
-    numbers_of, run, stub,
+    numbers_of, run, shown_vacation, stub,
 };
 use crate::app::tests::team_member;
 use crate::app::{
@@ -173,7 +173,7 @@ fn choosing_a_holiday_task_updates_the_vacation_numbers() {
     app.settings.holiday_task_ids.clear();
     drop(app.update(Message::Settings(SettingsMsg::HolidayTaskToggle(1))));
     drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Vacation))));
-    let used = app.vacation.summary.unwrap().used_days;
+    let used = shown_vacation(&app).unwrap().used_days;
     assert!((used - 1.0).abs() < 1e-9, "{used}");
 }
 

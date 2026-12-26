@@ -102,15 +102,9 @@ pub fn holiday_stats(
     total_days: f64,
     hours: &WorkHours,
 ) -> HolidayStats {
-    // Divided once per part between two changes, not per entry: without a change the result
-    // stays bit-identical to that of a single daily target. No date lies in an impossible year.
+    // No date lies in an impossible year.
     let days_taken = Date::year_bounds(year).map_or(0.0, |(first, last)| {
-        hours
-            .pensum
-            .parts(first, last)
-            .into_iter()
-            .map(|(from, to)| hours.days(booked.on_tasks(holiday_task_ids, from, to), from))
-            .sum()
+        vacation_booked(booked, first, last, holiday_task_ids, hours).days
     });
 
     HolidayStats {
@@ -118,6 +112,32 @@ pub fn holiday_stats(
         days_remaining: total_days - days_taken,
         total_days,
     }
+}
+
+/// Vacation as it is booked, and in days with the daily hours of each date.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct VacationBooked {
+    pub days: f64,
+    pub hours: f64,
+}
+
+/// The vacation from `from` to `to`, both included, on a task of `holiday_task_ids`.
+pub fn vacation_booked(
+    booked: &BookedHours,
+    from: Date,
+    to: Date,
+    holiday_task_ids: &[i64],
+    hours: &WorkHours,
+) -> VacationBooked {
+    let mut sum = VacationBooked::default();
+    // Divided once per part between two changes, not per entry: without a change the result
+    // stays bit-identical to that of a single daily target.
+    for (from, to) in hours.pensum.parts(from, to) {
+        let on_tasks = booked.on_tasks(holiday_task_ids, from, to);
+        sum.days += hours.days(on_tasks, from);
+        sum.hours += on_tasks;
+    }
+    sum
 }
 
 /// Inputs of [`balance_until`] and [`year_overview`].

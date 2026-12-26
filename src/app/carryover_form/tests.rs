@@ -3,7 +3,9 @@
 use super::*;
 use crate::app::drawn::{Drawn, draw, drawn_on, place, shown};
 use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::pensum::entry_mut;
 use crate::app::{Clock, Page, SettingsMsg};
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::team::TeamMember;
 use easy_harvest_core::time::{Date, Time, Zone};
@@ -24,9 +26,6 @@ fn wheatley(dir: &Path) -> EasyHarvest {
         vacation_days: 2.0,
         overtime_hours: 7.25,
         adopted: true,
-        vacation_days_per_year: Some(25),
-        stale: false,
-        calculated_with: None,
     };
     app.change_history(|history| {
         let own = entry_mut(history, Person::Own).unwrap();
@@ -179,7 +178,7 @@ async fn days_owed_are_red() {
             vacation_days,
             overtime_hours: 0.0,
         };
-        drop(app.save_typed_carryover(&brought).unwrap());
+        app.save_typed_carryover(&brought).unwrap();
     }
     let page = app.view(iced::window::Id::unique());
     let (texts, picture) = drawn_on(page, iced::Size::new(520.0, 3000.0)).await;
@@ -224,7 +223,7 @@ fn edit_fills_the_form_and_saves_without_a_question() {
         vacation_days: third,
         overtime_hours: -4.5,
     };
-    drop(app.save_typed_carryover(&brought).unwrap());
+    app.save_typed_carryover(&brought).unwrap();
     app.settings_form.carryover_error = Some("Enter the days, or 0.".into());
     send(&mut app, SettingsMsg::CarryoverEdit(2026));
     assert_eq!(fields(&app), ["2026", "0.3333", "-4.5"]);
@@ -257,7 +256,7 @@ async fn the_card_marks_typed_rows_and_only_they_have_an_edit_button() {
         vacation_days: 3.0,
         overtime_hours: 12.5,
     };
-    drop(app.save_typed_carryover(&brought).unwrap());
+    app.save_typed_carryover(&brought).unwrap();
     let texts = shown(&app).await;
     assert_eq!(count(&texts, "entered by you"), 1);
     assert_eq!(count(&texts, "Edit"), edits + 1);
@@ -287,7 +286,7 @@ async fn card_at(width: f32) -> (EasyHarvest, tempfile::TempDir, Drawn) {
             vacation_days,
             overtime_hours,
         };
-        drop(app.save_typed_carryover(&brought).unwrap());
+        app.save_typed_carryover(&brought).unwrap();
     }
     let view = app.view(iced::window::Id::unique());
     let drawn = draw(view, iced::Size::new(width, 720.0)).await;
@@ -317,12 +316,15 @@ async fn the_rows_of_the_card_have_the_same_columns() {
         let is_first = |button: &Rectangle| button.contains(first_edit.center());
         let edit_button = drawn.buttons("Edit").into_iter().find(is_first).unwrap();
         for ((row, chip), is_typed) in rows.iter().zip(chips).zip([true, true, false, true]) {
-            let (chip, delete) = (place(row, chip), place(row, "\u{d7}"));
-            assert!(same(delete.x, first_delete.x), "{width}: {row:?}");
-            assert!(same(delete.center_y(), chip.center_y()), "{width}: {row:?}");
-            let has_edit = row.iter().any(|(text, _)| text == "Edit");
-            assert_eq!(has_edit, is_typed, "{width}: {row:?}");
+            let chip = place(row, chip);
+            for button in ["Edit", "\u{d7}"] {
+                let has_button = row.iter().any(|(text, _)| text == button);
+                assert_eq!(has_button, is_typed, "{width}: {row:?}");
+            }
             if is_typed {
+                let delete = place(row, "\u{d7}");
+                assert!(same(delete.x, first_delete.x), "{width}: {row:?}");
+                assert!(same(delete.center_y(), chip.center_y()), "{width}: {row:?}");
                 let edit = place(row, "Edit");
                 assert!(same(edit.x, first_edit.x), "{width}: {row:?}");
                 assert!(same(edit.center_y(), delete.center_y()), "{width}");

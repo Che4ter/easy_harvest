@@ -3,8 +3,8 @@
 use iced::{Size, window};
 
 use crate::app::drawn::{all, draw, place, texts_of};
-use crate::app::team::TeamMemberStats;
-use crate::app::tests::{team_member, zero_balance, zero_holiday_stats};
+use crate::app::harvest_stub::{card_arrives, shown_card};
+use crate::app::tests::team_member;
 use crate::app::{EasyHarvest, Page, window_settings};
 
 /// A team lead looks at Aperture Science: a name and the overtime of each member.
@@ -12,14 +12,20 @@ pub(super) fn team_page(dir: &std::path::Path, members: &[(&str, f64)]) -> EasyH
     let mut app = EasyHarvest::test_instance(dir);
     app.page = Page::Team;
     app.settings.team_lead_mode = true;
-    for (id, &(name, overtime)) in (11..).zip(members) {
+    let members = (11..).zip(members);
+    for (id, &(name, _)) in members.clone() {
         app.team_settings.members.push(team_member(id, name));
-        let mut stats = TeamMemberStats::default();
-        let mut balance = zero_balance();
-        balance.total_balance = overtime;
-        stats.year_balance = Some(balance);
-        stats.holiday_stats = Some(zero_holiday_stats());
-        app.team.stats.insert(id, stats);
+    }
+    app.change_history(|_| {}).unwrap();
+    for (id, &(_, overtime)) in members {
+        card_arrives(&mut app, id, &[]);
+        let less = shown_card(&app, id).unwrap().balance.total_balance;
+        let list = &mut app
+            .team_settings
+            .member_mut(id)
+            .unwrap()
+            .overtime_adjustments;
+        list.add(app.now.date(), overtime - less, "Cake".into());
     }
     app
 }
@@ -92,9 +98,7 @@ async fn a_long_name_wraps_beside_the_button() {
 #[tokio::test]
 async fn no_vacation_has_no_sign() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = team_page(dir.path(), &[("GLaDOS", 0.0)]);
-    let stats = app.team.stats.get_mut(&11).unwrap();
-    stats.holiday_stats.as_mut().unwrap().days_taken = -0.0;
+    let app = team_page(dir.path(), &[("GLaDOS", 0.0)]);
     let texts = texts_of(&app, 520.0).await;
     assert_eq!(all(&texts, "0.00d").len(), 1, "{texts:?}");
 }

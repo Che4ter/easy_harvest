@@ -24,10 +24,12 @@ impl EasyHarvest {
     /// it: an entry copied before the save knows nothing of them. When that fails too, the banner
     /// says why, and the change stays in both.
     ///
-    /// The save of the second file can find out that a member was removed and remove their entry. An
-    /// entry the first save had changed comes back here, so it is removed again. One that was not
-    /// in the file before that save is from another computer, whose team file follows, and stays.
+    /// The save of the second file can find out that a member was removed and remove their entry, or
+    /// another computer has removed it meanwhile. An entry the first save had changed comes back
+    /// here, so it is removed again, also while the member is still in the team here: the team file
+    /// follows. One that was not in the file before that save is from another computer and stays.
     pub(in crate::app) fn take_back(&mut self, before: HistoryBefore) {
+        let in_file = self.history_in_file();
         let (HistoryBefore(Some(replaced)), Ok(history)) = (before, &mut self.pensum.history)
         else {
             return;
@@ -35,7 +37,7 @@ impl EasyHarvest {
         self.pensum.last_change = Changer::App;
         let found = replaced.value().members.keys();
         let removed: BTreeSet<_> = found
-            .filter(|id| !history.members.contains_key(id))
+            .filter(|id| !in_file.members.contains_key(id))
             .copied()
             .collect();
         let taken_back = history.take_back(&self.settings.data_dir, *replaced);
@@ -44,8 +46,16 @@ impl EasyHarvest {
             self.notices.add_problems(problem);
         });
         self.warn_history_not_saved(saved);
-        if !removed.is_empty() {
-            self.remove_entries_of(removed);
+        let is_back = |history: &PensumHistory| {
+            let mut ids = history.members.keys();
+            ids.any(|id| removed.contains(id))
+        };
+        if is_back(&self.history_now())
+            && !self.change_history_or_warn(|history| {
+                history.members.retain(|id, _| !removed.contains(id));
+            })
+        {
+            self.pensum.gone.extend(removed);
         }
     }
 }

@@ -3,14 +3,13 @@
 //! changed is known before it starts, however the correction ends.
 
 use super::listed::{Group, open_bookings};
-use super::{BTreeMap, NOT_CONNECTED, State};
+use super::{NOT_CONNECTED, State};
 use crate::app::Topic;
-use crate::app::pensum::stale_after;
 use crate::app::{
     EasyHarvest, HarvestClient, Message, PensumMsg, Person, Task, TimeEntry, UpdateTimeEntry,
 };
 use easy_harvest_core::pensum::{CorrectHours, ROUNDING_HOURS, StaleBooking};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// Which part of a day a booking is, known since a button was pressed for it and as long as it has
 /// the hours it had then or got from the app. With other hours someone changed it.
@@ -146,27 +145,11 @@ impl EasyHarvest {
                 return profile_first;
             }
         };
-        // Stale before anything is sent: when the correction ends early, however that happens,
-        // the carryovers built on these years are calculated again all the same.
-        let this_year = self.now.date().year();
-        let years = pressed.iter().map(|booking| booking.date.year());
-        let past: BTreeSet<_> = years.filter(|&year| year < this_year).collect();
-        let saved = self.by_user().change_history_with_files(|history, files| {
-            for &year in &past {
-                stale_after(history, who, year, files);
-            }
-        });
-        if self.warn_history_not_saved(saved).is_none() {
-            return Task::none();
-        }
-        // Those from before that no job has counted yet stay.
-        self.pensum.corrected_years.extend(past);
         for booking in &pressed {
             if let CorrectHours::Sure { was_full_day, .. } = booking.correct {
                 self.remember_part(booking, was_full_day, None);
             }
         }
-        self.carryover_jobs.stop(who);
         if let Some(follow_up) = self.pensum.follow_ups.get_mut(&who) {
             follow_up.stopped = None;
             follow_up.state = State::Correcting(Correction {
@@ -265,6 +248,7 @@ impl EasyHarvest {
             CorrectionStep::Sent(Ok(())) => {
                 correction.done += 1;
                 self.settle_part(&booking, true);
+                self.note_not_counted_from_start(Person::Own, booking.date.year());
             }
             CorrectionStep::Sent(Err(failed)) => {
                 if !failed.is_unknown {
@@ -274,9 +258,8 @@ impl EasyHarvest {
             }
         }
         if !is_current {
-            // The job counts what it changed.
             self.drop_outdated_follow_up(Person::Own);
-            return self.follow_correction();
+            return self.reload_booked_page();
         }
         self.read_next_booking()
     }

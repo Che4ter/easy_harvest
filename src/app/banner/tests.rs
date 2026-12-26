@@ -1,8 +1,7 @@
-use crate::app::YearError;
 use crate::app::drawn::{click, texts_in};
 use crate::app::harvest_stub::{
     Log, NO_ANSWER, NOBODY, connected, entry, entry_json, entry_list, entry_msg, finish,
-    no_entries, run, stub,
+    no_entries, overtime_answer, run, stub,
 };
 use crate::app::{
     AccountRequest, BillableMsg, Clock, CurrentUserInfo, EasyHarvest, EntryMsg, Message, NavMsg,
@@ -10,7 +9,6 @@ use crate::app::{
 };
 use crate::app::{Notices, Topic};
 use easy_harvest_core::pensum::{PensumChange, Percentage};
-use easy_harvest_core::stats::YearOverview;
 use easy_harvest_core::time::{Date, Time, Timestamp, UtcOffset, Zone};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,14 +46,9 @@ const CAUSES: [Cause; 11] = [
         let answer = r.map(|()| Vec::new());
         Message::Billable(BillableMsg::EntriesLoaded(answer))
     }),
-    ("Could not load the overtime: ", |app, r| {
-        let inputs = app.year_inputs(crate::app::Person::Own, 2025).unwrap();
-        let (balance, _) =
-            crate::app::tasks::year_balance_and_holidays(&[], app.now.date(), &inputs);
-        let months = Vec::new();
-        let answer = r.map(|()| YearOverview { balance, months });
-        let answer = answer.map_err(YearError::Load);
-        Message::Stats(StatsMsg::Loaded(answer))
+    ("Could not load the overtime: ", |app, r| match r {
+        Ok(()) => overtime_answer(app, &[]),
+        Err(e) => Message::Stats(StatsMsg::Loaded(Err(e))),
     }),
     (
         "Could not load the hours of your manual budgets: ",
@@ -207,20 +200,6 @@ async fn a_day_that_loads_takes_the_error_of_the_night_away() {
     run(&mut app, Message::TrayToggle).await;
     assert_eq!(app.entries.len(), 1);
     assert_eq!(app.notices.text(), None);
-}
-
-/// The history says itself what is wrong with it, once.
-#[test]
-fn the_overtime_page_does_not_repeat_the_notice_about_the_history() {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("pensum_history.json"), "{").unwrap();
-    let mut app = connected(dir.path(), NOBODY);
-    let notice = app.history_notice().unwrap();
-    for _ in 0..2 {
-        let answer = StatsMsg::Loaded(Err(YearError::NoHistory(notice)));
-        drop(app.update(Message::Stats(answer)));
-        assert_eq!(app.notices.text().as_deref(), Some(notice));
-    }
 }
 
 /// What was typed wrong and what was not saved leave the other lines alone too.

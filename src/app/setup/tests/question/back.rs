@@ -8,7 +8,7 @@ fn is_loaded(app: &EasyHarvest) -> bool {
     let is_there = match app.page {
         Page::Day => app.day_loaded.is_some(),
         Page::Stats => shown_year(app).is_some(),
-        Page::Vacation => app.vacation.summary.is_some(),
+        Page::Vacation => shown_vacation(app).is_some(),
         _ => false,
     };
     is_there && !app.is_loading(&app.page)
@@ -78,7 +78,7 @@ async fn an_answer_of_another_computer_loads_the_page_before() {
 }
 
 #[tokio::test]
-async fn back_shows_what_was_calculated_meanwhile() {
+async fn back_shows_what_was_read_meanwhile() {
     let mut computer = computer_with_bookings();
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
@@ -87,12 +87,16 @@ async fn back_shows_what_was_calculated_meanwhile() {
     let open = || Message::Nav(NavMsg::PageChanged(Page::Stats));
     run(&mut app, open()).await;
     let before = overtime(&app);
-    let job = app.update(Message::Settings(SettingsMsg::CarryoverReset));
+    let late = d(2026, 12, 5);
+    let mut all = computer.bookings.lock().unwrap().clone().unwrap();
+    all.push((late, booked_json(&late.iso(), 6.0, 1)));
+    computer.book(all);
+    let refresh = app.update(Message::Stats(StatsMsg::Refresh));
     send(&mut app, SetupMsg::AnswerStart).await;
-    finish_task(&mut app, job).await;
+    finish_task(&mut app, refresh).await;
     send(&mut app, SetupMsg::Back).await;
     let after = overtime(&app);
-    assert!((after - before).abs() > 1.0, "{before} {after}");
+    assert!((after - before - 6.0).abs() < 1e-9, "{before} {after}");
     run(&mut app, open()).await;
     assert!((after - overtime(&app)).abs() < 1e-9);
 }

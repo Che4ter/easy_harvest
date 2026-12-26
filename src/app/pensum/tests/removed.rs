@@ -25,13 +25,6 @@ fn remove_sam(app: &mut EasyHarvest) {
     send(app, Message::Team(TeamMsg::RemoveMember(9)));
 }
 
-/// The answer of a job of Sam that runs in `app`.
-fn awaited_answer(app: &mut EasyHarvest) -> Message {
-    send(app, Message::Team(TeamMsg::CarryoverReset(9)));
-    assert!(app.is_carryover_updating(SAM));
-    carryover_answer(app, SAM, BTreeMap::from([(2025, COMPUTED)]))
-}
-
 /// Sam is in no file, and nothing of them is left in `app`.
 fn assert_gone(dir: &Path, app: &EasyHarvest, what: &str) {
     let team = json(dir, "team_settings.json");
@@ -42,16 +35,6 @@ fn assert_gone(dir: &Path, app: &EasyHarvest, what: &str) {
     assert!(!app.pensum.is_list_busy(), "{what}");
     assert!(app.adjustment_forms.is_empty(), "{what}");
     assert!(app.team.first_work_day_inputs.is_empty(), "{what}");
-}
-
-#[test]
-fn the_answer_of_their_job_is_dropped() {
-    let (dir, mut here, mut there) = two_computers();
-    let answer = awaited_answer(&mut here);
-    remove_sam(&mut there);
-    send(&mut here, answer);
-    assert_gone(dir.path(), &here, "job");
-    assert_eq!(here.notices.text(), None, "nobody entered anything");
 }
 
 #[test]
@@ -201,10 +184,9 @@ fn viewing_them_ends() {
     let (_dir, mut here, mut there) = two_computers();
     here.impersonating = Some(9);
     here.page = Page::Stats;
-    let answer = awaited_answer(&mut here);
     remove_sam(&mut there);
     here.notices.add(Topic::Files, "Something else");
-    send(&mut here, answer);
+    send(&mut here, Message::TrayToggle);
     assert_eq!(here.impersonating, None);
     assert_eq!(here.page, Page::Stats);
     assert_eq!(here.notices.text().as_deref(), Some("Something else"));

@@ -2,7 +2,7 @@
 //! this version.
 
 use std::collections::BTreeMap;
-use std::ops::Bound;
+use std::ops::{Bound, RangeInclusive};
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
@@ -73,14 +73,22 @@ impl Employment {
         }
     }
 
-    /// The year with the first imported figure that a change in `year` does not reach. `None` when
-    /// there is none or a typed figure comes before it. A year before the first one counts as the
-    /// first one.
-    pub fn imported_after(&self, year: i32) -> Option<i32> {
+    /// The year of the first imported figure that misses a change of `years`: the next figure after
+    /// one of them. A year reaches no further than that, so a typed figure hides those behind it
+    /// from the years before it. A year before the first one counts as the first one.
+    pub fn imported_after(&self, years: RangeInclusive<i32>) -> Option<i32> {
+        let (year, last) = years.into_inner();
         let first = self.first_work_day.map_or(year, Date::year);
         let after = (Bound::Excluded(year.max(first)), Bound::Unbounded);
-        let (&next, figure) = self.figures.range(after).next()?;
-        (figure.origin == FigureOrigin::Imported).then_some(next)
+        for (&next, figure) in self.figures.range(after) {
+            if figure.origin == FigureOrigin::Imported {
+                return Some(next);
+            }
+            if next > last {
+                break;
+            }
+        }
+        None
     }
 
     /// Removes the imported figures except that of the first year, and gives all years the

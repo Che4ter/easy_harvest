@@ -4,7 +4,6 @@ use easy_harvest_core::models::{CreateTimeEntry, ProjectAssignment, TimeEntry, U
 use easy_harvest_core::state::cache::ProjectCache;
 use easy_harvest_core::state::favorites::{Favorites, ProjectOption};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_core::state::templates::{TemplateChoice, Templates};
 use easy_harvest_core::stats::YearBalance;
@@ -70,6 +69,7 @@ mod stores;
 mod subscription;
 
 pub(crate) use banner::{Notices, Topic};
+pub(crate) use carryover::CarryoverRow;
 pub(crate) use clock::Clock;
 pub use clock::system_now;
 mod tasks;
@@ -125,9 +125,9 @@ pub(crate) use setup::{Since, TaskChoice};
 #[cfg(test)]
 use startup::StartupStores;
 use startup::{initial_settings_form, join_notices, load_start, load_startup_stores, load_token};
-pub(crate) use stats::{StatsMsg, StatsPageState, YearError};
+pub(crate) use stats::{StatsMsg, StatsPageState};
 use subscription::TrayLink;
-pub(crate) use team::{TeamMsg, TeamPageState};
+pub(crate) use team::{MemberFigures, TeamMsg, TeamPageState};
 pub(crate) use unsubmitted_warning::{UnsubmittedMsg, WEB_ADDRESS_INPUT_ID};
 pub(crate) use update::{DatePickerState, NavMsg};
 pub(crate) use update_check::{UpdateCheck, UpdateSchedule, UpdateState};
@@ -208,13 +208,6 @@ pub(crate) enum Message {
     // Pensum history
     Pensum(PensumMsg),
     ExtraVacation(ExtraVacationMsg),
-
-    /// The carryovers of a person by the year they go into, with the number of the job.
-    CarryoverComputed(
-        Person,
-        u64,
-        Result<std::collections::BTreeMap<i32, ComputedCarryover>, String>,
-    ),
 
     /// Bookings of past years.
     PastYears(past_years::PastYearsMsg),
@@ -354,7 +347,6 @@ pub(crate) struct EasyHarvest {
     /// Numbers the bookings looked for after a pensum change. Here, not on the pensum state, so
     /// that it goes on when that state is built again and no late answer can match.
     follow_up_gen: u64,
-    carryover_jobs: carryover::CarryoverJobs,
 
     // Sub-states
     pub settings_form: SettingsFormState,
@@ -370,7 +362,7 @@ pub(crate) struct EasyHarvest {
     pub bookings: Box<BookingsPageState>,
     pub team_settings: Tracked<easy_harvest_core::state::team::TeamSettings>,
     pub team: TeamPageState,
-    /// The pensum history of the user and the team members, with their computed carryover.
+    /// The pensum history of the user and the team members.
     pub pensum: PensumState,
     pub date_picker: DatePickerState,
 
@@ -543,7 +535,6 @@ impl EasyHarvest {
             impersonating: None,
             running_since: None,
             follow_up_gen: 0,
-            carryover_jobs: carryover::CarryoverJobs::default(),
             template_form: TemplateFormState::default(),
             work_day_edit: WorkDayEditState::default(),
             midnight: stores.midnight,
@@ -707,7 +698,6 @@ impl EasyHarvest {
             impersonating: None,
             running_since: None,
             follow_up_gen: 0,
-            carryover_jobs: carryover::CarryoverJobs::default(),
             settings_form: SettingsFormState::new(today.year()),
             connect: ConnectForm::default(),
             hosts: Hosts::Stub(harvest_stub::NOBODY.to_owned()),

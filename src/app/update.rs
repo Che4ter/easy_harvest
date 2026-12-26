@@ -57,25 +57,32 @@ impl EasyHarvest {
         let update = self.follow_update_channel();
         let bookings = self.follow_stale_bookings();
         let projects = self.follow_changed_team();
+        let past_years = self.load_missing_years();
         let leave = self.leave_when_done();
         Task::batch([
-            task, setup, left, vacation, directory, update, bookings, projects, leave,
+            task, setup, left, vacation, directory, update, bookings, projects, past_years, leave,
         ])
     }
 
     fn update_by_clock(&mut self, message: Message) -> Task<Message> {
         let Some(previous) = self.refresh_now() else {
-            return self.handle(message);
+            let is_window_shown = matches!(message, Message::TrayToggle);
+            let task = self.handle(message);
+            return if is_window_shown {
+                // The last try, on a new day above all, may have failed.
+                Task::batch([task, self.reload_stale_figures()])
+            } else {
+                task
+            };
         };
         // A planned pensum may be in force now, and other computers were used meanwhile.
-        let arrived = self.follow_other_computers();
+        let arrived = self.follow_other_computers_on_page();
         // A page whose question is about nothing any more is not busy.
         self.close_question_without_entry();
         if matches!(message, Message::Nav(NavMsg::PageChanged(_))) {
             self.pensum.tell_loss_again();
         }
-        // Planned vacation turns into used vacation, and so on.
-        self.mark_booked_pages_stale();
+        self.mark_figures_stale();
         let may_follow = self.shows_idle_day(previous) && !chooses_date(&message);
         let idle_pages = self.idle_pages_of(previous.year());
         let task = self.handle(message);
@@ -85,9 +92,7 @@ impl EasyHarvest {
             Task::none()
         };
         let year = self.follow_new_year(previous, &idle_pages);
-        let jobs = self.start_jobs_of_new_day();
-        let balances = self.reload_changed_balances(&arrived);
-        Task::batch([task, follow, year, self.reload_stale_page(), jobs, balances])
+        Task::batch([task, follow, year, self.reload_stale_page(), arrived])
     }
 
     pub(super) fn handle(&mut self, message: Message) -> Task<Message> {
@@ -143,9 +148,6 @@ impl EasyHarvest {
             // ── Pensum history ──
             Message::Pensum(msg) => self.update_pensum(msg),
             Message::ExtraVacation(msg) => self.update_extra_vacation(msg),
-            Message::CarryoverComputed(who, number, result) => {
-                self.on_carryover_computed(who, number, result)
-            }
 
             Message::PastYears(msg) => self.update_past_years(msg),
 
@@ -154,7 +156,10 @@ impl EasyHarvest {
 
             // ── Stats ──
             Message::Stats(msg) => self.update_stats(msg),
-            Message::Adjustment(who, msg) => self.update_adjustment(who, msg),
+            Message::Adjustment(who, msg) => {
+                self.update_adjustment(who, msg);
+                Task::none()
+            }
 
             // ── Current user ──
             Message::LoadProfile => self.load_profile(Wait::Quiet),
@@ -246,7 +251,7 @@ impl EasyHarvest {
         }
     }
 
-    /// Stores the user and starts the page load plus the background carryover jobs, unsubmitted check, company and budget loads.
+    /// Stores the user and starts the page load, the unsubmitted check, the company and the budgets.
     fn on_current_user_loaded(&mut self, result: Result<CurrentUserInfo, String>) -> Task<Message> {
         self.note_repeated(Topic::Profile, "Could not load user profile", &result);
         match result {
@@ -296,7 +301,6 @@ impl EasyHarvest {
         Task::batch([
             assignments,
             self.dispatch_page_load(&self.page.clone()),
-            self.start_carryover_jobs(),
             self.update_unsubmitted(UnsubmittedMsg::Check { force: true }),
             company,
             // Background: budgets, so the entry form can show
@@ -458,10 +462,6 @@ impl EasyHarvest {
                     self.vacation.stale = false;
                     self.load_vacation(Wait::Shown)
                 } else {
-                    // The vacation tasks or the pensum may have changed.
-                    if self.vacation.summary.is_some() {
-                        self.recompute_vacation_summary();
-                    }
                     Task::none()
                 }
             }
@@ -520,8 +520,8 @@ impl EasyHarvest {
         self.pensum.close_lists();
         self.clear_banner();
         self.project_tracking.drag = None;
-        let arrived = self.follow_other_computers();
-        let jobs = self.start_due_carryover_jobs(&arrived);
+        self.follow_other_computers();
+        self.say_missing_years_again(&page);
         let task = if page == Page::Settings {
             // Refresh profile inputs from current settings
             self.fill_profile_form();
@@ -545,7 +545,7 @@ impl EasyHarvest {
             self.dispatch_page_load(&page)
         };
         self.page = page;
-        Task::batch([task, jobs])
+        task
     }
 
     /// Shows `date`, with nothing of the day before, and loads it.

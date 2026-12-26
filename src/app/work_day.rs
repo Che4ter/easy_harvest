@@ -113,15 +113,14 @@ impl EasyHarvest {
         self.recheck_split();
         self.sync_tray_phase();
         let update = self.check_for_update_when_due();
-        let carryover = self.try_failed_jobs_again();
         let profile = self.retry_profile(Retry::WhenDue);
         let day = self.retry_day();
         if !self.window.visible {
-            return Task::batch([update, carryover, profile, day]);
+            return Task::batch([update, profile, day]);
         }
         // Throttled, so this re-checks every few minutes while visible.
         let unsubmitted = self.update_unsubmitted(UnsubmittedMsg::Check { force: false });
-        Task::batch([update, carryover, profile, day, unsubmitted])
+        Task::batch([update, profile, day, unsubmitted])
     }
 
     /// Clears the end time, records the gap as a break, saves the day and syncs the tray. A day

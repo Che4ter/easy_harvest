@@ -345,6 +345,7 @@ impl EasyHarvest {
             first_work_day: Some(start),
             vacation_task_ids: task,
             brought_along,
+            carried: self.known_into(start.year()),
         })
     }
 

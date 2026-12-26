@@ -130,7 +130,7 @@ impl EasyHarvest {
         if profile_of(&self.settings) != before {
             self.follow_profile(was_typed);
             self.recompute_expected_hours();
-            self.recompute_vacation_summary();
+            self.drop_outdated_follow_ups();
         }
     }
 
@@ -159,10 +159,17 @@ impl EasyHarvest {
     /// settings were saved.
     pub(super) fn change_settings_or_warn(&mut self, change: impl FnOnce(&mut Settings)) -> bool {
         let result = self.change_settings(change);
-        if let Err(SettingsSaveError::Store(e)) = &result {
-            self.notices
-                .tell(Topic::SettingsSave, format!("Failed to save settings: {e}"));
+        if let Err(e) = &result {
+            self.warn_settings_not_saved(e);
         }
         result.is_ok()
+    }
+
+    /// Adds a write error to the error banner, which says already that the file is `Blocked`.
+    pub(super) fn warn_settings_not_saved(&mut self, error: &SettingsSaveError) {
+        if let SettingsSaveError::Store(e) = error {
+            let text = format!("Failed to save settings: {e}");
+            self.notices.tell(Topic::SettingsSave, text);
+        }
     }
 }

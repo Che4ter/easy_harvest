@@ -1,18 +1,20 @@
 //! The requests for past years, in any order with what happens meanwhile. The end of each message
-//! does not ask for them yet, so [`load`] does, and nothing else the app starts is run.
+//! asks for what is missing. Here [`load`] does it, when the test wants it: the messages come while
+//! there is no network, see [`offline`].
 
 use super::*;
 use crate::app::banner::Notice;
 use crate::app::connect::Hosts;
 use crate::app::connect::tests::accepted;
 use crate::app::harvest_stub::{
-    Log, NO_ANSWER, NOBODY, booked_json, connected, entry_list, finish, messages, no_entries,
-    show_overtime_of, stub, type_adjustment,
+    Log, NO_ANSWER, NOBODY, booked_json, client, connected, entry_list, finish, messages,
+    no_entries, show_overtime_of, stub, type_adjustment,
 };
+use crate::app::pensum::tests::started_on;
 use crate::app::setup::SetupReason;
 use crate::app::{
-    AccountRequest, Clock, EasyHarvest, NavMsg, Page, SettingsMsg, SetupStep, StatsMsg, TeamMsg,
-    VacationMsg, WorkDayMsg,
+    AccountRequest, Clock, EasyHarvest, Load, NavMsg, Page, SettingsMsg, SetupStep, StatsMsg,
+    TeamMsg, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::team::TeamMember;
@@ -22,6 +24,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod answers;
+mod pages;
 mod people;
 mod waits;
 
@@ -32,11 +35,23 @@ fn d(year: i32, month: u32, day: u32) -> Date {
     Date::new(year, month, day).unwrap()
 }
 
+/// Does `act` without asking Harvest for anything.
+fn offline<T>(app: &mut EasyHarvest, act: impl FnOnce(&mut EasyHarvest) -> T) -> T {
+    let client = app.client.take();
+    let done = act(app);
+    app.client = app.client.take().or(client);
+    done
+}
+
+fn send(app: &mut EasyHarvest, message: Message) {
+    offline(app, |app| drop(app.update(message)));
+}
+
 /// The clock ticks at this time.
 fn tick(app: &mut EasyHarvest, date: Date, hour: u32, minute: u32) {
     let time = Time::new(hour, minute, 0).unwrap();
     app.clock = Clock::Fixed(Zone::utc().instant(date, time, None).unwrap());
-    drop(app.update(Message::WorkDay(WorkDayMsg::Tick)));
+    send(app, Message::WorkDay(WorkDayMsg::Tick));
 }
 
 const TODAY: (i32, u32, u32) = (2026, 12, 26);
@@ -51,7 +66,6 @@ fn tick_after(app: &mut EasyHarvest, minutes: u32) {
 fn app_since(dir: &Path, url: &str, start: impl Into<Option<Date>>) -> EasyHarvest {
     let mut app = connected(dir, url);
     app.settings.first_work_day = start.into();
-    app.settings.zero_carryovers_checked = Some(d(2025, 1, 1));
     tick_after(&mut app, 0);
     app
 }
@@ -82,7 +96,7 @@ fn use_folder(app: &mut EasyHarvest, dir: &Path) {
         SettingsMsg::DataDirChanged(dir.display().to_string()),
         SettingsMsg::SaveDataDir,
     ] {
-        drop(app.update(Message::Settings(msg)));
+        send(app, Message::Settings(msg));
     }
     assert_eq!(app.settings.data_dir, dir);
 }
@@ -95,7 +109,7 @@ async fn load(app: &mut EasyHarvest) {
 
 fn arrive(app: &mut EasyHarvest, answers: Vec<Message>) {
     for answer in answers {
-        drop(app.update(answer));
+        send(app, answer);
     }
 }
 
@@ -127,6 +141,16 @@ fn hours_in(app: &EasyHarvest, who: Person, year: i32) -> f64 {
     app.booked(who)[&year].total(d(year, 1, 1), d(year, 12, 31))
 }
 
+/// Whether `year` of `who` can be calculated.
+fn state(app: &EasyHarvest, who: Person, year: i32) -> Load<()> {
+    match app.year_of(who, year) {
+        Load::Loaded(_) => Load::Loaded(()),
+        Load::LoadingYears => Load::LoadingYears,
+        Load::YearsMissing => Load::YearsMissing,
+        other => panic!("{other:?}"),
+    }
+}
+
 /// The lines of the banner about past years.
 fn lines(app: &EasyHarvest) -> Vec<String> {
     let text = app.notices.text().unwrap_or_default();
@@ -155,14 +179,14 @@ async fn past_years_are_one_request_per_person() {
     let dir = tempfile::tempdir().unwrap();
     let (url, log) = stub(|_, _| entry_list(&[booked_json("2024-03-04", 8.0, 1)]));
     let mut app = app_since(dir.path(), &url, d(2022, 3, 1));
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Loading);
-    assert_eq!(app.years_state(OWN, 2022), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::LoadingYears);
+    assert_eq!(state(&app, OWN, 2022), Load::Loaded(()));
     load(&mut app).await;
     let once = [span(1, "2022-01-01", "2025-12-31")];
     assert_eq!(asked(&log), once);
     assert_eq!(years_of(&app, OWN), [2022, 2023, 2024, 2025]);
     assert_eq!(hours_in(&app, OWN, 2024), 8.0);
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
     load(&mut app).await;
     assert_eq!(asked(&log), once, "nothing is missing");
 }
@@ -174,7 +198,7 @@ async fn nothing_is_asked_without_a_start_day() {
     let mut app = app_since(dir.path(), &url, None);
     load(&mut app).await;
     assert_eq!(asked(&log), []);
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
 }
 
 /// Nor for somebody who began this year.
@@ -185,7 +209,7 @@ async fn nothing_is_asked_for_the_first_year() {
     let mut app = app_since(dir.path(), &url, d(2026, 2, 1));
     load(&mut app).await;
     assert_eq!(asked(&log), []);
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Known);
+    assert_eq!(state(&app, OWN, 2026), Load::Loaded(()));
 }
 
 /// The answers would be lost, and asked for again and again.
@@ -196,13 +220,39 @@ async fn nothing_is_asked_before_the_user_is_known_and_during_the_setup() {
     let mut app = app_since(dir.path(), &url, d(2022, 3, 1));
     app.harvest_user_id = None;
     load(&mut app).await;
-    assert_eq!(app.years_state(OWN, 2026), YearsState::Failed);
+    assert_eq!(state(&app, OWN, 2026), Load::YearsMissing);
     app.harvest_user_id = Some(1);
     app.setup.step = Some(SetupStep::Work);
     app.setup.reason = SetupReason::First;
     assert!(app.is_setup_open());
     load(&mut app).await;
     assert_eq!(asked(&log), []);
+}
+
+/// Nothing can be calculated from them then. They are asked for once it can be used again.
+#[tokio::test]
+async fn nothing_is_asked_while_the_history_cannot_be_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = stub(|_, _| no_entries());
+    let mut app = app_since(dir.path(), &url, d(2024, 3, 1));
+    lead(&mut app, vec![member(9, "Wheatley", d(2024, 3, 1))]);
+    assert!(app.save_settings_or_warn());
+    let file = dir.path().join("pensum_history.json");
+    let away = dir.path().join("away.json");
+    std::fs::rename(&file, &away).unwrap();
+    let mut app = started_on(dir.path(), d(2026, 12, 26));
+    app.client = Some(client(&url));
+    assert!(!app.has_usable_history());
+    load(&mut app).await;
+    assert_eq!(asked(&log), []);
+
+    std::fs::rename(&away, &file).unwrap();
+    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Stats)));
+    assert!(app.has_usable_history());
+    load(&mut app).await;
+    load(&mut app).await;
+    let years = |user| span(user, "2024-01-01", "2025-12-31");
+    assert_eq!(asked(&log), [years(1), years(9)]);
 }
 
 #[tokio::test]
@@ -218,7 +268,7 @@ async fn an_earlier_start_day_from_the_other_computer_loads_the_years_before() {
         serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     settings["first_work_day"] = "2020-05-01".into();
     std::fs::write(&file, settings.to_string()).unwrap();
-    drop(app.update(Message::Nav(NavMsg::PageChanged(Page::Settings))));
+    send(&mut app, Message::Nav(NavMsg::PageChanged(Page::Settings)));
     load(&mut app).await;
     let expected = [
         span(1, "2022-01-01", "2025-12-31"),

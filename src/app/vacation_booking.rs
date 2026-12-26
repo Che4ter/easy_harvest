@@ -439,12 +439,13 @@ impl EasyHarvest {
         match error {
             VacationBookingError::Leftovers { days, .. }
             | VacationBookingError::Unchecked { days, .. } => {
-                let left = days.first();
-                let follow = left.map_or_else(Task::none, |day| self.follow_own_booking(*day));
-                if self.impersonating.is_some() {
-                    return follow;
+                if let Some(&day) = days.first() {
+                    self.follow_own_booking(day);
                 }
-                Task::batch([follow, self.load_vacation(Wait::Quiet)])
+                if self.impersonating.is_some() {
+                    return Task::none();
+                }
+                self.load_vacation(Wait::Quiet)
             }
             VacationBookingError::AlreadyBooked(_) | VacationBookingError::NotBooked(_) => {
                 Task::none()

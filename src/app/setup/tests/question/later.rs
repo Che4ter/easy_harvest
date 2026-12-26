@@ -3,7 +3,6 @@
 //! carryover, and the same day typed in the settings.
 
 use super::*;
-use crate::app::profile::field_text;
 
 const NOTHING_LEFT: &str =
     "Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover.";
@@ -16,7 +15,7 @@ fn carried_nothing(year: i32) -> String {
 /// What this year starts with.
 fn carried(app: &EasyHarvest) -> [f64; 2] {
     let year = app.now.date().year();
-    let carried = app.year_inputs(Person::Own, year).unwrap().carried;
+    let carried = app.year_inputs(Person::Own, year).unwrap().start;
     [carried.overtime_hours, carried.vacation_days]
 }
 
@@ -96,66 +95,50 @@ async fn find(computer: &mut Computer, dir: &Path, app: EasyHarvest, runs: bool)
 /// neither the start day nor the typed carryover.
 #[tokio::test]
 async fn an_older_version_that_writes_its_settings_back_takes_no_figure_away() {
-    // As v1.13.0 left it, and calculated by this version, with a payout in the year before.
-    for is_calculated in [false, true] {
-        for (figures_typed, runs) in [(None, false), (None, true), (Some(["12.5", "3"]), true)] {
-            let case = format!("{is_calculated} {figures_typed:?} {runs}");
-            let mut computer = computer_with_bookings();
-            let dir = computer.root.path().join("Portal");
-            write_old_folder(&dir, 0.8, CALCULATED);
-            let payout = r#"{"next_id":1,"years":{"2025":[{"id":0,"date":"2025-10-01","hours":-1.3,"reason":"Paid in cake"}]}}"#;
-            std::fs::write(dir.join("overtime_adjustments.json"), payout).unwrap();
-            let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-            if is_calculated {
-                run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
-                let own = app.person_pensum(Person::Own).unwrap();
-                assert!(!own.carryover[&2026].adopted);
-            }
-            let before = figures(&mut app, 2026).await;
-            let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
-            if let Some([overtime, vacation]) = figures_typed {
-                send(&mut app, SetupMsg::AnswerStart).await;
-                say_before(&mut app, overtime, vacation).await;
-            } else {
-                answer(&mut app).await;
-            }
-            finish_question(&mut app).await;
-            let answered = figures(&mut app, 2026).await;
-            assert_eq!(answered == before, figures_typed.is_none(), "{case}");
-            let start = carried(&app);
-
-            std::fs::write(dir.join("settings.json"), &old_settings).unwrap();
-            let mut app = find(&mut computer, &dir, app, runs).await;
-            assert_eq!(app.settings.first_work_day, None, "{case}");
-            assert_eq!(
-                carried(&app).map(f64::to_bits),
-                start.map(f64::to_bits),
-                "{case}"
-            );
-            assert_eq!(
-                figures(&mut app, 2026).await[2..5],
-                answered[2..5],
-                "{case}"
-            );
-            // Also after the next start, and in January.
-            let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-            assert_eq!(
-                figures(&mut app, 2026).await[2..5],
-                answered[2..5],
-                "{case}"
-            );
-            open_fields(&mut app).await;
-            assert_shown(&app, USED).await;
-            send(&mut app, SetupMsg::Next).await;
-            finish_question(&mut app).await;
-            assert_eq!(figures(&mut app, 2026).await, answered, "{case}");
+    for (figures_typed, runs) in [(None, false), (None, true), (Some(["12.5", "3"]), true)] {
+        let case = format!("{figures_typed:?} {runs}");
+        let mut computer = computer_with_bookings();
+        let dir = computer.root.path().join("Portal");
+        write_old_folder(&dir, 0.8, CALCULATED);
+        let payout = r#"{"next_id":1,"years":{"2025":[{"id":0,"date":"2025-10-01","hours":-1.3,"reason":"Paid in cake"}]}}"#;
+        std::fs::write(dir.join("overtime_adjustments.json"), payout).unwrap();
+        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+        let before = figures(&mut app, 2026).await;
+        let old_settings = std::fs::read(dir.join("settings.json")).unwrap();
+        if let Some([overtime, vacation]) = figures_typed {
+            send(&mut app, SetupMsg::AnswerStart).await;
+            say_before(&mut app, overtime, vacation).await;
+        } else {
+            answer(&mut app).await;
         }
+        finish_question(&mut app).await;
+        let answered = figures(&mut app, 2026).await;
+        assert_eq!(answered == before, figures_typed.is_none(), "{case}");
+        let start = carried(&app);
+
+        std::fs::write(dir.join("settings.json"), &old_settings).unwrap();
+        let mut app = find(&mut computer, &dir, app, runs).await;
+        assert_eq!(app.settings.first_work_day, None, "{case}");
+        assert_eq!(
+            carried(&app).map(f64::to_bits),
+            start.map(f64::to_bits),
+            "{case}"
+        );
+        assert_eq!(figures(&mut app, 2026).await[..4], answered[..4], "{case}");
+        // Also after the next start, and in January.
+        let mut app = on(&mut computer, &dir, CHRISTMAS).await;
+        assert_eq!(figures(&mut app, 2026).await[..4], answered[..4], "{case}");
+        open_fields(&mut app).await;
+        assert_shown(&app, USED).await;
+        send(&mut app, SetupMsg::Next).await;
+        finish_question(&mut app).await;
+        assert_eq!(figures(&mut app, 2026).await, answered, "{case}");
     }
 }
 
-/// The results of the years after the start day are built on it.
+/// Then the years after the start day are not calculated until the same day is there again.
 #[tokio::test]
-async fn an_older_version_that_writes_its_settings_back_in_january_takes_no_figure_away() {
+async fn the_same_first_day_brings_the_years_back_that_an_older_version_took_away() {
     let mut computer = computer_with_bookings();
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
@@ -166,19 +149,19 @@ async fn an_older_version_that_writes_its_settings_back_in_january_takes_no_figu
     let mut app = on(&mut computer, &dir, JANUARY).await;
     assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
     std::fs::write(dir.join("settings.json"), old_settings).unwrap();
-    for runs in [true, false] {
-        app = find(&mut computer, &dir, app, runs).await;
-        assert_eq!(app.settings.first_work_day, None);
-        assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
-    }
+    let mut app = find(&mut computer, &dir, app, true).await;
+    assert_eq!(app.settings.first_work_day, None);
+    type_start(&mut app, "01.01.2026").await;
+    assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
 }
 
-/// What the older version took away is back, and then the first day is another one.
+/// What the older version took away is back, and then the first day is another one: a typed figure
+/// stays with every day.
 #[tokio::test]
-async fn a_figure_that_came_back_does_not_outlive_another_first_day() {
+async fn a_figure_that_came_back_stays_with_another_first_day() {
     for (day, is_in_settings, overtime, days_left) in [
-        ("01.07.2026", false, 0.0, 7.6),
-        ("01.05.2024", true, 2.74, 51.7),
+        ("01.07.2026", false, 17.6, 17.6),
+        ("01.05.2024", true, 18.97, 30.0),
     ] {
         for runs in [true, false] {
             let case = format!("{day}, runs: {runs}");
@@ -214,8 +197,7 @@ async fn a_figure_that_came_back_does_not_outlive_another_first_day() {
     }
 }
 
-/// The settings of the older version can hold another week too: then the years after the answer
-/// are calculated again.
+/// The settings of the older version can hold another week too: then every year counts with it.
 #[tokio::test]
 async fn another_week_that_comes_with_the_old_settings_is_noticed() {
     let mut computer = computer_with_bookings();
@@ -227,13 +209,13 @@ async fn another_week_that_comes_with_the_old_settings_is_noticed() {
     finish_question(&mut app).await;
     let mut app = on(&mut computer, &dir, JANUARY).await;
     assert_figures(on_the_pages(&mut app).await, 18.97, 55.0);
-    let into_2027 =
-        |app: &EasyHarvest| app.person_pensum(Person::Own).unwrap().carryover[&2027].overtime_hours;
+    let into_2027 = |app: &EasyHarvest| app.start_into(Person::Own, 2027).unwrap().overtime_hours;
     assert!((into_2027(&app) - 18.97).abs() < 0.01);
     let other_week = old_settings.replace("41.0", "40.0");
     assert_ne!(other_week, old_settings);
     std::fs::write(dir.join("settings.json"), other_week).unwrap();
-    let app = find(&mut computer, &dir, app, true).await;
+    let mut app = find(&mut computer, &dir, app, true).await;
+    type_start(&mut app, "01.01.2026").await;
     assert!(into_2027(&app) > 50.0, "{}", into_2027(&app));
 }
 
@@ -338,8 +320,8 @@ async fn another_first_day_in_the_settings_brings_nothing_along() {
     assert_eq!(app.typed_before(2026), None);
 }
 
-/// Last year is read again at each start when this version calculated it. That can end after the
-/// page was opened: a field nobody touched follows.
+/// An official figure can come from another computer while the page is open: a field nobody touched
+/// follows.
 #[tokio::test]
 async fn a_field_that_nobody_touched_follows_the_figure() {
     for typed_days in [None, Some("4")] {
@@ -347,23 +329,58 @@ async fn a_field_that_nobody_touched_follows_the_figure() {
         let dir = computer.root.path().join("Portal");
         write_old_folder(&dir, 0.8, CALCULATED);
         let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-        run(&mut app, Message::Settings(SettingsMsg::CarryoverReset)).await;
-        let late = d(2025, 12, 30);
-        let mut all = computer.bookings.lock().unwrap().clone().unwrap();
-        all.push((late, booked_json(&late.iso(), 6.0, 1)));
-        computer.book(all);
-        let mut app = computer.begin(&dir, true);
+        let mut there = on(&mut computer, &dir, CHRISTMAS).await;
         open_fields(&mut app).await;
-        assert_eq!(typed(&app)[0], "6.87");
+        assert_eq!(typed(&app), ["17.6", "10"]);
         if let Some(days) = typed_days {
             send(&mut app, SetupMsg::VacationChanged(days.into())).await;
         }
-        run(&mut app, Message::LoadProfile).await;
-        let days = field_text(carried(&app)[1]);
-        assert_eq!(typed(&app), ["12.87", typed_days.unwrap_or(&days)]);
+        for msg in [
+            SettingsMsg::CarryoverYearChanged("2026".into()),
+            SettingsMsg::CarryoverHolidayChanged("8".into()),
+            SettingsMsg::CarryoverOvertimeChanged("12.87".into()),
+            SettingsMsg::CarryoverSave,
+            SettingsMsg::CarryoverSave,
+        ] {
+            run(&mut there, Message::Settings(msg)).await;
+        }
+        run(&mut app, Message::TrayToggle).await;
+        assert_eq!(typed(&app), ["12.87", typed_days.unwrap_or("8")]);
         send(&mut app, SetupMsg::Next).await;
         finish_question(&mut app).await;
         assert!((carried(&app)[0] - 12.87).abs() < 1e-9);
+    }
+}
+
+/// The years from an earlier first day on are asked for once.
+#[tokio::test]
+async fn an_earlier_first_day_needs_one_request() {
+    let mut computer = computer_with_bookings();
+    let dir = computer.root.path().join("Portal");
+    write_old_folder(&dir, 0.8, CALCULATED);
+    let mut app = on(&mut computer, &dir, JANUARY).await;
+    for msg in [SetupMsg::AnswerStart, SetupMsg::Since(Since::ThisYear)] {
+        send(&mut app, msg).await;
+    }
+    // One request can be for more than one year.
+    let requests = |computer: &Computer| {
+        let paths = computer.log.all().into_iter().map(|request| request.path);
+        paths.filter(|path| path.contains("from=")).count()
+    };
+    let mut asked = (requests(&computer), computer.years_asked().len());
+    for (day, more) in [
+        ("01.01.2027", (1, 1)),
+        ("01.07.2026", (1, 2)),
+        ("01.09.2026", (0, 0)),
+    ] {
+        send(&mut app, SetupMsg::StartDayChanged(day.into())).await;
+        send(&mut app, SetupMsg::Next).await;
+        assert_eq!(app.setup.step, Some(SetupStep::Check), "{day}");
+        assert!(matches!(app.preview(), Preview::Known(_)), "{day}");
+        let now = (requests(&computer), computer.years_asked().len());
+        assert_eq!((now.0 - asked.0, now.1 - asked.1), more, "{day}");
+        asked = now;
+        send(&mut app, SetupMsg::Back).await;
     }
 }
 
@@ -476,10 +493,8 @@ async fn a_figure_typed_without_a_start_day_survives_an_older_version_too() {
     std::fs::write(dir.join("settings.json"), old_settings).unwrap();
     for runs in [true, false] {
         app = find(&mut computer, &dir, app, runs).await;
-        assert_eq!(app.typed_before(2026), None);
+        assert!(app.typed_before(2026).is_some());
         assert_eq!(carried(&app), [5.0, 2.0], "runs: {runs}");
-        // So that no start reads the year before again to replace it.
-        assert!(app.person_pensum(Person::Own).unwrap().carryover[&2026].adopted);
     }
 }
 
@@ -518,7 +533,7 @@ async fn an_answer_takes_the_line_about_a_change_that_does_not_count_away() {
     let dir = computer.root.path().join("Portal");
     write_old_folder(&dir, 0.8, CALCULATED);
     let mut app = on(&mut computer, &dir, CHRISTMAS).await;
-    drop(app.follow_own_booking(d(2025, 12, 30)));
+    app.follow_own_booking(d(2025, 12, 30));
     assert_shown_somewhere(
         &app,
         "Your change in 2025 is not in the carryover into 2026",
@@ -548,7 +563,7 @@ async fn the_same_first_day_entered_again_keeps_a_figure_that_came_back() {
         run(&mut app, Message::Settings(msg)).await;
     }
     let into_2026 = |app: &EasyHarvest| {
-        let carried = app.year_inputs(Person::Own, 2026).unwrap().carried;
+        let carried = app.year_inputs(Person::Own, 2026).unwrap().start;
         [carried.overtime_hours, carried.vacation_days]
     };
     assert_eq!(into_2026(&app), [5.0, 2.0]);

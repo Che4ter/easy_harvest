@@ -1,19 +1,15 @@
 //! What a page says while it has no answer of Harvest.
 
 use super::projects::manual_budget;
-use crate::app::YearError;
 use crate::app::drawn::{fields, shown};
 use crate::app::harvest_stub::{
-    NOBODY, answer_to, connected, entry_msg, overtime_arrives, type_adjustment,
+    NOBODY, answer_to, connected, entry_msg, overtime_answer, overtime_arrives, type_adjustment,
 };
-use crate::app::pensum::entry_mut;
-use crate::app::tests::{team_member, zero_year};
+use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
     ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg,
 };
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
-use easy_harvest_core::stats::YearOverview;
 use easy_harvest_core::time::Date;
 
 type Entries = Result<Vec<TimeEntry>, String>;
@@ -46,12 +42,7 @@ pub(super) fn billable(app: &EasyHarvest, entries: Entries) -> Message {
 }
 
 pub(super) fn overtime(app: &EasyHarvest) -> Message {
-    let who = app.shown_person();
-    let inputs = app.year_inputs(who, 2025).unwrap();
-    let (balance, _) = crate::app::tasks::year_balance_and_holidays(&[], app.now.date(), &inputs);
-    let months = Vec::new();
-    let answer = StatsMsg::Loaded(Ok(YearOverview { balance, months }));
-    answer_to(app, AccountRequest::Overtime, Message::Stats(answer))
+    answer_to(app, AccountRequest::Overtime, overtime_answer(app, &[]))
 }
 
 fn says(texts: &[String], wanted: &str) -> bool {
@@ -96,9 +87,7 @@ async fn a_failed_load_does_not_look_empty() {
 async fn an_overtime_year_that_did_not_load_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened(dir.path(), &Page::Stats);
-    let failed = Message::Stats(StatsMsg::Loaded(Err(YearError::Load(
-        "The lift is stuck.".into(),
-    ))));
+    let failed = Message::Stats(StatsMsg::Loaded(Err("The lift is stuck.".into())));
     let failed = answer_to(&app, AccountRequest::Overtime, failed);
     drop(app.update(failed));
     let texts = shown(&app).await;
@@ -124,7 +113,7 @@ async fn an_overtime_page_that_is_opened_again_in_vain_keeps_its_figures() {
     }
     let texts = shown(&app).await;
     assert!(says(&texts, "Loading overtime\u{2026}"), "{texts:?}");
-    let failed = StatsMsg::Loaded(Err(YearError::Load("The lift is stuck.".into())));
+    let failed = StatsMsg::Loaded(Err("The lift is stuck.".into()));
     let failed = answer_to(&app, AccountRequest::Overtime, Message::Stats(failed));
     drop(app.update(failed));
     let texts = shown(&app).await;
@@ -151,12 +140,12 @@ async fn a_refresh_and_another_year_begin_without_the_figures_before() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = opened(dir.path(), &Page::Stats);
-        overtime_arrives(&mut app, zero_year());
+        overtime_arrives(&mut app, &[]);
         type_adjustment(&mut app, Person::Own, typed);
         assert_eq!(fields(&app).await, typed);
         let what = format!("{action:?}");
         drop(app.update(Message::Stats(action)));
-        let failed = StatsMsg::Loaded(Err(YearError::Load("The lift is stuck.".into())));
+        let failed = StatsMsg::Loaded(Err("The lift is stuck.".into()));
         let failed = answer_to(&app, AccountRequest::Overtime, Message::Stats(failed));
         drop(app.update(failed));
         let texts = shown(&app).await;
@@ -166,34 +155,19 @@ async fn a_refresh_and_another_year_begin_without_the_figures_before() {
     }
 }
 
-/// While the overtime is read, the adjustments of the shown year stand below the line that says
-/// so, and no note about figures that are not there.
+/// While the overtime is read, the adjustments of the shown year stand below the line that says so.
 #[tokio::test]
 async fn the_adjustments_stay_below_the_line_that_the_overtime_loads() {
-    const NOTE: &str = "Carryover is not up to date";
     let dir = tempfile::tempdir().unwrap();
     let mut app = opened(dir.path(), &Page::Stats);
     for (year, reason) in [(2024, "cake"), (2025, "moon")] {
         let date = Date::new(year, 1, 10).unwrap();
         app.overtime_adjustments.add(date, 2.0, reason.into());
     }
-    app.change_history(|history| {
-        let person = entry_mut(history, Person::Own).unwrap();
-        let outdated = ComputedCarryover {
-            vacation_days: 0.0,
-            overtime_hours: 0.0,
-            adopted: false,
-            vacation_days_per_year: None,
-            stale: true,
-            calculated_with: None,
-        };
-        person.carryover.insert(2025, outdated);
-    })
-    .unwrap();
     let is_loading_above = |texts: &[String], reason: &str| {
         let at = |wanted: &str| texts.iter().position(|text| text == wanted);
         let loading = at("Loading overtime\u{2026}");
-        loading.is_some() && at(reason) > loading && !says(texts, NOTE)
+        loading.is_some() && at(reason) > loading
     };
 
     let first = shown(&app).await;
@@ -201,8 +175,6 @@ async fn the_adjustments_stay_below_the_line_that_the_overtime_loads() {
     assert!(!says(&first, "cake"), "{first:?}");
     let loaded = overtime(&app);
     drop(app.update(loaded));
-    let texts = shown(&app).await;
-    assert!(says(&texts, NOTE), "{texts:?}");
 
     drop(app.update(Message::Stats(StatsMsg::YearPrev)));
     let texts = shown(&app).await;

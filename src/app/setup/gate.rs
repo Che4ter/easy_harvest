@@ -48,7 +48,6 @@ impl Message {
             | Self::Bookings(_)
             | Self::Team(_)
             | Self::ExtraVacation(_)
-            | Self::CarryoverComputed(..)
             | Self::PastYears(_)
             | Self::TestVersionsToggled(_) => false,
         }

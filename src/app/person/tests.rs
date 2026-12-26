@@ -1,9 +1,13 @@
-use super::super::harvest_stub::{client, entry, entry_json, entry_list, run, stub};
+use super::super::harvest_stub::{
+    client, entry, entry_json, entry_list, run, shown_card, shown_vacation, stub,
+};
 use super::super::pensum::tests::set_in_force;
 use super::super::{Message, NavMsg, TeamMsg};
 use super::*;
+use easy_harvest_core::holidays::YearCarryover;
 use easy_harvest_core::state::overtime_adjustments::{OvertimeAdjustment, OvertimeAdjustmentStore};
 use easy_harvest_core::state::team::TeamMember;
+use std::collections::BTreeMap;
 
 /// The user at 100 % and the member 9 at 50 % of 41 hours a week.
 fn app(dir: &std::path::Path) -> EasyHarvest {
@@ -96,17 +100,15 @@ fn the_year_inputs_are_those_of_the_person() {
 
     let member = app.year_inputs(Person::Member(9), 2025).unwrap();
     assert_eq!(member.adjustments, 2.0);
-    assert_eq!(member.user_id, Some(9));
-    assert_eq!(member.holiday_task_ids, [99]);
-    assert!((member.carried.vacation_days - 2.0).abs() < 1e-9);
-    assert_eq!(member.carried.overtime_hours, 3.0);
-    assert!((member.total_holiday_days() - 22.0).abs() < 1e-9);
+    assert_eq!(member.vacation_tasks, [99]);
+    assert!((member.start.vacation_days - 2.0).abs() < 1e-9);
+    assert_eq!(member.start.overtime_hours, 3.0);
+    assert!((member.entitlement - 22.0).abs() < 1e-9);
 
-    // Without a loaded profile the own inputs exist, only the id is missing.
+    // Without a loaded profile too.
     let own = app.year_inputs(Person::Own, 2025).unwrap();
-    assert_eq!(own.user_id, None);
     assert_eq!(own.adjustments, -7.0);
-    assert_eq!(own.total_holiday_days(), 25.0);
+    assert_eq!(own.entitlement, 25.0);
     assert!(app.year_inputs(Person::Member(404), 2025).is_none());
 }
 
@@ -119,10 +121,40 @@ fn the_vacation_summary_follows_the_viewed_member() {
     app.vacation.year = 2025;
     // Half a day of the user's, a whole one of the member's.
     app.vacation.entries = vec![entry(1, "2025-01-10", 4.1, 99, false)];
-    app.recompute_vacation_summary();
-    let summary = app.vacation.summary.unwrap();
+    let summary = shown_vacation(&app).unwrap();
     assert!((summary.used_days - 1.0).abs() < 1e-9, "{summary:?}");
     assert!((summary.total_days - 20.0).abs() < 1e-9, "{summary:?}");
+}
+
+/// Harvest can send an entry on two pages of its answer. The card and the carryover count it once
+/// too.
+#[test]
+fn an_entry_that_comes_twice_counts_once_on_the_vacation_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.settings.holiday_task_ids = vec![99];
+    drop(set_in_force(&mut app, Person::Own, "50"));
+    app.vacation.year = 2025;
+    let days = [
+        (1, "2025-01-10", 4.1),
+        (1, "2025-01-10", 4.1),
+        (2, "2025-01-15", 4.1),
+        (3, "2025-01-16", 2.05),
+        (3, "2025-01-16", 2.05),
+    ];
+    let days = days.map(|(id, date, hours)| entry(id, date, hours, 99, false));
+    app.vacation.entries = days.to_vec();
+    let of_page = shown_vacation(&app).unwrap();
+    let whole = |days: f64| (days * 100.0).round() / 100.0;
+    let shown = [
+        of_page.used_days,
+        of_page.used_hours,
+        of_page.booked_days,
+        of_page.booked_hours,
+    ];
+    assert_eq!(shown.map(whole), [2.0, 8.2, 0.5, 2.05]);
+    let left = of_page.total_days - 2.5;
+    assert!((of_page.days_remaining - left).abs() < 1e-9, "{of_page:?}");
 }
 
 #[tokio::test]
@@ -144,37 +176,8 @@ async fn a_team_card_shows_the_members_balance() {
         "{query}"
     );
     assert_eq!(entries.next(), None);
-    let balance = app.team.stats[&9].year_balance.as_ref().unwrap();
+    let balance = shown_card(&app, 9).unwrap().balance;
     assert!((balance.total_balance - 1.0).abs() < 1e-9, "{balance:?}");
-}
-
-/// A clock that was wrong for a while can leave a result into next year.
-#[test]
-fn only_a_past_year_keeps_the_vacation_days_it_was_calculated_with() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app(dir.path());
-    app.settings.total_holiday_days_per_year = 27;
-    app.team_settings.members[0].total_holiday_days_per_year = 27;
-    let result = ComputedCarryover {
-        vacation_days: 0.0,
-        overtime_hours: 0.0,
-        adopted: false,
-        vacation_days_per_year: Some(25),
-        stale: false,
-        calculated_with: None,
-    };
-    app.change_history(|history| {
-        let own = history.own.as_mut().unwrap();
-        for person in [own, history.members.get_mut(&9).unwrap()] {
-            person.carryover = [2025, 2026, 2027].map(|year| (year, result.clone())).into();
-        }
-    })
-    .unwrap();
-    for who in [Person::Own, Person::Member(9)] {
-        let days = [2024, 2025, 2026]
-            .map(|year| app.year_inputs(who, year).unwrap().holiday_days_per_year);
-        assert_eq!(days, [25, 27, 27], "{who:?}");
-    }
 }
 
 fn give(app: &mut EasyHarvest, who: Person, year: i32, days: f64) {
@@ -195,6 +198,7 @@ fn extra_days_count_whole_and_only_from_the_first_work_year_on() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     app.settings.first_work_day = Date::new(2025, 7, 1);
+    app.vacation.is_loaded = true;
     for (year, total, extra) in [
         (2024, 0.0, 0.0),
         (2025, 17.602_739_726, 5.0),
@@ -202,8 +206,7 @@ fn extra_days_count_whole_and_only_from_the_first_work_year_on() {
     ] {
         give(&mut app, Person::Own, year, 5.0);
         app.vacation.year = year;
-        app.recompute_vacation_summary();
-        let summary = app.vacation.summary.clone().unwrap();
+        let summary = shown_vacation(&app).unwrap();
         assert!((summary.total_days - total).abs() < 1e-6, "{summary:?}");
         assert!((summary.extra_days - extra).abs() < 1e-9, "{summary:?}");
         assert!((summary.days_remaining - total).abs() < 1e-6, "{summary:?}");

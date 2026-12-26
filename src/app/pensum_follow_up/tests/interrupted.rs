@@ -1,9 +1,8 @@
 //! Corrections that something ends early, and entries that change while one runs.
 
 use super::*;
-use crate::app::pensum::{Inputs, entry_mut};
-use easy_harvest_core::state::pensum_history::{CalculatedWith, TypedVacation};
-use std::collections::BTreeSet;
+use crate::app::pensum::entry_mut;
+use easy_harvest_core::state::pensum_history::TypedVacation;
 
 /// Runs `task` and what follows from it until Harvest got `count` changes. The answer to the last
 /// one is still on its way and gets lost.
@@ -311,142 +310,20 @@ async fn a_booking_edited_by_hand_is_known_again_from_the_next_press_on() {
     assert_eq!(lines(&app, OWN), listed);
 }
 
-fn past_days() -> [Held; 3] {
-    [
-        held(1, "2024-08-05", 8.2),
-        held(2, "2024-08-06", 8.2),
-        held(3, "2024-08-07", 8.2),
-    ]
-}
-
-/// The other computer calculated with the bookings as they were half way.
+/// The days left of 2023 count the corrected bookings once the correction is through.
 #[tokio::test]
-async fn a_correction_keeps_its_years_stale_when_another_computer_calculated_them() {
+async fn the_next_year_starts_with_what_the_correction_left() {
     let dir = tempfile::tempdir().unwrap();
-    let (url, log, _) = harvest(&past_days(), None);
+    let bookings = ["2023-08-07", "2023-08-08", "2023-08-09"];
+    let bookings = [1, 2, 3].map(|id| held(id, bookings[usize::try_from(id - 1).unwrap()], 8.2));
+    let (url, _, _) = harvest(&bookings, None);
     let mut app = app(dir.path(), &url);
-    changed(&mut app, OWN, "01.07.2024", "80").await;
-    let correction = app.update(Message::Pensum(CORRECT));
-    assert_eq!(first_wrong_year(&app), Some(2024));
-    until_sent(&mut app, correction, &log, 1).await;
-    change_on_another_computer(&app, |own| {
-        own["carryover"]["2025"]["stale"] = false.into();
-    });
-    drop(app.update(Message::TrayToggle));
-    assert_eq!(first_wrong_year(&app), Some(2024));
-    assert!(app.is_correcting_bookings(), "it goes on");
-}
-
-/// The other computer calculated half way again. The first job after the correction cannot save, and
-/// Harvest does not answer the second one.
-#[tokio::test]
-async fn a_job_that_fails_after_a_correction_forgets_no_year() {
-    let dir = tempfile::tempdir().unwrap();
-    let (url, log, _) = harvest(&past_days(), None);
-    let mut app = app(dir.path(), &url);
-    changed(&mut app, OWN, "01.07.2024", "80").await;
-    let correction = app.update(Message::Pensum(CORRECT));
-    until_sent(&mut app, correction, &log, 1).await;
-    change_on_another_computer(&app, |own| {
-        own["carryover"]["2025"]["stale"] = false.into();
-    });
-    app.take_over_history().unwrap();
-    assert_eq!(first_wrong_year(&app), None);
-    app.pensum.follow_ups.clear();
-    let file = dir.path().join("pensum_history.json");
-    let history = std::fs::read(&file).unwrap();
-    std::fs::remove_file(&file).unwrap();
-    std::fs::create_dir(&file).unwrap();
-    drop(app.start_carryover_job(OWN));
-    assert!(!app.is_carryover_updating(OWN), "it could not be saved");
-    std::fs::remove_dir(&file).unwrap();
-    for _ in 0..2 {
-        std::fs::write(&file, &history).unwrap();
-        app.follow_other_computers();
-        assert_eq!(first_wrong_year(&app), Some(2024));
-        drop(app.start_carryover_job(OWN));
-        assert!(app.is_carryover_updating(OWN));
-        let number = app.carryover_jobs.last_number;
-        drop(app.on_carryover_computed(OWN, number, Err("no cake".into())));
-    }
-}
-
-/// No job has counted the correction of 2023 yet.
-#[tokio::test]
-async fn another_correction_forgets_no_earlier_year() {
-    let dir = tempfile::tempdir().unwrap();
-    let (url, _, _) = harvest(&past_days(), None);
-    let mut app = app(dir.path(), &url);
-    changed(&mut app, OWN, "01.07.2024", "80").await;
-    app.pensum.corrected_years.insert(2023);
-    drop(app.update(Message::Pensum(CORRECT)));
-    assert!(app.is_correcting_bookings());
-    assert_eq!(app.pensum.corrected_years, BTreeSet::from([2023, 2024]));
-}
-
-/// The bookings are older than last year, which every job counts again. Here a save can come before
-/// the look that finds the results of the other computer.
-#[tokio::test]
-async fn a_year_the_other_computer_calculated_half_corrected_ends_right() {
-    for is_saved_between in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let bookings = ["2023-08-07", "2023-08-08", "2023-08-09"];
-        let bookings =
-            [1, 2, 3].map(|id| held(id, bookings[usize::try_from(id - 1).unwrap()], 8.2));
-        let (url, log, _) = harvest(&bookings, None);
-        let mut here = app(dir.path(), &url);
-        here.settings.first_work_day = Some(d(2023, 1, 1));
-        changed(&mut here, OWN, "01.07.2023", "80").await;
-        let days =
-            |app: &EasyHarvest| app.person_pensum(OWN).unwrap().carryover[&2024].vacation_days;
-        assert!((days(&here) - 21.25).abs() < 1e-9, "{}", days(&here));
-        here.save_settings().unwrap();
-
-        let correction = here.update(Message::Pensum(CORRECT));
-        let mut waiting = messages(correction).await;
-        while log.count("PATCH") < 1 {
-            let message = waiting.pop().expect("the correction goes on");
-            waiting.extend(messages(here.update(message)).await);
-        }
-        let mut there = connected(dir.path(), &url);
-        there.settings = here.settings.clone();
-        there.reload_history();
-        let job = there.start_carryover_job(OWN);
-        finish(&mut there, job).await;
-        assert!((days(&there) - 21.5).abs() < 1e-9, "{}", days(&there));
-
-        if is_saved_between {
-            assert!(here.change_history_or_warn(|history| {
-                let sam = history.members.get_mut(&9).unwrap();
-                sam.extra_vacation.add(2025, 1.0, "cake".into());
-            }));
-        }
-        drop(here.follow_other_computers_on_page());
-        assert!(here.is_correcting_bookings(), "it goes on");
-        for message in waiting {
-            run(&mut here, message).await;
-        }
-        let what = format!("{}, saved between: {is_saved_between}", days(&here));
-        assert!((days(&here) - 22.0).abs() < 1e-9, "{what}");
-    }
-}
-
-/// Another computer changed the pensum: the correction ends, and what it changed so far counts.
-#[tokio::test]
-async fn a_change_of_another_computer_ends_the_correction_and_starts_the_job() {
-    let dir = tempfile::tempdir().unwrap();
-    let (url, log, _) = harvest(&past_days(), None);
-    let mut app = app(dir.path(), &url);
-    changed(&mut app, OWN, "01.07.2024", "80").await;
-    let correction = app.update(Message::Pensum(CORRECT));
-    until_sent(&mut app, correction, &log, 1).await;
-    change_on_another_computer(&app, |own| {
-        own["changes"]["2025-06-01"] = serde_json::json!({ "percentage": 0.5 });
-    });
-    drop(app.update(Message::TrayToggle));
-    assert!(!app.is_correcting_bookings());
-    assert_eq!(first_wrong_year(&app), Some(2024));
-    assert!(app.is_carryover_updating(OWN));
+    app.settings.first_work_day = Some(d(2023, 1, 1));
+    changed(&mut app, OWN, "01.07.2023", "80").await;
+    let days = |app: &EasyHarvest| app.start_into(OWN, 2024).unwrap().vacation_days;
+    assert!((days(&app) - 21.25).abs() < 1e-9, "{}", days(&app));
+    press(&mut app).await;
+    assert!((days(&app) - 22.0).abs() < 1e-9, "{}", days(&app));
 }
 
 /// A save read the change of another computer while a booking was corrected.
@@ -484,7 +361,6 @@ async fn a_correction_that_is_out_of_date_reads_nothing_more() {
         .count();
     assert_eq!(read, 0);
     assert!(!app.is_correcting_bookings());
-    assert_eq!(first_wrong_year(&app), None, "the job ran");
 }
 
 /// Each answer asks for the next request, so what is under way is more than the running task.
@@ -560,18 +436,19 @@ async fn an_update_is_left_to_the_user_after_a_failed_correction_also_with_a_typ
     assert!(app.is_update_ready());
 }
 
-/// The corrected bookings are in 2023 and the carryover into 2024 was typed: neither that figure nor
-/// the one behind it, which was taken over, is calculated again. The typed one counts too when only
-/// the history still has it.
+/// The corrected bookings are in 2023. The figure into 2025 was taken over and does not count them:
+/// that is said, unless the one into 2024 was typed. A typed one counts too when only the history
+/// still has it.
 #[tokio::test]
-async fn a_correction_reaches_no_figure_behind_a_typed_carryover() {
-    for has_entry in [true, false] {
+async fn a_correction_before_a_figure_taken_over_is_named_and_behind_a_typed_one_not() {
+    for (is_typed, has_entry) in [(false, false), (true, false), (true, true)] {
         let dir = tempfile::tempdir().unwrap();
         let (url, _, _) = harvest(&[held(1, "2023-08-07", 8.2)], None);
         let mut app = app(dir.path(), &url);
         app.settings.first_work_day = Some(d(2023, 1, 1));
         if has_entry {
             let typed = YearCarryover {
+                holiday_hours: 16.4,
                 overtime_hours: 77.0,
                 is_user_defined: true,
                 ..YearCarryover::default()
@@ -579,46 +456,38 @@ async fn a_correction_reaches_no_figure_behind_a_typed_carryover() {
             app.settings.carryover.insert(2024, typed);
         }
         app.save_settings().unwrap();
-        let first = app.settings.first_work_day;
-        app.change_history_with_files(|history, files| {
+        app.change_history(|history| {
             let own = entry_mut(history, OWN).unwrap();
             let typed = TypedVacation {
                 vacation_days: 2.0,
                 holiday_hours: 16.4,
                 overtime_hours: Some(77.0),
             };
-            own.typed_vacation.insert(2024, typed);
-            for (into, vacation_days) in [(2024, 2.0), (2025, 4.0)] {
-                let note = Inputs::new(OWN, own, files).unwrap().of_year(into - 1);
-                assert_eq!(note.computed_for.unwrap().first_work_day, first);
-                let result = ComputedCarryover {
-                    vacation_days,
-                    overtime_hours: 77.0,
-                    adopted: true,
-                    vacation_days_per_year: None,
-                    stale: false,
-                    calculated_with: Some(CalculatedWith {
-                        adjustments: None,
-                        carried: None,
-                        ..note
-                    }),
-                };
-                own.carryover.insert(into, result);
+            if is_typed {
+                own.typed_vacation.insert(2024, typed);
             }
+            let taken_over = ComputedCarryover {
+                vacation_days: 4.0,
+                overtime_hours: 50.0,
+                adopted: true,
+            };
+            own.carryover.insert(2025, taken_over);
         })
         .unwrap();
-        // From 2024 on the pensum is as before, so nothing else reaches the figure into 2025.
-        changed(&mut app, OWN, "01.01.2024", "100").await;
         changed(&mut app, OWN, "01.07.2023", "80").await;
-        let correction = app.update(Message::Pensum(CORRECT));
-        assert!(app.is_correcting_bookings());
-        app.follow_other_computers();
-        finish(&mut app, correction).await;
-        let job = app.start_carryover_job(OWN);
-        finish(&mut app, job).await;
-        let carryover = &app.person_pensum(OWN).unwrap().carryover;
-        let is_as_before = |into| carryover[&into].adopted && !carryover[&into].stale;
-        assert!(is_as_before(2025), "{has_entry}: {carryover:?}");
-        assert!(has_entry || carryover[&2024].adopted, "{carryover:?}");
+        app.notices.clear();
+        press(&mut app).await;
+        let what = format!("typed: {is_typed}, entry: {has_entry}");
+        let told = app.notices.text().unwrap_or_default();
+        let line = "Your change in 2023 is not in the carryover into 2025, which was taken over";
+        assert_eq!(told.starts_with(line), !is_typed, "{what}: {told}");
+        let into = |year| app.start_into(OWN, year).unwrap();
+        let figure = into(2025);
+        assert_eq!(
+            (figure.vacation_days, figure.overtime_hours),
+            (4.0, 50.0),
+            "{what}"
+        );
+        assert_eq!(is_same(into(2024).overtime_hours, 77.0), is_typed, "{what}");
     }
 }

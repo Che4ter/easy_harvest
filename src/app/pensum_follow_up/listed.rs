@@ -1,11 +1,12 @@
 //! What the list after a pensum change says: the bookings by group and run of days with their
 //! buttons, and what was entered by hand.
 
-use super::{Date, OvertimeAdjustmentStore, StaleBooking, WorkHours};
+use super::{Date, StaleBooking, WorkHours};
 use crate::app::person::vacation_text;
 use easy_harvest_core::holidays::swiss_public_holidays;
 use easy_harvest_core::pensum::CorrectHours;
 use easy_harvest_core::show::{Decimals, signed};
+use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustmentStore;
 use easy_harvest_core::state::pensum_history::Carried;
 
 /// Bookings that one button corrects.

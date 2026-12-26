@@ -6,18 +6,18 @@ use super::not_loaded;
 use super::projects::budget;
 use crate::app::drawn::{Typing, shown};
 use crate::app::empty_years::tests::{TWO_EMPTY, chell, give};
-use crate::app::harvest_stub::{NOBODY, answer_to, connected, entry_msg, overtime_arrives};
-use crate::app::pensum::entry_mut;
-use crate::app::tests::{team_member, zero_year};
+use crate::app::harvest_stub::{
+    NOBODY, answer_to, connected, entry, entry_msg, have_booked, overtime_arrives,
+};
+use crate::app::past_years::{PastYears, PastYearsMsg};
+use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, AdjustmentMsg, AssignmentsLoad, BookingsMsg, EasyHarvest, EntryMsg,
     ExtraVacationMsg, Message, NavMsg, Page, PensumMsg, Period, Person, RunningSince, SettingsMsg,
     SetupMsg, SetupStep, VacationMsg,
 };
 use easy_harvest_core::secret::ApiToken;
-use easy_harvest_core::state::pensum_history::ComputedCarryover;
 use easy_harvest_core::state::templates::EntryTemplate;
-use easy_harvest_core::stats::MonthSummary;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::unsubmitted::UnsubmittedWeek;
 use easy_harvest_harvest::client::HarvestClient;
@@ -25,7 +25,8 @@ use easy_harvest_harvest::client::HarvestClient;
 /// Lets a part appear or go.
 type Change<'a> = &'a dyn Fn(&mut EasyHarvest, bool);
 
-const CARRYOVER_NOTE: &str = "Carryover is not up to date";
+const MISSING: &str = "Earlier years are missing";
+const NOT_LOADED: &str = "not loaded";
 const ELSEWHERE: &str = "The Harvest account was changed on another computer. Connect here too.";
 
 /// How to see that a part is there.
@@ -331,21 +332,20 @@ async fn typing_goes_on_in_the_template_form() {
     all_kept(wrong);
 }
 
-fn stale(who: Person) -> impl Fn(&mut EasyHarvest, bool) {
+/// The bookings of last year of `who` are read in vain, or they are there.
+fn missing_years(who: Person) -> impl Fn(&mut EasyHarvest, bool) {
     move |app, is_there| {
-        app.change_history(|history| {
-            let result = ComputedCarryover {
-                vacation_days: 1.0,
-                overtime_hours: 1.0,
-                adopted: false,
-                vacation_days_per_year: None,
-                stale: is_there,
-                calculated_with: None,
-            };
-            let carryover = &mut entry_mut(history, who).unwrap().carryover;
-            carryover.insert(2025, result);
-        })
-        .unwrap();
+        if is_there {
+            app.account_requests.past_years = PastYears::default();
+            let request = AccountRequest::PastYears(who);
+            app.account_requests.reads.stop(request);
+            let asked = app.account_requests.past_years.ask(who, 2024..=2024, 2025);
+            let failed = PastYearsMsg::Loaded(asked, Err("The lift is stuck.".into()));
+            drop(app.update(Message::PastYears(failed)));
+        } else {
+            let worked = entry(1, "2024-06-04", 2050.0, 1, false);
+            have_booked(app, who, 2024..=2024, &[worked]);
+        }
     }
 }
 
@@ -379,16 +379,18 @@ async fn typing_goes_on_when_the_pensum_or_the_carryover_has_something_to_say() 
     let carried = dir();
     let mut app = settings(carried.path());
     app.change_history(|_| {}).unwrap();
+    app.settings.first_work_day = Date::new(2024, 1, 1);
     app.settings_form.carryover_year_input = "2025".into();
-    let case = "outdated, carryover form";
-    let change = stale(Person::Own);
-    wrong.push(typing_goes_on(case, &mut app, "2025", CARRYOVER_NOTE, change).await);
+    let case = "years missing, carryover form";
+    let change = missing_years(Person::Own);
+    wrong.push(typing_goes_on(case, &mut app, "2025", NOT_LOADED, change).await);
 
     let who = Person::Member(9);
     for (field, name) in [("cake", "adjustment form"), ("party", "extra days form")] {
         let dir = dir();
         let mut app = settings(dir.path());
         with_lead(&mut app);
+        app.team_settings.members[0].first_work_day = Date::new(2024, 1, 1);
         app.change_history(|_| {}).unwrap();
         let typed = [
             Message::Adjustment(Person::Member(9), AdjustmentMsg::Open),
@@ -400,8 +402,8 @@ async fn typing_goes_on_when_the_pensum_or_the_carryover_has_something_to_say() 
             Message::ExtraVacation(ExtraVacationMsg::NoteChanged("party".into())),
         ];
         send(&mut app, typed);
-        let case = format!("outdated, member's {name}");
-        wrong.push(typing_goes_on(&case, &mut app, field, CARRYOVER_NOTE, stale(who)).await);
+        let case = format!("years missing, member's {name}");
+        wrong.push(typing_goes_on(&case, &mut app, field, NOT_LOADED, missing_years(who)).await);
     }
     all_kept(wrong);
 }
@@ -414,7 +416,7 @@ async fn typing_goes_on_when_years_without_bookings_are_noted() {
     app.settings_form.carryover_year_input = "2031".into();
     let years = |who: Person| {
         move |app: &mut EasyHarvest, is_there: bool| {
-            let years = if is_there { TWO_EMPTY } else { [(0.0, 0.0); 3] };
+            let years = if is_there { TWO_EMPTY } else { 2030..=2030 };
             give(app, who, years);
         }
     };
@@ -517,17 +519,16 @@ async fn typing_goes_on_on_the_vacation_page() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = vacation(dir.path());
-        let case = format!("outdated, {name}");
-        let change = stale(Person::Own);
-        wrong.push(typing_goes_on(&case, &mut app, field, CARRYOVER_NOTE, change).await);
+        let case = format!("years missing, {name}");
+        app.settings.first_work_day = Date::new(2024, 1, 1);
+        let change = missing_years(Person::Own);
+        wrong.push(typing_goes_on(&case, &mut app, field, MISSING, change).await);
     }
     // Without a summary there are no entries to show.
     let dir = tempfile::tempdir().unwrap();
     let mut app = vacation(dir.path());
-    let summary = app.vacation.summary.take();
-    let entries = |app: &mut EasyHarvest, is_there: bool| {
-        app.vacation.summary = summary.clone().filter(|_| is_there);
-    };
+    let entries = |app: &mut EasyHarvest, is_there: bool| app.vacation.is_loaded = is_there;
+    entries(&mut app, false);
     let part = "No vacation entries for this year.";
     wrong.push(typing_goes_on("entries, extra days form", &mut app, "party", part, entries).await);
     all_kept(wrong);
@@ -576,29 +577,24 @@ fn vacation(dir: &std::path::Path) -> EasyHarvest {
 #[tokio::test]
 async fn typing_goes_on_when_the_months_arrive() {
     let months = |app: &mut EasyHarvest, is_there: bool| {
-        let month = MonthSummary {
-            month: 1,
-            total_hours: 90.5,
-            expected_hours: 82.0,
-            balance_hours: 8.5,
-        };
-        let mut year = zero_year();
-        year.months.extend(is_there.then_some(month));
+        app.settings.first_work_day = Date::new(2025, 1, if is_there { 1 } else { 31 });
         drop(app.load_stats());
-        overtime_arrives(app, year);
+        overtime_arrives(app, &[]);
     };
     let dir = tempfile::tempdir().unwrap();
     let mut app = adjustment_form(dir.path());
+    months(&mut app, false);
     let part = "Monthly Breakdown";
     all_kept([typing_goes_on("months", &mut app, "cake", part, months).await]);
 }
 
 #[tokio::test]
-async fn typing_goes_on_when_the_overtime_is_outdated() {
+async fn typing_goes_on_when_earlier_years_are_missing() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = adjustment_form(dir.path());
-    let change = stale(Person::Own);
-    all_kept([typing_goes_on("outdated", &mut app, "cake", CARRYOVER_NOTE, change).await]);
+    app.settings.first_work_day = Date::new(2024, 1, 1);
+    let change = missing_years(Person::Own);
+    all_kept([typing_goes_on("years missing", &mut app, "cake", MISSING, change).await]);
 }
 
 /// The overtime page with the form for an adjustment, a reason typed.
@@ -619,19 +615,19 @@ fn adjustment_form(dir: &std::path::Path) -> EasyHarvest {
     app
 }
 
-/// As when a carryover job ends: the figures are read again while the form is open.
+/// As when the page is opened again: the figures are read again while the form is open.
 #[tokio::test]
 async fn typing_goes_on_while_the_overtime_is_read_again() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = adjustment_form(dir.path());
     drop(app.on_stats_refresh());
-    overtime_arrives(&mut app, zero_year());
+    overtime_arrives(&mut app, &[]);
 
     let change = |app: &mut EasyHarvest, is_there: bool| {
         if is_there {
             drop(app.on_stats_refresh());
         } else {
-            overtime_arrives(app, zero_year());
+            overtime_arrives(app, &[]);
         }
     };
     let part = "Loading overtime";
