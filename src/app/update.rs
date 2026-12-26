@@ -216,10 +216,7 @@ impl EasyHarvest {
             Message::WindowCloseRequested(id) => {
                 self.connect.start_over();
                 if self.window.tray_available {
-                    // Close the window but keep the process alive (tray stays).
-                    self.window_id = None;
-                    self.window.visible = false;
-                    window::close(id)
+                    self.close_window(id)
                 } else {
                     self.quit()
                 }

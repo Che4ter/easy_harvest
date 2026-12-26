@@ -255,13 +255,25 @@ impl EasyHarvest {
         }
     }
 
+    /// Takes back the wish to quit; returns whether there was one.
+    pub(super) fn give_up_leaving(&mut self) -> bool {
+        self.leaving.wish.take().is_some()
+    }
+
+    /// Closes the window but keeps the process alive: the tray icon stays.
+    pub(super) fn close_window(&mut self, id: window::Id) -> Task<Message> {
+        self.window_id = None;
+        self.window.visible = false;
+        window::close(id)
+    }
+
     /// Gives up quitting; who wanted to is told the `failure`. A downloaded version stays ready:
     /// it waits for the form that shows the failure. When the banner shows it, it waits for the user,
     /// also if another form is open or shows a later failure: a restart takes the banner away.
     fn stay_open(&mut self, topic: Topic, failure: &str) -> Task<Message> {
         let is_in_banner = self.notices.is_told(topic, failure);
         self.leaving.is_update_left_to_user |= is_in_banner || self.page_with_form().is_none();
-        if self.leaving.wish.take().is_some() {
+        if self.give_up_leaving() {
             self.notices.add(topic, failure);
             self.show_window()
         } else {

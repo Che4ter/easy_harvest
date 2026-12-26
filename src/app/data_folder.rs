@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::account::Wait;
+use super::off_thread::Kind;
 use super::settings_save::SettingsWrites;
 use super::setup::FiguresOf;
 use super::{AccountRequest, EasyHarvest, Message, SettingsMsg, Task};
@@ -276,9 +277,9 @@ impl EasyHarvest {
         then: impl FnOnce(&mut Self) + Send + 'static,
     ) {
         if let Some(change) = self.folder_change(pointer) {
-            self.off_thread("Changing the data folder.", change, |app, changed| {
+            self.off_thread(Kind::FolderCopy, change, |app, changed| {
                 let Some(task) = app.use_new_folder(changed) else {
-                    return Task::none();
+                    return app.tell_before_leaving();
                 };
                 then(app);
                 task

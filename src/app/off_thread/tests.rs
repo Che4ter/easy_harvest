@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use super::*;
 use crate::app::drawn::Typing;
 use crate::app::harvest_stub::{NOBODY, connected, messages, messages_and_exit, run};
-use crate::app::{NavMsg, Page, SettingsMsg};
+use crate::app::{Change, NavMsg, Page, SettingsMsg};
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_store::token::fake::MemoryStore;
 
@@ -103,7 +103,7 @@ async fn work_that_fails_does_not_stop_the_app() {
     for opens_page in [false, true] {
         app.connect.connecting = true;
         app.off_thread(
-            "Testing.",
+            Kind::CredentialStore,
             || panic!("the cake is a lie"),
             |_, ()| Task::none(),
         );
@@ -247,4 +247,64 @@ fn a_new_folder_gets_settings_also_when_the_old_ones_are_away() {
     assert_eq!(app.settings.data_dir, new.path());
     let is_there = new.path().join("settings.json").exists();
     assert!(is_there, "{:?}", app.notices.text());
+}
+
+/// Half a folder that has settings already would be taken for a whole one the next time.
+#[tokio::test]
+async fn the_copy_of_the_folder_is_not_cut_off() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (mut app, _copy) = copying(old.path(), new.path());
+    for _ in 0..3 {
+        assert!(!messages_and_exit(app.update(Message::QuitApp)).await.1);
+    }
+    let notice = app.off_thread.notice().unwrap();
+    assert!(notice.ends_with("closes when it is done."), "{notice}");
+}
+
+#[tokio::test]
+async fn a_copy_that_fails_is_told_before_the_app_quits() {
+    let (old, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let file = other.path().join("file");
+    std::fs::write(&file, "x").unwrap();
+    let (mut app, copy) = copying(old.path(), &file.join("below"));
+    drop(app.update(Message::QuitApp));
+    let done = messages(copy).await.remove(0);
+    assert!(!messages_and_exit(app.update(done)).await.1);
+    assert!(app.notices.text().is_some());
+}
+
+/// An app that logs out while an entry is being saved and the credential store never answers.
+fn logging_out(dir: &std::path::Path) -> (EasyHarvest, Sender<()>, [Task<Message>; 2]) {
+    let mut app = connected(dir, NOBODY);
+    app.off_thread.is_real = true;
+    let entry = app.before_leaving(Change::Entry, Task::none());
+    let (unlock, locked) = Locked::new();
+    app.off_thread.credentials = Arc::new(locked);
+    let log_out = app.update(Message::Settings(SettingsMsg::Disconnect));
+    (app, unlock, [entry, log_out])
+}
+
+/// The answer to the entry is held, so the change never ends.
+#[tokio::test]
+async fn the_limit_for_quitting_counts_while_the_credential_store_never_answers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _unlock, _tasks) = logging_out(dir.path());
+    let ended = Message::Leaving(LeavingMsg::Finished(Change::Entry));
+    drop(app.update(ended));
+    drop(app.update(Message::QuitApp));
+    let limit = Message::Leaving(LeavingMsg::TookTooLong(1));
+    assert!(messages_and_exit(app.update(limit)).await.1);
+}
+
+#[test]
+fn the_window_closes_and_opens_again_during_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _unlock, _tasks) = logging_out(dir.path());
+    app.window.tray_available = true;
+    let id = iced::window::Id::unique();
+    app.window_id = Some(id);
+    drop(app.update(Message::WindowCloseRequested(id)));
+    assert!(app.window_id.is_none() && !app.window.visible);
+    drop(app.update(Message::TrayToggle));
+    assert!(app.window_id.is_some() && app.window.visible);
 }

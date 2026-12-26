@@ -226,11 +226,16 @@ impl EasyHarvest {
         let credentials = Arc::clone(&self.off_thread.credentials);
         let dir = self.settings.data_dir.clone();
         self.off_thread(
-            off_thread::ASKS_CREDENTIAL_STORE,
+            off_thread::Kind::CredentialStore,
             move || token::clear(&*credentials, &dir),
             |app, cleared| {
+                let has_failed = cleared.is_err();
                 app.log_out(cleared);
-                Task::none()
+                if has_failed {
+                    app.tell_before_leaving()
+                } else {
+                    Task::none()
+                }
             },
         );
         Task::none()

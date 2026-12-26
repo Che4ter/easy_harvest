@@ -11,7 +11,7 @@ use easy_harvest_store::token::CredentialStore;
 
 use tokio::sync::oneshot;
 
-use super::{EasyHarvest, Message, SetupMsg, Task, Topic, WorkDayMsg};
+use super::{EasyHarvest, LeavingMsg, Message, SetupMsg, Task, Topic, WorkDayMsg};
 
 #[cfg(test)]
 mod tests;
@@ -30,13 +30,33 @@ impl<F: FnOnce(&mut EasyHarvest) -> Task<Message> + Send> Then for F {
 type Run = Box<dyn FnOnce() -> Box<dyn Then> + Send>;
 
 struct Work {
-    /// What the window says while it runs.
-    says: &'static str,
+    kind: Kind,
     run: Run,
 }
 
-pub(super) const ASKS_CREDENTIAL_STORE: &str =
-    "Waiting for the credential store of the system. It may ask for your password.";
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    CredentialStore,
+    FolderCopy,
+}
+
+impl Kind {
+    /// What the window says while it runs.
+    const fn says(self) -> &'static str {
+        match self {
+            Self::CredentialStore => {
+                "Waiting for the credential store of the system. It may ask for your password."
+            }
+            Self::FolderCopy => "Changing the data folder.",
+        }
+    }
+
+    /// Whether the app may end in the middle of it. The credential store may never answer, and has
+    /// the token or not. Half a copied folder would be taken for a whole one later.
+    const fn can_be_cut_off(self) -> bool {
+        matches!(self, Self::CredentialStore)
+    }
+}
 
 /// The end of a piece of work.
 #[derive(Clone)]
@@ -60,8 +80,7 @@ impl WorkDone {
 enum Phase {
     /// The first work of the app reads the token: until then it is not known what to show.
     Starting,
-    /// The window says this.
-    Working(&'static str),
+    Working(Kind),
     Idle,
 }
 
@@ -105,16 +124,24 @@ impl OffThread {
 
     /// What the window says while work runs.
     pub(super) fn notice(&self) -> Option<String> {
-        let Phase::Working(says) = self.phase else {
+        let Phase::Working(kind) = self.phase else {
             return None;
         };
-        let is_quit = |message: &Message| matches!(message, Message::QuitApp);
-        let then = if self.held.iter().any(is_quit) {
-            " The app closes when it is done. Quit again to close it now."
-        } else {
-            ""
+        let then = match (self.holds_quit(), kind.can_be_cut_off()) {
+            (false, _) => "",
+            (true, false) => " The app closes when it is done.",
+            (true, true) => " The app closes when it is done. Quit again to close it now.",
         };
-        Some(format!("{says}{then}"))
+        Some(format!("{}{then}", kind.says()))
+    }
+
+    fn holds_quit(&self) -> bool {
+        let mut held = self.held.iter();
+        held.any(|message| matches!(message, Message::QuitApp))
+    }
+
+    fn can_be_cut_off(&self) -> bool {
+        matches!(self.phase, Phase::Working(kind) if kind.can_be_cut_off())
     }
 
     /// Keeps `message` for later. The clock goes on for as long as the question for the password is
@@ -144,10 +171,10 @@ impl std::fmt::Debug for OffThread {
 
 impl EasyHarvest {
     /// Runs `work` off the thread of the window once this message is handled, and then `then` with
-    /// its result. Meanwhile the window `says` what it waits for.
+    /// its result. Meanwhile the window says what it waits for.
     pub(super) fn off_thread<T: Send + 'static>(
         &mut self,
-        says: &'static str,
+        kind: Kind,
         work: impl FnOnce() -> T + Send + 'static,
         then: impl FnOnce(&mut Self, T) -> Task<Message> + Send + 'static,
     ) {
@@ -155,7 +182,7 @@ impl EasyHarvest {
             let result = work();
             Box::new(move |app: &mut Self| then(app, result))
         });
-        self.off_thread.waiting.push_back(Work { says, run });
+        self.off_thread.waiting.push_back(Work { kind, run });
     }
 
     /// Handles `message`, or keeps it while work is on its way.
@@ -192,6 +219,19 @@ impl EasyHarvest {
             Message::WindowCloseRequested(_) if !self.window.tray_available => {
                 self.quit_after_work()
             }
+            Message::WindowCloseRequested(id) => {
+                let held = &mut self.off_thread.held;
+                held.retain(|message| !matches!(message, Message::TrayToggle));
+                self.close_window(id)
+            }
+            Message::TrayToggle => {
+                self.off_thread.hold(message);
+                self.show_window()
+            }
+            // The change may have ended, but its answer is held.
+            Message::Leaving(LeavingMsg::TookTooLong(_)) if self.off_thread.can_be_cut_off() => {
+                self.dispatch(message)
+            }
             message => {
                 self.off_thread.hold(message);
                 Task::none()
@@ -199,17 +239,32 @@ impl EasyHarvest {
         }
     }
 
-    /// Quits when the work is done, and at once when the user asks again: the credential store may
-    /// never answer. A copied folder is not in use before the end of the copy.
+    /// Quits when the work is done, and at once when the user asks again and the work can be cut
+    /// off. With a change under way in Harvest its limit for quitting counts too.
     fn quit_after_work(&mut self) -> Task<Message> {
-        let mut held = self.off_thread.held.iter();
-        if !held.any(|message| matches!(message, Message::QuitApp)) {
+        if self.change_under_way().is_some() {
+            return self.quit();
+        }
+        if !self.off_thread.holds_quit() {
             self.off_thread.held.push_back(Message::QuitApp);
-        } else if self.change_under_way().is_none() {
-            tracing::warn!("quit without the end of the work off the thread");
+        } else if self.off_thread.can_be_cut_off() {
+            tracing::warn!("quit without the answer of the credential store");
             return iced::exit();
         }
         self.show_window()
+    }
+
+    /// Work has failed: who wanted to quit has to see it first.
+    pub(super) fn tell_before_leaving(&mut self) -> Task<Message> {
+        let held = &mut self.off_thread.held;
+        let count = held.len();
+        held.retain(|message| !matches!(message, Message::QuitApp));
+        let is_held = self.off_thread.held.len() < count;
+        if self.give_up_leaving() || is_held {
+            self.show_window()
+        } else {
+            Task::none()
+        }
     }
 
     /// Starts the next piece of work, if there is one.
@@ -227,7 +282,7 @@ impl EasyHarvest {
             return Task::none();
         };
         if self.off_thread.phase == Phase::Idle {
-            self.off_thread.phase = Phase::Working(work.says);
+            self.off_thread.phase = Phase::Working(work.kind);
         }
         // Not on the blocking pool: the end of the app would wait for a store that never answers.
         let (done, result) = oneshot::channel();
@@ -262,6 +317,6 @@ impl EasyHarvest {
         self.connect.connecting = false;
         let text = "Something went wrong in the app, and what you did last may not be done.";
         self.notices.tell(Topic::Work, text);
-        Task::none()
+        self.tell_before_leaving()
     }
 }

@@ -570,7 +570,7 @@ impl EasyHarvest {
         let credentials = Arc::clone(&state.off_thread.credentials);
         let dir = state.settings.data_dir.clone();
         state.off_thread(
-            "",
+            off_thread::Kind::CredentialStore,
             move || (load_token(&*credentials, &dir, &start), start),
             |app, (loaded, start)| {
                 app.begin(start, loaded);

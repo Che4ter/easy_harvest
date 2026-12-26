@@ -114,9 +114,10 @@ time, but it takes no input and says at its bottom what it waits for. Every othe
 answer of Harvest or the tray menu, is kept and handled afterwards in its order. So nothing is changed
 or saved during the work, also not into a folder that is being copied.
 
-Quitting waits for the work, and the window says so; quitting again ends the app at once, because a
-credential store may never answer. That is why it is no thread of the blocking pool, whose end the
-runtime waits for. While the app starts, quitting ends it at once. An update is not installed during
+Quitting waits for the work, and the window says so. Quitting again ends the app at once while the
+credential store is asked, which may never answer. A copy is not cut off: half a folder would be taken
+for a whole one later. Work that fails ends the wish to quit, so that the user sees why. The work
+is on no thread of the blocking pool, because the runtime waits for the end of those. While the app starts, quitting ends it at once. An update is not installed during
 the work. Unit tests run such work at the end of `update`, unless `is_real` is set.
 
 ## Carryover jobs
