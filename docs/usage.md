@@ -58,6 +58,16 @@ Choose the new folder on your other computers too. Otherwise they go on with the
 
 Where the folder is if you did not choose one, and where the app keeps the rest: [Where things are](it.md#where-things-are).
 
+### A copy beside a file
+
+If two computers change the same file before the folder has synced, OneDrive, Dropbox and others keep one version and put the other beside it, for example `settings-PC2.json`. The app reads only the file with the right name. It names such copies in the red banner and changes nothing about them.
+
+1. Open both files in a text editor and compare them.
+2. Enter in the app what is only in the copy.
+3. Delete the copy.
+
+The line comes again at the next start as long as the copy is there. A file you have copied yourself, such as `settings-old.json`, is named too. Move it to another folder.
+
 ### The folder has no settings
 
 A folder that has files of Easy Harvest but no `settings.json` is not used, because OneDrive may still be loading it. **Settings → Data Folder** does not change to it: wait and try again, or choose an empty folder if the settings are really gone.

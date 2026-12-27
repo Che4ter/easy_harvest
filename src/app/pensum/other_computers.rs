@@ -62,6 +62,7 @@ impl EasyHarvest {
         self.remove_entries_of([]);
         self.settle_not_counted();
         self.tell_other_pensum(shown);
+        self.follow_conflict_copies();
         joined
     }
 

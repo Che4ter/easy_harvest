@@ -7,6 +7,7 @@
 
 pub mod bootstrap;
 pub mod cache;
+pub mod conflict_copies;
 pub mod employment;
 pub mod error;
 mod file_mark;

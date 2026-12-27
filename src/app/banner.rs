@@ -75,9 +75,15 @@ impl EasyHarvest {
                 let is_shown = self.shows_in_banner();
                 let is_older_version = self.notices.topics().contains(&Topic::OlderVersion)
                     && is_shown(Topic::OlderVersion);
+                let has_copies = self.notices.topics().contains(&Topic::ConflictCopies)
+                    && is_shown(Topic::ConflictCopies);
                 self.notices.close(is_shown);
                 if is_older_version {
                     self.close_older_version();
+                }
+                if has_copies {
+                    self.notices.copies.close();
+                    self.notices.forget_closed(Topic::ConflictCopies);
                 }
             }
         }

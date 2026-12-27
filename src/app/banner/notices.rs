@@ -6,6 +6,7 @@ use easy_harvest_core::time::Date;
 use easy_harvest_store::StoreError;
 use easy_harvest_store::io::{LoadProblem, problem_banner};
 
+use crate::app::conflict_copies::KnownCopies;
 use crate::app::late_booking::SharedSetting;
 use crate::app::pensum::Changer;
 use crate::app::person::Person;
@@ -103,6 +104,8 @@ pub(crate) enum Topic {
     EarlierEntries(i64),
     /// An older version has saved in the data folder.
     OlderVersion,
+    /// Copies that a sync program has put into the data folder.
+    ConflictCopies,
     /// A change that the data folder did not take, because a newer version has changed its files.
     Refused,
     /// Somebody wanted to quit without having seen the other lines.
@@ -144,6 +147,8 @@ pub(crate) struct Notices {
     times_told: u64,
     /// A save that a page of its own tells about.
     refusal: Option<Refusal>,
+    /// The conflict copies in the data folder that the user knows of.
+    pub(in crate::app) copies: KnownCopies,
 }
 
 /// A save that the data folder has refused.
@@ -339,9 +344,10 @@ impl Notices {
         lines.any(|line| line.topic == topic && line.text == text)
     }
 
-    /// Removes all lines; what was closed stays closed.
+    /// Removes all lines but the one about conflict copies: it tells of no failure, which would be
+    /// said again, but of files that are still there. What was closed stays closed.
     pub(crate) fn clear(&mut self) {
-        self.lines.clear();
+        self.remove_where(|topic| topic != Topic::ConflictCopies);
     }
 
     /// All lines, one below the other.

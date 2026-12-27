@@ -223,10 +223,16 @@ impl EasyHarvest {
         matches!(self.pensum.facts, Err(FactsProblem::Missing))
     }
 
-    /// Which lines the banner shows. The setup says itself what is wrong with the facts.
+    /// Which lines the banner shows. The setup says itself what is wrong with the facts, and conflict
+    /// copies can be those of the folder before.
     pub(super) fn shows_in_banner(&self) -> impl Fn(Topic) -> bool + use<> {
         let is_in_step = self.page == Page::Settings && self.setup.step == Some(SetupStep::Work);
-        move |topic| !(is_in_step && topic == Topic::Facts)
+        let is_setup = self.is_setup_open();
+        move |topic| match topic {
+            Topic::Facts => !is_in_step,
+            Topic::ConflictCopies => !is_setup,
+            _ => true,
+        }
     }
 
     /// The problems the banner shows.
@@ -423,6 +429,7 @@ impl EasyHarvest {
             self.notices.add(Topic::Facts, banner);
         }
         self.bring_facts_up_to_date();
+        self.follow_conflict_copies();
         self.fill_profile_form();
     }
 

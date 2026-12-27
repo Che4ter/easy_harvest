@@ -31,6 +31,7 @@ mod budget_form;
 mod carryover;
 mod carryover_form;
 mod clock;
+mod conflict_copies;
 mod connect;
 mod data_folder;
 mod deletion;

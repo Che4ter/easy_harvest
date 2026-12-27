@@ -92,7 +92,7 @@ pub(crate) fn is_temp_name(name: &str) -> bool {
 }
 
 /// Whether `name` starts with a month: `2025-01`.
-fn is_of_month(name: &str) -> bool {
+pub(crate) fn is_of_month(name: &str) -> bool {
     let mut bytes = name.bytes();
     let is_month = (0..7).all(|at| {
         bytes.next().is_some_and(|byte| match at {
