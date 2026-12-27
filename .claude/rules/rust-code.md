@@ -3,7 +3,7 @@ paths:
   - "**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli b4ba5061c014702b89ad1c8d9ac4e372fcfb62e1 stacks/rust/rules/code.md
+  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 stacks/rust/rules/code.md
 -->
 
 <!-- stacks/rust/rules/code.md · loads on every Rust file · API, errors and security on files below src/: rust-api.md, rust-errors.md, rust-security.md -->

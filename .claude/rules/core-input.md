@@ -4,7 +4,7 @@ paths:
   - "**/tests/**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli b4ba5061c014702b89ad1c8d9ac4e372fcfb62e1 core/rules/core-input.md
+  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 core/rules/core-input.md
 -->
 
 <!-- core/rules/core-input.md · loads on domain code, forms and their tests -->

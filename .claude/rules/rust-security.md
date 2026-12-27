@@ -3,7 +3,7 @@ paths:
   - "**/src/**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli b4ba5061c014702b89ad1c8d9ac4e372fcfb62e1 stacks/rust/rules/security.md
+  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 stacks/rust/rules/security.md
 -->
 
 <!-- stacks/rust/rules/security.md · loads on every Rust file below src/ · rules for every Rust file: rust-code.md -->
@@ -16,6 +16,6 @@ paths:
 - **RSSEC-04** Start a program by a name only the code or the user's own settings choose, one `.arg()` per outside value, after `--` where supported; never through `sh -c` or `cmd /C`, never a `.bat` file with outside arguments.
 - **RSSEC-05** Make keys, tokens and session ids with `getrandom::fill`, `rand::rng()` or `SysRng` (its name from rand 0.10 on, before it `OsRng`), never with `SmallRng` or a seeded generator.
 - **RSSEC-06** Write no `unsafe`: the lint table denies `unsafe_code`, and a crate root without a named reason for it adds `#![forbid(unsafe_code)]`; never lower either to make code compile. *(check: rustc unsafe_code)*
-- **RSSEC-07** Hold a secret in a type of its own (`secrecy::SecretString`) whose `Debug` prints a placeholder, and keep it out of logs, error texts, URLs and panic messages. *(test: the `Debug` output)*
+- **RSSEC-07** Hold a secret in a type of its own (such as `secrecy::SecretString`) whose `Debug` prints a placeholder, and keep it out of logs, error texts, URLs and panic messages. *(test: the `Debug` output)*
 - **RSSEC-08** Create temp files (fresh random name) and secret files (mode `0o600` on Unix) with `create_new(true)`, as `tempfile` does; replace a secret by renaming such a file onto the path itself, without the link target and old mode of RSERR-05.
 - **RSSEC-09** A module that parses outside data starts with `#![cfg_attr(not(test), warn(clippy::indexing_slicing, clippy::cast_possible_truncation))]`, less a lint the table sets (RSDEP-07); an `[i]` needs `#[expect]` and a bound checked in the same function. *(check: clippy indexing_slicing)*

@@ -6,7 +6,7 @@ paths:
   - "**/src/**/tests/**"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli b4ba5061c014702b89ad1c8d9ac4e372fcfb62e1 stacks/rust/rules/testing.md
+  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 stacks/rust/rules/testing.md
 -->
 
 <!-- stacks/rust/rules/testing.md · loads on test and bench files · unit tests at the end of a source file: rust-code.md · time in tests: core-time-tests.md -->
