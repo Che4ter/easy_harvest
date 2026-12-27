@@ -233,8 +233,8 @@ jobs:
     env:
       # Released binary of github.com/Che4ter/agent-buenzli, pinned by version and SHA-256
       # (the digest GitHub shows for the release asset, 2026-12-27).
-      BUENZLI_VERSION: v0.9.0
-      BUENZLI_SHA256: e11eca5024095d9847d31352fe20b37819332ec01e0e36c0f7e7b033742ac310
+      BUENZLI_VERSION: v0.10.0
+      BUENZLI_SHA256: 246eebf30a71defc63b2413dde29e1afcdb23254ca629794c46d1b0ef82021d1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
