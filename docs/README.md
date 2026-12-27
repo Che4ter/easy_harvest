@@ -40,6 +40,7 @@ Every current document is listed here with its Diátaxis type
 | [superpowers/specs/2026-12-23-extra-vacation-design.md](superpowers/specs/2026-12-23-extra-vacation-design.md) | record | developers | design of the list of extra vacation days (ADR-0007, amendment 1) |
 | [superpowers/specs/2026-12-23-setup-flow-design.md](superpowers/specs/2026-12-23-setup-flow-design.md) | record | developers | design of the first-time setup and of the question about the start day |
 | [superpowers/specs/2026-12-26-carryover-from-facts-design.md](superpowers/specs/2026-12-26-carryover-from-facts-design.md) | record | developers | design of `employment.json` and of the calculated carryover (ADR-0008) |
+| [superpowers/specs/2026-12-27-conflict-copy-warning-design.md](superpowers/specs/2026-12-27-conflict-copy-warning-design.md) | record | developers | design of the warning about conflict copies of a sync program |
 | [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
 | [superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md) | record | developers | unsubmitted-weeks warning |
 
