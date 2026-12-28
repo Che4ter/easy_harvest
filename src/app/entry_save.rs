@@ -8,7 +8,6 @@ use super::{
 };
 use crate::app::Topic;
 use crate::app::pensum::Changer;
-use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::time::Date;
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
 
@@ -294,9 +293,13 @@ impl EasyHarvest {
         self.load_day(Wait::Quiet)
     }
 
-    /// The project and task chosen in the form.
-    fn chosen_project(&self) -> Option<ProjectOption> {
+    /// The (`project_id`, `task_id`) chosen in the form.
+    fn chosen_project(&self) -> Option<(i64, i64)> {
         let form = self.entry_form.as_ref()?;
+        // Its entry may be on a task that nobody can choose any more.
+        if form.keeps_project() {
+            return form.selected_project_key;
+        }
         let options = &self.cached_project_options;
         // prefer the stable (project_id, task_id) key — it survives
         // an assignments refresh that would invalidate the stored index.
@@ -314,7 +317,7 @@ impl EasyHarvest {
                         .find(|o| o.search_text.to_lowercase() == query)
                 }),
         };
-        chosen.cloned()
+        chosen.map(|option| (option.project_id, option.task_id))
     }
 
     fn reject_form(&mut self, text: &str) -> Task<Message> {
@@ -350,7 +353,8 @@ impl EasyHarvest {
         };
         let notes = form.notes_input.trim().to_string();
         let editing_id = form.editing_id;
-        let Some(opt) = self.chosen_project() else {
+        let moves_project = !form.keeps_project();
+        let Some((project_id, task_id)) = self.chosen_project() else {
             return self.reject_form("Select a project and task");
         };
         let Some(client) = self.client.clone() else {
@@ -382,15 +386,15 @@ impl EasyHarvest {
             |app| &mut app.favorites,
             line,
             |favorites| {
-                favorites.record_use(opt.project_id, opt.task_id);
+                favorites.record_use(project_id, task_id);
             },
         );
         self.recompute_project_options();
 
         let answer = if let Some(edit_id) = editing_id {
             let update = UpdateTimeEntry {
-                project_id: Some(opt.project_id),
-                task_id: Some(opt.task_id),
+                project_id: moves_project.then_some(project_id),
+                task_id: moves_project.then_some(task_id),
                 spent_date: Some(request.date.iso()),
                 hours,
                 // An empty text clears the note; a missing field would keep it.
@@ -402,8 +406,8 @@ impl EasyHarvest {
             ))
         } else {
             let create = CreateTimeEntry {
-                project_id: opt.project_id,
-                task_id: opt.task_id,
+                project_id,
+                task_id,
                 spent_date: request.date.iso(),
                 hours,
                 notes: (!notes.is_empty()).then_some(notes),

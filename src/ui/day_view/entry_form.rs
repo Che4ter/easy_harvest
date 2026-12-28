@@ -283,8 +283,8 @@ fn budget_preview_view<'a>(
     // Editing: the entry's current hours are already counted as used. The field shows them in
     // minutes, which can be a little more.
     let delta = match form.original {
-        Some((pid, _)) if pid == project_id && form.hours_unchanged() => 0.0,
-        Some((pid, hours)) if pid == project_id => typed - hours,
+        Some(entry) if entry.project_key.0 == project_id && form.hours_unchanged() => 0.0,
+        Some(entry) if entry.project_key.0 == project_id => typed - entry.hours,
         _ => typed,
     };
     let p = crate::app::budget_preview(

@@ -249,7 +249,34 @@ async fn changed_hours_are_sent() {
         .unwrap();
     assert_eq!(
         body,
-        serde_json::json!({"project_id": 10, "task_id": 1, "spent_date": TODAY, "hours": 2.5, "notes": "old note"})
+        serde_json::json!({"spent_date": TODAY, "hours": 2.5, "notes": "old note"})
+    );
+}
+
+/// Harvest closed the task or the project after the entry was booked.
+#[tokio::test]
+async fn an_entry_on_a_task_nobody_can_choose_any_more_can_be_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (url, log) = stub(|_, _| (200, entry_json(5, TODAY, 1.0, 1, false)));
+    let mut app = connected(dir.path(), &url);
+    app.entries = vec![entry(5, TODAY, 1.0, 1, false)];
+    app.cached_project_options.clear();
+    drop(app.update(entry_msg(EntryMsg::Edit(5))));
+    drop(app.update(entry_msg(note("The cake is a lie"))));
+    let task = app.update(entry_msg(EntryMsg::Submit));
+    drop(messages(task).await);
+    let sent = log.all().pop().expect("the change is sent").json();
+    let expected = serde_json::json!({"spent_date": TODAY, "notes": "The cake is a lie"});
+    assert_eq!(sent, expected);
+
+    // Another text in the project field is another project, and that has to be chosen.
+    drop(app.update(entry_msg(EntryMsg::Edit(5))));
+    let typed = EntryMsg::ProjectQueryChanged("Test Chamber".into());
+    drop(app.update(entry_msg(typed)));
+    drop(app.update(entry_msg(EntryMsg::Submit)));
+    assert_eq!(
+        form(&app).error.as_deref(),
+        Some("Select a project and task")
     );
 }
 

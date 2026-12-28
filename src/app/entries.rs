@@ -10,6 +10,15 @@ use easy_harvest_core::typed;
 
 // ── Entry form ──────────────────────────────────────────────────────────────
 
+/// What the form for an existing entry needs to know about it before the changes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OriginalEntry {
+    /// Its (`project_id`, `task_id`).
+    pub project_key: (i64, i64),
+    /// The budgets count them already.
+    pub hours: f64,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct EntryForm {
     /// None = create new; Some(id) = editing existing
@@ -23,9 +32,8 @@ pub(crate) struct EntryForm {
     /// The hours first shown for the entry being edited; while the input still reads like this,
     /// the hours are left out of the update.
     pub hours_shown: Option<String>,
-    /// `(project_id, hours)` of the entry being edited, so the budget preview
-    /// only counts the change in hours.
-    pub original: Option<(i64, f64)>,
+    /// The entry being edited, as it was when the form opened.
+    pub original: Option<OriginalEntry>,
     pub notes_input: String,
     pub error: Option<String>,
     /// True while an API create/update request is in flight — disables the
@@ -71,22 +79,28 @@ impl EntryForm {
             .enumerate()
             .find(|(_, o)| o.project_id == entry.project.id && o.task_id == entry.task.id);
         let idx = found.map(|(i, _)| i);
-        let key = Some((entry.project.id, entry.task.id));
+        let project_key = (entry.project.id, entry.task.id);
         let shown = h_mm(hours);
         Self {
             editing_id: Some(entry.id),
             project_query: found.map_or(display, |(_, o)| o.search_text.clone()),
             selected_project_idx: idx,
-            selected_project_key: key,
+            selected_project_key: Some(project_key),
             hours_input: shown.clone(),
             hours_shown: Some(shown),
-            original: Some((entry.project.id, hours)),
+            original: Some(OriginalEntry { project_key, hours }),
             notes_input: entry.notes.clone().unwrap_or_default(),
             error: None,
             submitting: false,
             request: 0,
             check_day: false,
         }
+    }
+
+    /// The entry being edited stays on its project and task.
+    pub(super) fn keeps_project(&self) -> bool {
+        let original = self.original.map(|entry| entry.project_key);
+        original.is_some() && original == self.selected_project_key
     }
 
     /// The hours still read as they were first shown for the entry being edited.
