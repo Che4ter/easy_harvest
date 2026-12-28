@@ -57,7 +57,7 @@ With more tasks than fit without scrolling (three) there is a search above the l
 
 - *Before:* `The app counts from 1 January 2026. What did you have left on 31 December 2025?` `Overtime [ ] hours` (`Missing hours with a minus, for example -4.5`),
   `Vacation [ ] days`, `Nothing left: enter 0. Not known yet: enter 0 and correct it later in Settings → Carryover.`
-- *Later:* `Your first work day [DD.MM.YYYY]`. `Overtime and vacation count from this day.`
+- *Later:* `Your first work day [DD.MM.YYYY]`. `Overtime and your vacation days count from this day. Vacation booked earlier in that year is deducted too.`
 
 **5 Check** · `Is this right?`
 
