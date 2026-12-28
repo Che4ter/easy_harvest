@@ -14,6 +14,9 @@ use easy_harvest_core::stats::vacation_booked;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
 
+#[cfg(test)]
+mod tests;
+
 // ── Vacation form ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
