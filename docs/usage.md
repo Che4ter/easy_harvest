@@ -152,6 +152,8 @@ The app reads your past years from Harvest at each start and once a day. Until t
 
 The app has to know since when to count. Without that nothing is calculated: only the fixed figures count, and a year without one starts with 0. A yellow bar asks at every start until you answer. Click **Answer**, check the figures and click **Start**. Years before that day show no balance.
 
+In the year of that day you get the share of your vacation days that is left from it on. Vacation booked in Harvest earlier in the same year is still deducted.
+
 You can change the day later in **Settings → Counts from**, but not empty it.
 
 If almost nothing is booked in Harvest for the first years, the app counts missing hours for them. It says so on the **Overtime** page and in **Settings → Carryover**. Click the button below the text, for example **Count from 2024**.

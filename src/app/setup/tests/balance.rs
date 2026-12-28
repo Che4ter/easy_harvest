@@ -75,7 +75,8 @@ async fn the_page_asks_when_somebody_started_and_then_for_what_is_needed() {
     assert_not_shown(&app, "Enter the days, or 0.").await;
     assert_not_shown(&app, "Overtime").await;
     assert_shown(&app, "Your first work day").await;
-    assert_shown(&app, "Overtime and vacation count from this day.").await;
+    let text = "Overtime and your vacation days count from this day. Vacation booked earlier in that year is deducted too.";
+    assert_shown(&app, text).await;
     send(&mut app, SetupMsg::StartDayChanged("31.12.2025".into())).await;
     send(&mut app, SetupMsg::Next).await;
     let text = "That is before 2026. Choose \"Before 2026\" above.";
