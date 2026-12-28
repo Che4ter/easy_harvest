@@ -537,6 +537,12 @@ impl EasyHarvest {
             .is_some_and(|f| f.editing_id.is_none())
             && self.current_date == self.now.date()
     }
+
+    /// Whether the timer of `entry` can go on: today only, as for a new one. Harvest would add the
+    /// hours of today to the day of the entry.
+    pub(crate) fn can_restart_timer(&self, entry: &TimeEntry) -> bool {
+        entry.can_be_changed() && entry.spent_date == self.now.date().iso()
+    }
 }
 
 /// Message for picking a template from the "More" list: the same path as

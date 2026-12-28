@@ -121,20 +121,18 @@ fn entry_status_badge(entry: &TimeEntry) -> Option<Element<'_, Message>> {
     }
 }
 
-/// Builds the start / stop timer button of an entry row.
-fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Option<Element<'a, Message>> {
+/// Builds the stop button of a running entry, or the start button of another one.
+fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Element<'a, Message> {
     if entry.is_running {
         let stop = small_btn("■  Stop", SUCCESS).on_press_maybe(
             (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
         );
-        Some(stop.into())
-    } else if entry.can_be_changed() {
+        stop.into()
+    } else {
         let start = small_btn("▶  Start", TEXT_MUTED).on_press_maybe(
             (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStart(entry.id)))),
         );
-        Some(start.into())
-    } else {
-        None
+        start.into()
     }
 }
 
@@ -142,7 +140,8 @@ fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Option<Elem
 fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'a, Message>> {
     let impersonating = state.impersonating.is_some();
     let can_delete = !impersonating && !state.is_deleting_entry(entry.id);
-    let timer_btn = entry_timer_button(entry, impersonating);
+    let has_timer = entry.is_running || state.can_restart_timer(entry);
+    let timer_btn = has_timer.then(|| entry_timer_button(entry, impersonating));
     if !entry.can_be_changed() {
         return None;
     }

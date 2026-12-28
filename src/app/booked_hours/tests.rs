@@ -454,6 +454,23 @@ async fn sent_by_two_clicks(app: &mut EasyHarvest, label: &str) -> Vec<Message> 
     sent
 }
 
+/// The hours of today would count on the day of the entry.
+#[tokio::test]
+async fn a_timer_is_started_only_on_an_entry_of_today() {
+    for (day, wanted) in [("2025-01-14", false), (TODAY, true), ("2025-01-16", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.page = Page::Day;
+        app.current_date = easy_harvest_core::time::Date::parse_iso(day).unwrap();
+        let running = entry(6, day, 1.0, 1, true);
+        loaded(&mut app, vec![entry(5, day, 1.0, 1, false), running]);
+        let texts = crate::app::drawn::shown(&app).await;
+        let has = |label: &str| texts.iter().any(|text| text == label);
+        assert_eq!(has("▶  Start"), wanted, "{day}: {texts:?}");
+        assert!(has("■  Stop") && has("Edit"), "{day}: {texts:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_second_click_on_a_timer_waits_for_the_answer_to_the_first() {
     for is_refused in [false, true] {
