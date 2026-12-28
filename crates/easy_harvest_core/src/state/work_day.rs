@@ -16,6 +16,31 @@ pub fn hours_to_minutes(hours: f64) -> u32 {
         .map_or(0, |d| u32::try_from(d.as_secs()).unwrap_or(u32::MAX))
 }
 
+/// The smallest difference between work time and bookings that says something: entries are typed in
+/// whole minutes, the work time has seconds.
+const ONE_MINUTE: f64 = 1.0 / 60.0;
+
+/// `hours` of an entry as the whole minutes they stand for: Harvest keeps 0:20 as 0.33 h, and three
+/// of them are an hour.
+#[must_use]
+pub fn in_whole_minutes(hours: f64) -> f64 {
+    f64::from(hours_to_minutes(hours)) * ONE_MINUTE
+}
+
+/// The hours of `worked` that `booked` does not cover; below 0 when more is booked, and 0 while
+/// they differ by less than a minute.
+#[must_use]
+pub fn hours_to_book(worked: f64, booked: f64) -> f64 {
+    // Far below a second: sums of minutes are not exact.
+    const TOLERANCE: f64 = 1e-9;
+    let difference = worked - booked;
+    if difference.abs() < ONE_MINUTE - TOLERANCE {
+        0.0
+    } else {
+        difference
+    }
+}
+
 /// Operational phase of a work day, derived from which time fields are set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum WorkPhase {
@@ -384,7 +409,7 @@ impl WorkDay {
     /// Hours worked but not yet logged in Harvest (`worked − booked`).
     /// Returns 0.0 when the day is over-logged.
     pub fn unbooked_hours(&self, booked_hours: f64, now: Timestamp, zone: &Zone) -> f64 {
-        (self.worked_hours(now, zone) - booked_hours).max(0.0)
+        hours_to_book(self.worked_hours(now, zone), booked_hours).max(0.0)
     }
 }
 
@@ -611,6 +636,22 @@ mod tests {
         day.start(t(14, 0), offset);
         assert_eq!(day.phase(), WorkPhase::Working);
         assert_eq!(day.worked_hours(ts(&utc(), date(), 16, 0), &utc()), 2.0);
+    }
+
+    #[test]
+    fn less_than_a_minute_is_not_left_to_book() {
+        // Three times 0:20, as Harvest keeps them.
+        let thirds: f64 = [0.33; 3].map(in_whole_minutes).iter().sum();
+        assert_eq!(hours_to_book(1.0, thirds), 0.0);
+        // 8:00:25 worked, filled with 8:00; and 8:00:35, filled with 8:01.
+        for (seconds, filled) in [(28_825.0, 8.0), (28_835.0, 8.02)] {
+            let booked = in_whole_minutes(filled);
+            assert_eq!(hours_to_book(seconds / 3600.0, booked), 0.0, "{seconds}");
+        }
+        for minutes in [1.0, -1.0] {
+            let left = hours_to_book(8.0 + minutes / 60.0, 8.0);
+            assert_eq!((left * 60.0).round(), minutes);
+        }
     }
 
     // --- unbooked_hours ---

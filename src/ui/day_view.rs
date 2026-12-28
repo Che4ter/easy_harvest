@@ -11,7 +11,7 @@ use super::theme::{
 use crate::app::{EasyHarvest, Message, NavMsg};
 use easy_harvest_core::models::TimeEntry;
 use easy_harvest_core::show::{h_mm, month_name};
-use easy_harvest_core::state::work_day::WorkPhase;
+use easy_harvest_core::state::work_day::{WorkPhase, hours_to_book};
 use iced::widget::text::{Text, Wrapping};
 use iced::widget::{Button, Container, Space, button, column, container, row, text};
 use iced::{Alignment, Color, Element, Length};
@@ -162,14 +162,14 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
 /// Only `booked_work`, the part without vacation, is compared. A day that is not over is no warning.
 /// Without recorded work time there is nothing to compare with: the text is the sum, if any.
 fn booked_label(phase: WorkPhase, worked: f64, booked: f64, booked_work: f64) -> (String, Color) {
-    let to_book = worked - booked_work;
+    let to_book = hours_to_book(worked, booked_work);
     if phase == WorkPhase::NotStarted {
         let has_hours = booked >= 0.01;
         let sum = has_hours.then(|| format!("{} booked", h_mm(booked)));
         (sum.unwrap_or_default(), SUCCESS)
-    } else if to_book > 0.01 {
+    } else if to_book > 0.0 {
         (format!("{} to book", h_mm(to_book)), DANGER)
-    } else if to_book < -0.01 {
+    } else if to_book < 0.0 {
         (format!("{} overbooked", h_mm(-to_book)), WARNING)
     } else {
         ("All hours booked".to_owned(), SUCCESS)

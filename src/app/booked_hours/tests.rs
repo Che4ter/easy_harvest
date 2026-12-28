@@ -52,6 +52,22 @@ fn a_running_timer_counts_its_hours_until_now() {
     assert_eq!(app.entry_form.as_ref().unwrap().hours_input, "2:30");
 }
 
+/// Harvest keeps 0:20 as 0.33 h, so three of them are not quite an hour.
+#[test]
+fn an_hour_booked_in_three_parts_leaves_nothing_to_fill() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = connected(dir.path(), NOBODY);
+    drop(app.update(Message::WorkDay(WorkDayMsg::Start)));
+    let part = |id| entry(id, TODAY, 0.33, 1, false);
+    loaded(&mut app, vec![part(5), part(6), part(7)]);
+    app.clock = at(NOON + 3600);
+    tick(&mut app);
+    assert_eq!(app.hours_to_fill(), 0.0);
+    app.clock = at(NOON + 3660);
+    tick(&mut app);
+    assert_eq!(easy_harvest_core::show::h_mm(app.hours_to_fill()), "0:01");
+}
+
 #[test]
 fn a_started_timer_counts_from_its_answer() {
     let dir = tempfile::tempdir().unwrap();

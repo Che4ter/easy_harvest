@@ -1,4 +1,4 @@
-use easy_harvest_core::show::{h_mm, percent};
+use easy_harvest_core::show::{h_mm, is_below_zero, percent};
 use easy_harvest_core::state::project_budgets::BudgetScope;
 use easy_harvest_core::state::project_tracking_layout::CardKey;
 use iced::widget::text::Text;
@@ -282,8 +282,9 @@ fn card_shell(
     kit::card(content).into()
 }
 
-fn usage_color(pct: f64) -> Color {
-    if pct > 1.0 {
+/// The colour of a bar at `pct` of a budget with `remaining_hours` left.
+fn usage_color(pct: f64, remaining_hours: f64) -> Color {
+    if is_below_zero(remaining_hours) {
         DANGER
     } else if pct >= 0.8 {
         ACCENT
@@ -293,10 +294,13 @@ fn usage_color(pct: f64) -> Color {
 }
 
 fn remaining_label(remaining_hours: f64) -> Element<'static, Message> {
-    let (label, color) = if remaining_hours >= 0.0 {
-        (format!("{} remaining", h_mm(remaining_hours)), SUCCESS)
-    } else {
+    let (label, color) = if is_below_zero(remaining_hours) {
         (format!("{} over budget", h_mm(-remaining_hours)), DANGER)
+    } else {
+        (
+            format!("{} remaining", h_mm(remaining_hours.max(0.0))),
+            SUCCESS,
+        )
     };
     amount(label, color).into()
 }
@@ -402,7 +406,7 @@ fn managed_card<'a>(
     } else {
         0.0
     };
-    let bar_color = usage_color(pct);
+    let bar_color = usage_color(pct, m.remaining_hours);
 
     // The title takes the remaining width and wraps, so long project names
     // never push the Hide button out of the card. Spent / budget lives in the
@@ -542,7 +546,7 @@ fn budget_card<'a>(
     place: Place,
 ) -> Element<'a, Message> {
     let pct = summary.pct_used;
-    let bar_color = usage_color(pct);
+    let bar_color = usage_color(pct, summary.remaining_hours);
 
     let segments = manual_split_segments(summary);
     let bar = if segments.is_empty() {
@@ -709,6 +713,14 @@ mod tests {
                 approximate: false,
             },
         }
+    }
+
+    /// Sums of hours are not exact: the bar and the text must agree on when a budget is over.
+    #[test]
+    fn a_budget_that_is_used_up_exactly_is_not_over() {
+        assert_eq!(usage_color(1.000_000_1, -1e-6), ACCENT);
+        assert_eq!(usage_color(1.01, -0.5), DANGER);
+        assert_eq!(usage_color(0.5, 20.0), SUCCESS);
     }
 
     #[test]

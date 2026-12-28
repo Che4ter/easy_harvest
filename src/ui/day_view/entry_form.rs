@@ -10,7 +10,7 @@ use super::super::theme::{
 };
 use crate::app::{EasyHarvest, EntryForm, EntryMsg, Message, template_choice_message};
 use easy_harvest_core::search::Search;
-use easy_harvest_core::show::h_mm;
+use easy_harvest_core::show::{h_mm, is_below_zero};
 use easy_harvest_core::state::favorites::ProjectOption;
 use easy_harvest_core::state::templates::split_chips;
 use iced::widget::{Space, button, column, combo_box, container, row, scrollable, text_input};
@@ -226,7 +226,7 @@ fn hours_label<'a>(state: &EasyHarvest) -> Element<'a, Message> {
     // The same amount EntryMsg::FillRemaining fills in.
     let fill_remaining = state.hours_to_fill();
 
-    if state.is_day_known() && fill_remaining > 0.01 {
+    if state.is_day_known() && fill_remaining > 0.0 {
         let fill_btn: Element<Message> = button(
             field_label(format!("Fill {}", h_mm(fill_remaining)))
                 .size(11)
@@ -280,8 +280,10 @@ fn budget_preview_view<'a>(
     let typed = easy_harvest_core::typed::hours(&form.hours_input)
         .unwrap_or(0.0)
         .max(0.0);
-    // Editing: the entry's current hours are already counted as used.
+    // Editing: the entry's current hours are already counted as used. The field shows them in
+    // minutes, which can be a little more.
     let delta = match form.original {
+        Some((pid, _)) if pid == project_id && form.hours_unchanged() => 0.0,
         Some((pid, hours)) if pid == project_id => typed - hours,
         _ => typed,
     };
@@ -302,17 +304,22 @@ fn budget_preview_view<'a>(
     } else {
         0.0
     };
-    let bar_color = if p.remaining_after < 0.0 {
+    let is_over = is_below_zero(p.remaining_after);
+    let bar_color = if is_over {
         DANGER
     } else if after_pct >= 0.8 {
         ACCENT
     } else {
         SUCCESS
     };
-    let left_label = if left_now >= 0.0 {
-        format!("{} left of {}", h_mm(left_now), h_mm(p.budget_hours))
-    } else {
+    let left_label = if is_below_zero(left_now) {
         format!("{} over {}", h_mm(-left_now), h_mm(p.budget_hours))
+    } else {
+        format!(
+            "{} left of {}",
+            h_mm(left_now.max(0.0)),
+            h_mm(p.budget_hours)
+        )
     };
     let mut col = column![
         row![
@@ -324,7 +331,7 @@ fn budget_preview_view<'a>(
         progress_bar_with_marker(pct, bar_color, after_pct, 4),
     ]
     .spacing(SMALL_GAP);
-    if p.remaining_after < 0.0 && delta > 0.0 {
+    if is_over && delta > 0.0 {
         col = col.push(
             field_label(format!(
                 "⚠ This puts {} over budget by {}",

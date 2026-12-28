@@ -84,6 +84,13 @@ pub fn h_mm(hours: f64) -> String {
     format!("{sign}{}", minutes(hours_to_minutes(hours.abs())))
 }
 
+/// Whether [`h_mm`] shows `hours` as less than 0:00. A budget that is used up exactly can be off by
+/// far less than a minute, because sums of hours are not exact.
+#[must_use]
+pub fn is_below_zero(hours: f64) -> bool {
+    hours < 0.0 && hours_to_minutes(-hours) > 0
+}
+
 /// Whole minutes as `h:mm`.
 #[must_use]
 pub fn minutes(total: u32) -> String {
@@ -128,6 +135,20 @@ pub fn month_abbr(number: u32) -> &'static str {
 mod tests {
     use super::*;
     use Decimals::{One, Two};
+
+    #[test]
+    fn hours_are_below_zero_from_the_first_minute_shown() {
+        let used: f64 = [1.0, 1.2, 0.1, 2.0, 0.7].iter().sum();
+        assert!(5.0 - used < 0.0, "the sum is not exact");
+        for (hours, is_below) in [
+            (5.0 - used, false),
+            (0.0, false),
+            (0.5, false),
+            (-0.02, true),
+        ] {
+            assert_eq!(is_below_zero(hours), is_below, "{hours}");
+        }
+    }
 
     #[test]
     fn half_a_cent_is_nothing_and_more_is_shown() {

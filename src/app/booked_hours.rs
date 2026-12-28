@@ -5,6 +5,7 @@ use super::entry_save::{QuickChange, SaveError};
 use super::{EasyHarvest, Message, Page, Task, TimeEntry};
 use crate::app::Topic;
 use easy_harvest_core::booked::BookedHours;
+use easy_harvest_core::state::work_day::in_whole_minutes;
 use easy_harvest_core::time::{Date, Timestamp};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -105,8 +106,20 @@ impl EasyHarvest {
     /// The booked hours that are compared with the recorded work time: all but vacation, in which
     /// nobody works.
     pub(crate) fn booked_work_hours(&self) -> f64 {
-        let work = self.entries.iter().filter(|e| !self.is_vacation(e));
-        work.map(|e| self.live_hours(e)).sum()
+        self.work_hours_without(None)
+    }
+
+    /// [`Self::booked_work_hours`] without the entry `left_out`.
+    fn work_hours_without(&self, left_out: Option<i64>) -> f64 {
+        let is_counted = |e: &&TimeEntry| Some(e.id) != left_out && !self.is_vacation(e);
+        let hours = |e: &TimeEntry| {
+            if e.is_running {
+                self.live_hours(e)
+            } else {
+                in_whole_minutes(e.hours)
+            }
+        };
+        self.entries.iter().filter(is_counted).map(hours).sum()
     }
 
     /// Whether `entry` is on one of the user's own vacation tasks.
@@ -119,12 +132,7 @@ impl EasyHarvest {
     /// should match what was worked.
     pub(crate) fn hours_to_fill(&self) -> f64 {
         let editing = self.entry_form.as_ref().and_then(|f| f.editing_id);
-        let booked = self
-            .entries
-            .iter()
-            .filter(|e| Some(e.id) != editing && !self.is_vacation(e))
-            .map(|e| self.live_hours(e))
-            .sum();
+        let booked = self.work_hours_without(editing);
         self.work_day_store
             .get_or_default(self.current_date)
             .unbooked_hours(booked, self.now_stamp, &self.zone)

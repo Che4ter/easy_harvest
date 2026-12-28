@@ -90,7 +90,7 @@ impl EntryForm {
     }
 
     /// The hours still read as they were first shown for the entry being edited.
-    pub(super) fn hours_unchanged(&self) -> bool {
+    pub(crate) fn hours_unchanged(&self) -> bool {
         self.hours_shown.as_deref() == Some(self.hours_input.trim())
     }
 }
