@@ -18,7 +18,8 @@ time.
 - Any week before the current one that contains an entry with
   `approval_status == "unsubmitted"` produces a banner — no matter how far
   back it is.
-- The current week never triggers the warning.
+- The current week triggers the warning only when a month has ended in it: its days up to the end of
+  that month are due too (`submission_cutoff`).
 - One API request per check in the normal case (zero or a few unsubmitted
   weeks).
 - The banner offers a one-click route to the Harvest web timesheet, because
@@ -92,9 +93,10 @@ pub fn banner_text(weeks: &[UnsubmittedWeek]) -> String;
 pub fn week_url(base_uri: &str, monday: NaiveDate) -> String;
 ```
 
-The request's `to` is the Sunday before the current week, so the current
-week is already excluded server-side; `unsubmitted_weeks` drops it again so
-the function is correct on its own.
+The request's `to` is the Sunday before the current week, or the end of last
+month when that is later: a month that ends mid-week is submitted up to its
+last day. So days that are not due are already excluded server-side;
+`unsubmitted_weeks` drops them again so the function is correct on its own.
 
 Week numbers in the text are ISO week numbers (`NaiveDate::iso_week().week()`).
 Entries whose `spent_date` fails to parse are skipped.
@@ -183,7 +185,7 @@ Unit tests (no network):
 
 - `unsubmitted_weeks`: entries on Monday and Sunday of the same week group
   together; entries across a year boundary (ISO week 1 / 52–53) group
-  correctly; the current week is dropped; multiple weeks sort oldest first;
+  correctly; the current week is dropped, except its days up to a month end; multiple weeks sort oldest first;
   hours sum; empty input → empty output; unparsable `spent_date` skipped.
 - `banner_text`: one week vs several weeks.
 - `week_url`: zero-padded month/day, trailing-slash-free `base_uri`.

@@ -21,7 +21,7 @@ All tasks are done in one session without agents, one commit each, tests first a
 | 7 | Limits differ between setup and settings, adjustments and templates have none | shared limits, a known value stays valid | forms |
 | 8 | Vacation can go to an inactive task | only active assignments are chosen | choice |
 | 9 | "▶ Start" on an entry of another day | only on entries of today, as for new ones | view |
-| 10 | Vacation before the start day is deducted, although the setup says it counts from that day | vacation counts from the start day in every place | core, Vacation page |
+| 10 | Vacation before the start day is deducted, although the setup says it counts from that day | open, not built: it would change balances after the update without a change by the user, which ADR-0008 rules out; the owner decides | core, Vacation page |
 
 Tasks 9 and 10 change what the app does on purpose. They come last and each in a commit of its own, so that the owner can leave them out.
 
