@@ -1,4 +1,4 @@
-> **Status (2026-12-28):** current — implementation plan for faults around bookings, budgets and limits (building)
+> **Status (2026-12-28):** current — implementation plan for faults around bookings, budgets and limits (done, waits for the merge)
 
 # Faults around Bookings Implementation Plan
 
