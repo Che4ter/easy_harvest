@@ -63,6 +63,7 @@ Every module with submodules is `foo.rs` plus `foo/`.
 | `load.rs` | whether the data of a page is not there, on its way or there; made for each drawing and stored nowhere | `Load` |
 | `project_choice.rs` | the projects a user can choose, for the budget form and the Bookings page | `offered_projects` |
 | `budget_form.rs` | the form of a manual budget, its check and its project rows | `BudgetForm` |
+| `budget_preview.rs` | what an entry does to the budgets: the preview in its form, and the figures after an own change | `budget_preview`, `BudgetPreview` |
 | `tasks.rs` | startup and background tasks; every request for time entries names a user | `own_requests` |
 | `update_check.rs` | the release check: passes the app's version, repository URL and channel to the update crate at the start, once a day (an hour after a check that failed) and when the channel of the settings changes; what each result does to the offer; nothing is asked while the file `updates-off` lies beside the program | `UpdateState`, `UpdateCheck`, `UpdateSchedule` |
 | `subscription.rs` | timers, window and tray events | maps `TrayEvent` to `Message` |

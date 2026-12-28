@@ -392,11 +392,19 @@ shown (once a minute), so the tray menu follows the new day.
 
 Editing an entry takes the same path through `update_time_entry` and
 `EntryMsg::Updated`. The update holds the hours only when the user changed that field, because the
-entry's timer may have moved on; it always holds the note, so an emptied note is cleared.
+entry's timer may have moved on; it always holds the note, so an emptied note is cleared. The
+project and task are in it only when they change, so an entry on a closed task can be edited.
 
 A running entry counts with its hours at the last answer plus the time since (`live_hours` in
 `src/app/booked_hours.rs`): in the day's sum, in "to book" and in Fill. The last two compare the
-bookings with the recorded work time and leave out vacation; the bar and its target count it.
+bookings with the recorded work time and leave out vacation; the bar and its target count it. They
+count each entry in whole minutes (`in_whole_minutes`), because Harvest keeps 0:20 as 0.33 h, and
+say nothing while the bookings of the day are not loaded (`is_day_known`).
+
+The budget preview in the form (`src/app/budget_preview.rs`) shows only budgets that count the date
+of the entry: a monthly one in its month, a manual one in its year. Opening the form loads what is
+missing for that. Every own change moves the figures by its hours; when the hours before it are not
+known, because the user left the day, the budgets are loaded again.
 
 What is not known is not shown as a result: a personal budget has no figures until the user's own
 hours are loaded, a manual budget none without the entries of its year, and a load that failed is
