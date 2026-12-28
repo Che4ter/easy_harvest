@@ -3,7 +3,7 @@ paths:
   - "**/src/**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 core/rules/core-structure.md
+  agent-buenzli cea1dea7806432e3ae69484e221351fb2f4f10ef core/rules/core-structure.md
 -->
 
 <!-- core/rules/core-structure.md · loads on the code of a stack, where packages and modules grow · the stack's code-layer file holds its form (folders, names, and the complexity tool and threshold where the stack defines one) -->
@@ -23,3 +23,4 @@ paths:
 
 - **STRUCT-05** `(policy)` Code that only tests reach is wired into a production path or not merged. *prevents* a feature that passes review and tests but no user can run.
 - **STRUCT-06** `(policy)` A cap (a list size, a batch length, a retry count, a cut-off) states the measurement it rests on, or is marked unmeasured in a comment. *prevents* a guessed limit silently losing data as input grows.
+- **STRUCT-07** `(policy)` A limit, deadline or condition of the domain has one named definition; every screen, job and message calls it. *prevents* two places that disagree once one changes.

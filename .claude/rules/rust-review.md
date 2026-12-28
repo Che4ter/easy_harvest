@@ -4,7 +4,7 @@ paths:
   - "docs/**/plans/*.md"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 stacks/rust/rules/review.md
+  agent-buenzli cea1dea7806432e3ae69484e221351fb2f4f10ef stacks/rust/rules/review.md
 -->
 
 <!-- stacks/rust/rules/review.md · loads on specs and plans; read it before a review (digest line 15) · what no tool reports, and the default lints nobody may switch off -->

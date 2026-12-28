@@ -18,7 +18,7 @@ paths:
   - "libs.versions.toml"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 426eceb118d36726a876a849d4dee7947deaf172 core/rules/core-supply.md
+  agent-buenzli cea1dea7806432e3ae69484e221351fb2f4f10ef core/rules/core-supply.md
 -->
 
 <!-- core/rules/core-supply.md · loads on workflow files, dependency manifests and lock files, where the pin and the version are chosen -->
