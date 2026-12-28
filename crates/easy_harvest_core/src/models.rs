@@ -194,6 +194,15 @@ pub struct ProjectAssignment {
     pub task_assignments: Vec<ProjectTaskAssignment>,
 }
 
+impl ProjectAssignment {
+    /// The task `task_id` of the project, unless Harvest takes no more hours on one of them.
+    #[must_use]
+    pub fn open_task(&self, task_id: i64) -> Option<&ProjectTaskAssignment> {
+        let mut tasks = self.task_assignments.iter();
+        tasks.find(|t| self.is_active && t.is_active && t.task.id == task_id)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectTaskAssignment {
     pub id: i64,

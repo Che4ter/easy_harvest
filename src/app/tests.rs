@@ -465,6 +465,37 @@ fn vacation_submit_prefers_non_billable_project() {
     );
 }
 
+/// Harvest takes no more hours on a closed task or project, so vacation goes where it can.
+#[tokio::test]
+async fn vacation_is_booked_only_where_harvest_takes_hours() {
+    use super::vacation::select_holiday_project_id;
+    let mut closed_project = holiday_assignment(1, 100, "Test Chamber 17", 42, false);
+    closed_project.is_active = false;
+    let mut closed_task = holiday_assignment(2, 200, "Test Chamber 18", 42, false);
+    closed_task.task_assignments[0].is_active = false;
+    let open = holiday_assignment(3, 300, "Test Chamber 19", 42, true);
+    let all = [closed_project.clone(), closed_task.clone(), open.clone()];
+    assert_eq!(select_holiday_project_id(&all, 42), Some(300));
+    assert_eq!(select_holiday_project_id(&all[..2], 42), None);
+
+    // Task 41 is closed: the form neither offers nor chooses it.
+    closed_task.task_assignments[0].task = TaskRef {
+        id: 41,
+        name: "Cake".into(),
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.page = Page::Vacation;
+    app.settings.holiday_task_ids = vec![41, 42];
+    app.assignments = vec![closed_task, open];
+    drop(app.update_vacation(VacationMsg::ShowForm));
+    let form = app.vacation.form.as_ref().unwrap();
+    assert_eq!(form.selected_task_id, Some(42));
+    let texts = crate::app::drawn::shown(&app).await;
+    assert!(texts.iter().any(|t| t == "Holiday"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "Cake"), "{texts:?}");
+}
+
 // ── The vacation without weekly hours ───────────────────────────
 
 /// Without weekly hours a day has no hours.

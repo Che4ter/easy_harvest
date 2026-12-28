@@ -286,8 +286,7 @@ fn task_picker<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Option<Elemen
     let buttons: Vec<Element<Message>> = task_ids
         .iter()
         .filter_map(|&id| {
-            let mut tasks = state.assignments.iter().flat_map(|a| &a.task_assignments);
-            let task = tasks.find(|assigned| assigned.task.id == id)?;
+            let task = state.assignments.iter().find_map(|a| a.open_task(id))?;
             let choose = Message::Vacation(VacationMsg::TaskSelected(id));
             let is_chosen = form.selected_task_id == Some(id);
             Some(toggle(&task.task.name, is_chosen, Ground::Card, choose).into())

@@ -9,6 +9,7 @@ use super::{
 use crate::app::Topic;
 use easy_harvest_core::booked::BookedHours;
 use easy_harvest_core::carryover::YearFacts;
+use easy_harvest_core::models::ProjectAssignment;
 use easy_harvest_core::stats::vacation_booked;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
@@ -225,10 +226,14 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Opens the form with the first vacation task preselected.
+    /// Opens the form with the first vacation task preselected that can be booked.
     fn on_vacation_show_form(&mut self) -> Task<Message> {
         let mut form = VacationForm::new();
-        form.selected_task_id = self.settings.holiday_task_ids.first().copied();
+        let tasks = &self.settings.holiday_task_ids;
+        let is_open = |id: &&i64| select_holiday_project_id(&self.assignments, **id).is_some();
+        // Without any the first one stays, and booking says what is missing.
+        let task = tasks.iter().find(is_open).or(tasks.first());
+        form.selected_task_id = task.copied();
         self.vacation.form = Some(form);
         Task::none()
     }
@@ -467,28 +472,15 @@ fn summary_of(entries: &[TimeEntry], facts: &YearFacts, today: Date) -> Vacation
 
 // ── Pure helpers (extracted for unit-testability) ────────────────────────────
 
-/// Given `assignments`, return the project id for `task_id` that
-/// prefers a non-billable task assignment.  Falls back to the first matching
-/// project when all are billable (preserving original first-match semantics).
-///
-/// NOTE: `max_by_key` was intentionally avoided because it returns the *last*
-/// element among equal-scoring candidates, which would silently change the
-/// project when all are billable.
+/// The project to book the vacation task `task_id` on: the first one that is not billable, else the
+/// first one, among those where the task can be booked ([`ProjectAssignment::open_task`]).
 pub(super) fn select_holiday_project_id(
-    assignments: &[easy_harvest_core::models::ProjectAssignment],
+    assignments: &[ProjectAssignment],
     task_id: i64,
 ) -> Option<i64> {
-    let candidates: Vec<_> = assignments
-        .iter()
-        .filter(|a| a.task_assignments.iter().any(|t| t.task.id == task_id))
-        .collect();
-    candidates
-        .iter()
-        .find(|a| {
-            a.task_assignments
-                .iter()
-                .any(|t| t.task.id == task_id && !t.billable.unwrap_or(true))
-        })
-        .or_else(|| candidates.first())
-        .map(|a| a.project.id)
+    let open = |a: &ProjectAssignment| Some((a.project.id, a.open_task(task_id)?.billable));
+    let mut projects = assignments.iter().filter_map(open);
+    let first = projects.clone().next();
+    let not_billable = projects.find(|(_, billable)| *billable == Some(false));
+    not_billable.or(first).map(|(id, _)| id)
 }
