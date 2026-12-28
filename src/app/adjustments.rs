@@ -1,6 +1,7 @@
 //! The manual overtime adjustments of the user, on the Overtime page, and of the members of the
 //! team, on their cards: the form for a new one, saving it, and deleting one.
 
+use super::carryover_form::ALLOWED_OVERTIME;
 use super::pensum::{Beside, Changer};
 use super::{EasyHarvest, ListEntry, OvertimeAdjustmentStore, Person, Topic};
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
@@ -55,6 +56,8 @@ pub(crate) enum AdjustmentError {
     Year { expected_year: i32 },
     #[error("Enter a non-zero number of hours (negative to subtract).")]
     Hours,
+    #[error("Enter {} to {} hours.", ALLOWED_OVERTIME.start(), ALLOWED_OVERTIME.end())]
+    HoursRange,
     #[error("Enter a reason for the adjustment.")]
     Reason,
 }
@@ -64,7 +67,7 @@ impl OvertimeAdjustmentForm {
     ///
     /// # Errors
     ///
-    /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a finite number other than zero, or if the reason is empty.
+    /// - A message if the date is not `DD.MM.YYYY` or `YYYY-MM-DD`, if it lies outside `expected_year`, if the hours are not a finite number other than zero or more than a carryover may have, or if the reason is empty.
     pub(crate) fn validate(
         &self,
         expected_year: i32,
@@ -80,6 +83,9 @@ impl OvertimeAdjustmentForm {
         let hours = typed::number(&self.hours_input)
             .filter(|&v| v.is_finite() && v != 0.0)
             .ok_or(AdjustmentError::Hours)?;
+        if !ALLOWED_OVERTIME.contains(&hours) {
+            return Err(AdjustmentError::HoursRange);
+        }
         let reason = self.reason_input.trim().to_string();
         if reason.is_empty() {
             return Err(AdjustmentError::Reason);

@@ -356,6 +356,7 @@ fn a_form_for_2025_is_refused_with_the_reason() {
     const DATE: &str = "Enter a valid date (DD.MM.YYYY).";
     const YEAR: &str = "Date must be in year 2025.";
     const HOURS: &str = "Enter a non-zero number of hours (negative to subtract).";
+    const RANGE: &str = "Enter -1000 to 1000 hours.";
     const REASON: &str = "Enter a reason for the adjustment.";
     for (inputs, error) in [
         (["not-a-date", "4", "Test"], DATE),
@@ -367,6 +368,8 @@ fn a_form_for_2025_is_refused_with_the_reason() {
         (["15.01.2025", "nan", "x"], HOURS),
         (["15.01.2025", "inf", "x"], HOURS),
         (["15.01.2025", "-inf", "x"], HOURS),
+        (["15.01.2025", "1000.5", "x"], RANGE),
+        (["15.01.2025", "-1e9", "x"], RANGE),
         (["15.06.2025", "4", "  "], REASON),
         (["01.01.2025", "1", " "], REASON),
     ] {

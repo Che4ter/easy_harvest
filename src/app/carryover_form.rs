@@ -16,8 +16,8 @@ mod tests;
 /// The first year something can be typed for.
 const FIRST_YEAR: i32 = 2000;
 
-/// Overtime in hours; more is a typing error.
-const ALLOWED_OVERTIME: RangeInclusive<f64> = -1000.0..=1000.0;
+/// Overtime in hours, of a carryover or an adjustment; more is a typing error.
+pub(super) const ALLOWED_OVERTIME: RangeInclusive<f64> = -1000.0..=1000.0;
 
 /// Vacation in days, less than 0 for somebody who took too many; more is a typing error.
 const ALLOWED_VACATION: RangeInclusive<f64> = -100.0..=100.0;

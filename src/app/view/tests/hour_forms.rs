@@ -4,6 +4,7 @@ use crate::app::budget_form::BudgetForm;
 use crate::app::carryover_form::typed_overtime;
 use crate::app::entries::entry_hours;
 use crate::app::harvest_stub::{NOBODY, connected};
+use crate::app::settings::SavedFigures;
 use crate::app::setup::WorkFields;
 use crate::app::{ExtraVacationMsg, Message, OvertimeAdjustmentForm, Person, SettingsFormState};
 use easy_harvest_core::time::Date;
@@ -36,7 +37,7 @@ fn week_field(text: &str) -> Option<f64> {
         holidays_input: "25".into(),
         ..SettingsFormState::default()
     };
-    form.validate_profile()
+    form.validate_profile(SavedFigures::default())
         .ok()
         .map(|profile| profile.weekly_hours)
 }
@@ -71,7 +72,7 @@ const PLAIN: [(&str, f64); 4] = [("8", 8.0), ("2.5", 2.5), ("2,5", 2.5), ("1e1",
 const NONE: [&str; 5] = ["", "cake", "nan", "inf", "8h"];
 
 /// Every entry of `takes` and `refuses` is how the field reads it today. A change may only move
-/// an entry from `refuses` to `takes`.
+/// an entry from `refuses` to `takes`, unless a plan sets a limit: 2026-12-28-booking-faults.md.
 const FIELDS: [Field; 6] = [
     Field {
         name: "hours of an entry, and of a template when it is booked",
@@ -96,21 +97,20 @@ const FIELDS: [Field; 6] = [
     Field {
         name: "weekly hours in the settings",
         read: week_field,
-        takes: &[("168", 168.0), (" 2.5 ", 2.5)],
-        refuses: &["0", "-2", "169", "2:30", "1'000", "\u{2212}4.5"],
+        takes: &[(" 2.5 ", 2.5), ("60", 60.0)],
+        refuses: &["0", "0.5", "-2", "61", "2:30", "1'000", "\u{2212}4.5"],
     },
     Field {
         name: "hours of an adjustment, own and of a member",
         read: adjustment_field,
         takes: &[
             ("-2", -2.0),
-            ("1000000", 1_000_000.0),
             (" 2.5 ", 2.5),
             ("1'000", 1000.0),
             ("\u{2212}4.5", -4.5),
             ("\u{2013}4,5", -4.5),
         ],
-        refuses: &["0", "2:30"],
+        refuses: &["0", "2:30", "1001", "-1001"],
     },
     Field {
         name: "overtime of a carryover, and on the page of the start day",
@@ -159,7 +159,9 @@ fn days_are_taken_with_spaces_and_from_excel() {
         holidays_input: " 25 ".into(),
         ..SettingsFormState::default()
     };
-    let days = profile.validate_profile().map(|profile| profile.holidays);
+    let days = profile
+        .validate_profile(SavedFigures::default())
+        .map(|profile| profile.holidays);
     assert_eq!(days.ok(), Some(25));
 
     let dir = tempfile::tempdir().unwrap();

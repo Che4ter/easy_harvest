@@ -2,7 +2,7 @@
 
 use super::late_booking::SharedSetting;
 use super::pensum::{Changer, FactsSaveError, imported_user};
-use super::settings::{ProfileError, parse_weekly_hours};
+use super::settings::{ProfileError, SavedFigures};
 use super::settings_save::SettingsSaveError;
 use super::setup::FiguresOf;
 use super::stores::note_not_taken_over;
@@ -237,13 +237,8 @@ impl EasyHarvest {
     /// - A [`ProfileError`] when a field is wrong.
     pub(super) fn typed_profile(&self) -> Result<ValidatedProfile, ProfileError> {
         let form = &self.settings_form;
-        let mut profile = form.validate_profile()?;
+        let mut profile = form.validate_profile(self.saved_figures())?;
         profile.first_work_day = self.typed_start_day()?;
-        profile.weekly_hours = field_value(
-            &form.weekly_hours_input,
-            profile.weekly_hours,
-            self.settings.total_weekly_hours,
-        );
         let start = profile.first_work_day;
         profile.carried = start.and_then(|day| self.known_into(day.year()));
         Ok(profile)
@@ -383,6 +378,13 @@ impl EasyHarvest {
         Some((days, own.first_work_day))
     }
 
+    fn saved_figures(&self) -> SavedFigures {
+        SavedFigures {
+            weekly_hours: Some(self.settings.total_weekly_hours),
+            vacation_days: self.saved_facts().map(|(days, _)| days),
+        }
+    }
+
     /// The saved profile as the settings form shows it.
     fn saved_profile(&self) -> ProfileTexts {
         let facts = self.saved_facts();
@@ -423,9 +425,9 @@ impl EasyHarvest {
     /// The same for the week, the days and the start day.
     pub(super) fn typed_fields(&self) -> [bool; 3] {
         let (typed, saved) = (self.unsaved_profile(), self.saved_facts());
-        let saved_week = self.settings.total_weekly_hours;
+        let figures = self.saved_figures();
         let (saved_days, saved_day) = saved.unzip();
-        let week = |text: String| parse_weekly_hours(&text) != Some(saved_week);
+        let week = |text: String| figures.typed_week(&text) != figures.weekly_hours;
         let days = |text: String| text.trim().parse().ok() != saved_days;
         let day = |text: String| parse_first_work_day(&text).ok() != Some(saved_day.flatten());
         [

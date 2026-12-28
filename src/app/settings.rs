@@ -1,5 +1,6 @@
 use super::carryover_form::BroughtAlong;
-use super::profile::parse_first_work_day;
+use super::entries::entry_hours;
+use super::profile::{field_text, parse_first_work_day};
 use super::{EasyHarvest, Message, Page, Person, Task, Templates};
 use crate::app::Topic;
 use easy_harvest_core::carryover::YearStart;
@@ -57,15 +58,27 @@ pub(crate) struct SettingsFormState {
     pub cached_task_list: Vec<(i64, String, String)>,
 }
 
-/// The most hours a week can have.
-const HOURS_A_WEEK: f64 = 168.0;
+/// The most hours of a full-time week, in the setup and in the settings. Nobody has measured it:
+/// more is a typing error, and older versions took up to 168.
+pub(super) const MOST_WEEKLY_HOURS: f64 = 60.0;
+
+/// The most vacation days a year, as [`MOST_WEEKLY_HOURS`]; older versions took up to 365.
+pub(super) const MOST_VACATION_DAYS: u32 = 60;
+
+/// What the fields showed when they were opened. While a field still shows it, its value is taken
+/// whatever the limits are: an older version may have saved more.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SavedFigures {
+    pub weekly_hours: Option<f64>,
+    pub vacation_days: Option<u32>,
+}
 
 /// Why the profile inputs were rejected. `Display` is the text the form shows.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ProfileError {
-    #[error("Invalid weekly hours (must be 1\u{2013}168)")]
+    #[error("Enter the hours of a full-time week, from 1 to {MOST_WEEKLY_HOURS}.")]
     WeeklyHours,
-    #[error("Invalid vacation days")]
+    #[error("Enter whole vacation days from 0 to {MOST_VACATION_DAYS}.")]
     Holidays,
     #[error("Enter the day like 01.07.2026.")]
     FirstWorkDay,
@@ -77,10 +90,22 @@ pub(crate) enum ProfileError {
     TooFarAhead,
 }
 
-/// Hours a week, with a point or a comma; `None` unless they are above 0 and fit into a week.
-pub(super) fn parse_weekly_hours(text: &str) -> Option<f64> {
-    let hours = typed::number(text)?;
-    (hours > 0.0 && hours <= HOURS_A_WEEK).then_some(hours)
+impl SavedFigures {
+    /// Hours a week, with a point or a comma; `None` unless they are the saved ones or 1 to
+    /// [`MOST_WEEKLY_HOURS`].
+    pub(super) fn typed_week(self, text: &str) -> Option<f64> {
+        let is_saved = |saved: &f64| text.trim() == field_text(*saved);
+        self.weekly_hours.filter(is_saved).or_else(|| {
+            typed::number(text).filter(|hours| (1.0..=MOST_WEEKLY_HOURS).contains(hours))
+        })
+    }
+
+    /// Whole vacation days; `None` unless they are the saved ones or at most
+    /// [`MOST_VACATION_DAYS`].
+    pub(super) fn typed_days(self, text: &str) -> Option<u32> {
+        let days = text.trim().parse().ok()?;
+        (days <= MOST_VACATION_DAYS || self.vacation_days == Some(days)).then_some(days)
+    }
 }
 
 impl SettingsFormState {
@@ -96,17 +121,15 @@ impl SettingsFormState {
     ///
     /// # Errors
     ///
-    /// - A message if the weekly hours are not a number above 0 up to 168, the holiday days are not a whole number up to 365, or the first work day is not empty and not a `DD.MM.YYYY` date in a plausible year.
-    pub(crate) fn validate_profile(&self) -> Result<ValidatedProfile, ProfileError> {
-        let weekly_hours =
-            parse_weekly_hours(&self.weekly_hours_input).ok_or(ProfileError::WeeklyHours)?;
-        let holidays: u32 = self
-            .holidays_input
-            .trim()
-            .parse::<u32>()
-            .ok()
-            .filter(|&v| v <= 365)
-            .ok_or(ProfileError::Holidays)?;
+    /// - A message if the weekly hours or the vacation days are not within the limits and not the `saved` ones, or the first work day is not empty and not a `DD.MM.YYYY` date in a plausible year.
+    pub(crate) fn validate_profile(
+        &self,
+        saved: SavedFigures,
+    ) -> Result<ValidatedProfile, ProfileError> {
+        let week = saved.typed_week(&self.weekly_hours_input);
+        let weekly_hours = week.ok_or(ProfileError::WeeklyHours)?;
+        let days = saved.typed_days(&self.holidays_input);
+        let holidays = days.ok_or(ProfileError::Holidays)?;
         let first_work_day = parse_first_work_day(&self.first_work_day_input)?;
         Ok(ValidatedProfile {
             weekly_hours,
@@ -476,6 +499,11 @@ impl EasyHarvest {
             self.template_form.error = Some("Please select a project and task.".into());
             return Task::none();
         };
+        // Checked as for an entry with a timer, which may leave them empty too.
+        if let Err(text) = entry_hours(&self.template_form.hours, true) {
+            self.template_form.error = Some(text.into());
+            return Task::none();
+        }
         let tpl = easy_harvest_core::state::templates::EntryTemplate {
             label,
             project_id,

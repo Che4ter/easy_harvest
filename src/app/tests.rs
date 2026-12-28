@@ -8,6 +8,7 @@ use super::harvest_stub::{
     show_overtime_of, shown_vacation, shown_year, type_adjustment,
 };
 use super::project_tracking::visible_and_hidden_cards;
+use super::settings::SavedFigures;
 use super::tasks::{
     compute_budget_summaries, dedup_entries_by_id, load_project_cache, on_blocking_pool,
     save_project_cache,
@@ -39,7 +40,7 @@ fn profile_form(weekly: &str, holidays: &str, first_day: &str) -> SettingsFormSt
 #[test]
 fn validate_profile_valid() {
     let f = profile_form("41", "25", "01.06.2025");
-    let p = f.validate_profile().unwrap();
+    let p = f.validate_profile(SavedFigures::default()).unwrap();
     assert!((p.weekly_hours - 41.0).abs() < f64::EPSILON);
     assert_eq!(p.holidays, 25);
     assert_eq!(
@@ -51,41 +52,52 @@ fn validate_profile_valid() {
 #[test]
 fn validate_profile_empty_first_day() {
     let f = profile_form("42", "25", "");
-    let p = f.validate_profile().unwrap();
+    let p = f.validate_profile(SavedFigures::default()).unwrap();
     assert!(p.first_work_day.is_none());
 }
 
 #[test]
 fn validate_profile_comma_decimal() {
     let f = profile_form("41,5", "25", "");
-    let p = f.validate_profile().unwrap();
+    let p = f.validate_profile(SavedFigures::default()).unwrap();
     assert!((p.weekly_hours - 41.5).abs() < f64::EPSILON);
 }
 
 #[test]
 fn validate_profile_bad_hours() {
     let f = profile_form("0", "25", "");
-    f.validate_profile().unwrap_err();
+    f.validate_profile(SavedFigures::default()).unwrap_err();
     let f = profile_form("200", "25", "");
-    f.validate_profile().unwrap_err();
+    f.validate_profile(SavedFigures::default()).unwrap_err();
     let f = profile_form("abc", "25", "");
-    f.validate_profile().unwrap_err();
+    f.validate_profile(SavedFigures::default()).unwrap_err();
 }
 
 #[test]
 fn validate_profile_bad_date() {
     let f = profile_form("41", "25", "2025-06-01");
-    f.validate_profile().unwrap_err();
+    f.validate_profile(SavedFigures::default()).unwrap_err();
 }
 
 #[test]
 fn validate_profile_max_weekly_hours() {
-    // 168h/week is the maximum valid value (24h × 7 days).
-    let f = profile_form("168", "0", "");
-    f.validate_profile().unwrap();
+    let f = profile_form("60", "60", "");
+    f.validate_profile(SavedFigures::default()).unwrap();
     // One over the limit must be rejected.
-    let f = profile_form("168.01", "0", "");
-    f.validate_profile().unwrap_err();
+    let f = profile_form("60.01", "60", "");
+    f.validate_profile(SavedFigures::default()).unwrap_err();
+    let f = profile_form("60", "61", "");
+    f.validate_profile(SavedFigures::default()).unwrap_err();
+    // Older versions took more. What the fields show unchanged stays, and nothing else.
+    let saved = SavedFigures {
+        weekly_hours: Some(70.123_456),
+        vacation_days: Some(80),
+    };
+    let kept = profile_form("70.1235", "80", "").validate_profile(saved);
+    let kept = kept.map(|p| (p.weekly_hours, p.holidays));
+    assert_eq!(kept.ok(), Some((70.123_456, 80)));
+    let changed = profile_form("70", "80", "").validate_profile(saved);
+    changed.unwrap_err();
 }
 
 // ── compute_budget_summaries tests ─────────────────────────────────────────
@@ -3313,7 +3325,21 @@ fn overflow_list_rebuilt_after_add() {
             0,
         ))),
     );
-    drop(app.update(Message::Settings(SettingsMsg::TemplateAddSave)));
+    let save = |app: &mut EasyHarvest, hours: &str| {
+        let typed = SettingsMsg::TemplateAddHoursChanged(hours.into());
+        drop(app.update(Message::Settings(typed)));
+        drop(app.update(Message::Settings(SettingsMsg::TemplateAddSave)));
+        app.template_form.error.clone()
+    };
+    // Hours that no entry could be booked with.
+    for hours in ["cake", "0", "-2"] {
+        let error = save(&mut app, hours);
+        let wanted = "Enter a valid number of hours, or leave it empty";
+        assert_eq!(error.as_deref(), Some(wanted), "{hours}");
+        assert!(app.template_form.open);
+    }
+    assert_eq!(overflow_labels(&app), ["T9"]);
+    assert_eq!(save(&mut app, ""), None);
     assert_eq!(overflow_labels(&app), ["T9", "New"]);
 }
 
@@ -3667,15 +3693,18 @@ fn startup_carries_the_bootstrap_report_into_the_banner() {
 fn profile_error_texts() {
     let text = |w: &str, h: &str, f: &str| {
         profile_form(w, h, f)
-            .validate_profile()
+            .validate_profile(SavedFigures::default())
             .unwrap_err()
             .to_string()
     };
     assert_eq!(
         text("0", "25", ""),
-        "Invalid weekly hours (must be 1\u{2013}168)"
+        "Enter the hours of a full-time week, from 1 to 60."
     );
-    assert_eq!(text("41", "400", ""), "Invalid vacation days");
+    assert_eq!(
+        text("41", "400", ""),
+        "Enter whole vacation days from 0 to 60."
+    );
     assert_eq!(text("41", "25", "nope"), "Enter the day like 01.07.2026.");
 }
 
@@ -3683,7 +3712,7 @@ fn profile_error_texts() {
 fn profile_first_work_day_error_is_its_own_variant() {
     // The facade parser carries no cause, so the variant is unit-like.
     let e = profile_form("41", "25", "nope")
-        .validate_profile()
+        .validate_profile(SavedFigures::default())
         .unwrap_err();
     assert!(matches!(e, super::settings::ProfileError::FirstWorkDay));
 }

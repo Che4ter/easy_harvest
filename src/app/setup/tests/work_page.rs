@@ -123,6 +123,18 @@ async fn other_values_are_typed_and_the_button_follows() {
     assert_eq!(known.pensum.initial.share(), 0.6);
 }
 
+/// The settings of an older version took them, and nobody has to change them here.
+#[tokio::test]
+async fn saved_hours_above_the_limit_stay_until_another_number_is_typed() {
+    let (_computer, mut app) = work_page(vec![tasks(&[(7, "Vacation")])]).await;
+    app.settings.total_weekly_hours = 70.0;
+    send(&mut app, SetupMsg::Change).await;
+    assert_eq!(app.setup.week_input, "70");
+    assert_eq!(app.work().ok().map(|work| work.week), Some(70.0));
+    send(&mut app, SetupMsg::WeekChanged("71".into())).await;
+    app.work().unwrap_err();
+}
+
 #[tokio::test]
 async fn a_value_that_cannot_be_right_is_refused() {
     const WEEK: &str = "Enter the hours of a full-time week, for example 41 (at most 60).";

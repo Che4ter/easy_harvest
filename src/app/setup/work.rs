@@ -3,18 +3,12 @@
 
 use super::start::StartError;
 use super::{SetupReason, SetupStep, StartForm, TaskChoice, WorkFields};
-use crate::app::profile::{field_text, field_value, parse_percentage};
+use crate::app::profile::{field_text, parse_percentage};
+use crate::app::settings::{MOST_VACATION_DAYS, MOST_WEEKLY_HOURS, SavedFigures};
 use crate::app::{EasyHarvest, Message, Person, Task, ValidatedProfile, percentage_text};
 use easy_harvest_core::pensum::Percentage;
 use easy_harvest_core::state::employment::Employment;
 use easy_harvest_core::time::Date;
-use easy_harvest_core::typed;
-
-/// The most hours of a full-time week.
-const MOST_HOURS: f64 = 60.0;
-
-/// The most vacation days a year.
-const MOST_DAYS: u32 = 60;
 
 /// Said when no task in the list fits.
 const TASK_LATER: &str = "Choose your vacation task later in Settings \u{2192} Vacation task.";
@@ -52,11 +46,11 @@ fn hours_text(hours: f64) -> String {
 /// What is wrong with a field. `Display` is the text the page shows.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum WorkError {
-    #[error("Enter the hours of a full-time week, for example 41 (at most {MOST_HOURS}).")]
+    #[error("Enter the hours of a full-time week, for example 41 (at most {MOST_WEEKLY_HOURS}).")]
     Week,
     #[error("Enter your pensum from 1 to 100.")]
     Pensum,
-    #[error("Enter whole days from 0 to {MOST_DAYS}.")]
+    #[error("Enter whole days from 0 to {MOST_VACATION_DAYS}.")]
     Days,
 }
 
@@ -221,22 +215,22 @@ impl EasyHarvest {
             return Ok(saved);
         }
         let setup = &self.setup;
-        let week = typed::number(&setup.week_input)
-            .filter(|week| *week >= 1.0 && *week <= MOST_HOURS)
-            .ok_or(WorkError::Week)?;
+        let figures = SavedFigures {
+            weekly_hours: Some(saved.week),
+            vacation_days: saved.days,
+        };
+        let week = figures.typed_week(&setup.week_input);
+        let week = week.ok_or(WorkError::Week)?;
         let pensum = if self.asks_for_pensum() {
             Some(parse_percentage(&setup.pensum_input).ok_or(WorkError::Pensum)?)
         } else {
             saved.pensum
         };
-        let days = setup.days_input.trim().parse().ok();
+        let days = figures.typed_days(&setup.days_input);
         Ok(Work {
-            week: field_value(&setup.week_input, week, saved.week),
+            week,
             pensum,
-            days: Some(
-                days.filter(|days| *days <= MOST_DAYS)
-                    .ok_or(WorkError::Days)?,
-            ),
+            days: Some(days.ok_or(WorkError::Days)?),
         })
     }
 
