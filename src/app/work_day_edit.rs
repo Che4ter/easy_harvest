@@ -200,6 +200,7 @@ fn start_as_end(stamp: Stamp<Time>) -> Stamp<DayEnd> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum EditError {
     InvalidTimes(Vec<&'static str>),
+    NoStart,
     EndNotAfterStart,
     InvalidBreaks,
     BreakStartOutsideDay,
@@ -213,6 +214,7 @@ impl fmt::Display for EditError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidTimes(fields) => write!(f, "{} (use HH:MM)", fields.join(", ")),
+            Self::NoStart => f.write_str("Enter a start time, or clear the end and the breaks too"),
             Self::EndNotAfterStart => f.write_str("End time must be after start time"),
             Self::InvalidBreaks => f.write_str("Invalid break times (use HH:MM, start < end)"),
             Self::BreakStartOutsideDay => {
@@ -238,8 +240,8 @@ impl fmt::Display for EditError {
 }
 
 /// `day` with the edited times and breaks, the breaks in order of time. Checks
-/// run in order: field syntax and DST, end after start, each break, breaks
-/// within the day, open breaks in an ended day, overlaps; every comparison is
+/// run in order: field syntax and DST, end after start, each break, a start
+/// for them and the end, breaks within the day, open breaks in an ended day, overlaps; every comparison is
 /// between instants on `day.date`. A break time in the same minute as the limit
 /// it crosses takes that limit's stored seconds. A zero-length break is dropped.
 ///
@@ -264,6 +266,10 @@ pub(crate) fn apply_edit(
     let mut breaks = Vec::with_capacity(edit.breaks.len());
     for fields in &edit.breaks {
         breaks.extend(resolve_break(fields, date, zone, away)?);
+    }
+    // Nothing would show them, and they would count again after the next start.
+    if start.is_none() && (end.is_some() || !breaks.is_empty()) {
+        return Err(EditError::NoStart);
     }
 
     if let (Some(start), Some(end), Some(ws), Some(we)) = (start, end, start_at, end_at) {
@@ -496,6 +502,17 @@ mod tests {
             end: EditField::typed(end),
             ..BreakFields::default()
         }
+    }
+
+    #[test]
+    fn an_end_or_a_break_needs_a_start_and_a_day_can_be_emptied() {
+        let day = WorkDay::new(d(2025, 1, 14));
+        let save = |edit: &WorkDayEditState| apply_edit(edit, &day, &utc());
+        assert_eq!(save(&typed("", "12:00")).unwrap_err(), EditError::NoStart);
+        let mut only_break = typed("", "");
+        only_break.breaks.push(typed_break("10:00", "11:00"));
+        assert_eq!(save(&only_break).unwrap_err(), EditError::NoStart);
+        assert!(!save(&typed("", "")).unwrap().is_open());
     }
 
     #[test]

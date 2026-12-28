@@ -295,8 +295,11 @@ impl WorkDay {
     // Transitions
     // -----------------------------------------------------------------------
 
-    /// Begin the work day.
+    /// Begin the work day. An end and breaks without a start, which older versions could save and no
+    /// page shows, do not belong to it.
     pub fn start(&mut self, time: Time, offset: UtcOffset) {
+        self.set_end(None);
+        self.breaks.clear();
         self.set_start(Some(Stamp::new(time, Some(offset))));
     }
 
@@ -595,6 +598,19 @@ mod tests {
         day.start_break(t(12, 0), off(0));
         assert_eq!(day.phase(), WorkPhase::OnBreak);
         assert_eq!(day.worked_hours(ts(&utc(), date(), 13, 0), &utc()), 3.75);
+    }
+
+    #[test]
+    fn a_day_starts_without_the_end_and_breaks_of_a_record_without_a_start() {
+        let offset = UtcOffset::from_seconds(0).unwrap();
+        let mut day = WorkDay::new(date());
+        day.start_break(t(10, 0), offset);
+        day.end_break(t(11, 0), offset);
+        day.end(t(12, 0), offset);
+        assert_eq!(day.phase(), WorkPhase::NotStarted);
+        day.start(t(14, 0), offset);
+        assert_eq!(day.phase(), WorkPhase::Working);
+        assert_eq!(day.worked_hours(ts(&utc(), date(), 16, 0), &utc()), 2.0);
     }
 
     // --- unbooked_hours ---
