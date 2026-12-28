@@ -2,7 +2,7 @@ use super::budget_form::{BudgetError, BudgetForm};
 use super::{EasyHarvest, ListEntry, Message, Page, Person, ProjectAssignment, Task, TimeEntry};
 use crate::app::Topic;
 use crate::app::pensum::Changer;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::managed_budgets::ManagedLoad;
@@ -10,6 +10,7 @@ use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::models::ProjectBudgetReport;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
 use easy_harvest_core::state::project_tracking_layout::{CardKey, ProjectTrackingLayout};
+use easy_harvest_core::time::Date;
 use easy_harvest_store::Tracked;
 use easy_harvest_store::io::LoadProblem;
 
@@ -71,6 +72,8 @@ pub(crate) struct ProjectTrackingPageState {
     pub managed_splits: HashMap<i64, SplitState>,
     /// What came of the last load of `managed`, which may be of a load before.
     pub managed_load: ManagedLoad,
+    /// The first day of the month in which `managed` was loaded: what its monthly budgets count.
+    pub managed_month: Option<Date>,
     pub layout: Tracked<ProjectTrackingLayout>,
     pub show_hidden: bool,
     /// What the search field holds; kept while the app runs, never saved.
@@ -160,6 +163,27 @@ pub(crate) fn full_list_move(
         position(visible.get(to)?)?
     };
     Some((full_from, full_to))
+}
+
+/// Which entries the budgets of a year count.
+struct CountedEntries {
+    project_ids: HashSet<i64>,
+    has_team: bool,
+}
+
+impl CountedEntries {
+    fn of(budgets: &[ProjectBudget]) -> Self {
+        let ids = budgets.iter().flat_map(|b| b.project_ids.iter().copied());
+        Self {
+            project_ids: ids.collect(),
+            has_team: budgets.iter().any(|b| b.scope == BudgetScope::MeAndTeam),
+        }
+    }
+
+    /// Whether the entries loaded for these are enough for `other`.
+    fn hold(&self, other: &Self) -> bool {
+        other.project_ids.is_subset(&self.project_ids) && (self.has_team || !other.has_team)
+    }
 }
 
 // ── Messages ────────────────────────────────────────────────────────────────
@@ -537,119 +561,24 @@ impl EasyHarvest {
             }
         };
 
+        let before = CountedEntries::of(self.project_tracking.budgets.budgets_for(year));
         if !self.change_budgets(|budgets| validated.put_into(budgets, year)) {
             return Task::none();
         }
 
         self.project_tracking.form = None;
 
-        if self.client.is_none() {
+        let now = CountedEntries::of(self.project_tracking.budgets.budgets_for(year));
+        if before.hold(&now) {
             self.recompute_project_tracking_summaries();
+        } else {
+            self.invalidate_project_tracking_entries();
         }
         self.load_project_entries()
     }
 }
 
-/// What booking `delta` more hours on a project would do to its tightest
-/// budget. Shown under the project picker of the entry form.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct BudgetPreview {
-    pub title: String,
-    pub budget_hours: f64,
-    pub used_hours: f64,
-    /// Remaining after the booking; negative = over budget.
-    pub remaining_after: f64,
-}
-
-/// Budgets covering `project_id`: managed/personal cards (personal
-/// only once their own hours have loaded) and manual budgets of the page's
-/// year. Returns the one with the least room left after adding `delta` hours.
-pub(crate) fn budget_preview(
-    state: &ProjectTrackingPageState,
-    project_id: i64,
-    delta: f64,
-) -> Option<BudgetPreview> {
-    let managed = state
-        .managed
-        .iter()
-        .filter(|m| m.project_id == project_id)
-        .filter(|m| {
-            !m.personal
-                || matches!(
-                    state.managed_splits.get(&m.project_id),
-                    Some(SplitState::Ready(_))
-                )
-        })
-        .map(|m| (managed_card_title(m), m.budget_hours, m.spent_hours));
-    let manual = state
-        .summaries
-        .iter()
-        .filter(|s| s.budget.project_ids.contains(&project_id))
-        .map(|s| (s.budget.name.clone(), s.budget.budget_hours, s.used_hours));
-    managed
-        .chain(manual)
-        .map(|(title, budget_hours, used_hours)| BudgetPreview {
-            title,
-            budget_hours,
-            used_hours,
-            remaining_after: budget_hours - used_hours - delta,
-        })
-        .min_by(|a, b| a.remaining_after.total_cmp(&b.remaining_after))
-}
-
 impl EasyHarvest {
-    /// Keeps Projects numbers current after a booking without a reload:
-    /// managed/personal totals move by `delta`, and the entry is merged into
-    /// the manual-budget entries (then summaries recompute). `old` is the
-    /// entry as it was before an update/delete, `new` the entry afterwards.
-    pub(super) fn apply_booking_to_budgets(
-        &mut self,
-        old: Option<&TimeEntry>,
-        new: Option<&TimeEntry>,
-    ) {
-        let mut deltas: Vec<(i64, f64)> = Vec::new();
-        if let Some(o) = old {
-            deltas.push((o.project.id, -o.hours));
-        }
-        if let Some(n) = new {
-            deltas.push((n.project.id, n.hours));
-        }
-        let pt = &mut self.project_tracking;
-        for (pid, delta) in deltas {
-            let ready = matches!(pt.managed_splits.get(&pid), Some(SplitState::Ready(_)));
-            for m in pt.managed.iter_mut().filter(|m| m.project_id == pid) {
-                // Task budgets only count some tasks; a personal card is only
-                // meaningful once its own hours are known.
-                if m.budget_by == "task" || (m.personal && !ready) {
-                    continue;
-                }
-                m.spent_hours += delta;
-                m.remaining_hours -= delta;
-            }
-        }
-        // Manual budgets: only meaningful once their entries were loaded.
-        if pt.summaries.is_empty() {
-            return;
-        }
-        let year = pt.year.to_string();
-        let tracked: std::collections::HashSet<i64> = pt
-            .budgets
-            .budgets_for(pt.year)
-            .iter()
-            .flat_map(|b| b.project_ids.iter().copied())
-            .collect();
-        if let Some(o) = old {
-            pt.entries.retain(|e| e.id != o.id);
-        }
-        if let Some(n) = new
-            && n.spent_date.starts_with(&year)
-            && tracked.contains(&n.project.id)
-        {
-            pt.entries.push(n.clone());
-        }
-        self.recompute_project_tracking_summaries();
-    }
-
     fn change_budgets(&mut self, change: impl FnOnce(&mut ProjectBudgetStore)) -> bool {
         let line = (Topic::Budgets, "Failed to save budgets");
         self.change_store(

@@ -174,7 +174,7 @@ impl EasyHarvest {
 
             EntryMsg::ShowForm => {
                 self.entry_form = Some(EntryForm::new());
-                Task::none()
+                self.load_budgets_for_form()
             }
 
             EntryMsg::Edit(id) => {
@@ -185,7 +185,7 @@ impl EasyHarvest {
                         &self.cached_project_options,
                     ));
                 }
-                Task::none()
+                self.load_budgets_for_form()
             }
 
             EntryMsg::CancelForm => {
@@ -392,18 +392,23 @@ impl EasyHarvest {
         let date = self.booking.end_deletion(id, &result);
         let look = self.look_at_unconfirmed(&result);
         let what = QuickChange::Deletion;
+        let mut budgets = Task::none();
         if self
             .take_own_answer(Topic::BookingDeletion(id), what, result)
             .is_some()
         {
-            let old = self.entries.iter().find(|e| e.id == id).cloned();
-            self.apply_booking_to_budgets(old.as_ref(), None);
-            self.entries.retain(|e| e.id != id);
+            let at = self.entries.iter().position(|e| e.id == id);
+            budgets = if let Some(old) = at.map(|at| self.entries.remove(at)) {
+                self.apply_booking_to_budgets(Some(&old), None);
+                Task::none()
+            } else {
+                self.reload_budgets()
+            };
         }
         if let Some(date) = date {
             self.follow_own_booking(date);
         }
-        look
+        Task::batch([look, budgets])
     }
 
     /// Asks Harvest to restart the entry's timer, once until it has answered.
@@ -434,7 +439,7 @@ impl EasyHarvest {
         ))
     }
 
-    /// Stores the started entry as the only running one; ignores responses for another date.
+    /// Stores the started entry as the only running one. The user may have moved to another day.
     fn on_timer_started(&mut self, id: i64, result: Result<TimeEntry, SaveError>) -> Task<Message> {
         self.booking.timers_under_way.remove(&id);
         let look = self.look_at_unconfirmed(&result);
@@ -442,34 +447,25 @@ impl EasyHarvest {
         let Some(updated) = self.take_own_answer(Topic::TimerStart(id), what, result) else {
             return look;
         };
-        self.stop_other_timers();
-        // The user may have moved to another day while the request was in flight.
-        if updated.spent_date == self.current_date.iso()
-            && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
-        {
-            *e = updated;
-        }
-        look
+        let stopped = self.stop_other_timers();
+        Task::batch([look, stopped, self.take_over_entry(&updated)])
     }
 
-    /// Stores the stopped entry; ignores responses for another date.
+    /// Stores the stopped entry. The user may have moved to another day.
     fn on_timer_stopped(&mut self, id: i64, result: Result<TimeEntry, SaveError>) -> Task<Message> {
         self.booking.timers_under_way.remove(&id);
         let date = result.as_ref().map(|e| Date::parse_iso(&e.spent_date));
         let date = date.ok().flatten();
-        // The user may have moved to another day while the request was in flight.
         let look = self.look_at_unconfirmed(&result);
         let what = QuickChange::TimerStop;
-        if let Some(updated) = self.take_own_answer(Topic::TimerStop(id), what, result)
-            && updated.spent_date == self.current_date.iso()
-            && let Some(e) = self.entries.iter_mut().find(|e| e.id == updated.id)
-        {
-            *e = updated;
-        }
+        let budgets = match self.take_own_answer(Topic::TimerStop(id), what, result) {
+            Some(updated) => self.take_over_entry(&updated),
+            None => Task::none(),
+        };
         if let Some(date) = date {
             self.follow_own_booking(date);
         }
-        look
+        Task::batch([look, budgets])
     }
 
     /// Fills the hours input with the gap between the work-day timer and the booked hours.
@@ -517,7 +513,7 @@ impl EasyHarvest {
         }
         form.hours_input.clone_from(&tpl.hours);
         form.notes_input = tpl.notes;
-        Task::none()
+        self.load_budgets_for_form()
     }
 
     /// New entries on today's sheet can start a timer instead of fixed hours.

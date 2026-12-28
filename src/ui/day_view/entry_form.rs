@@ -285,7 +285,12 @@ fn budget_preview_view<'a>(
         Some((pid, hours)) if pid == project_id => typed - hours,
         _ => typed,
     };
-    let p = crate::app::budget_preview(&state.project_tracking, project_id, delta)?;
+    let p = crate::app::budget_preview(
+        &state.project_tracking,
+        project_id,
+        state.current_date,
+        delta,
+    )?;
     let left_now = p.budget_hours - p.used_hours;
     let pct = if p.budget_hours > 0.0 {
         (p.used_hours / p.budget_hours).clamp(0.0, 1.0)

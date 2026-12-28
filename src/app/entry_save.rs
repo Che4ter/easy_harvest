@@ -192,11 +192,12 @@ impl EasyHarvest {
         // A create submitted as the lead can still be in flight when
         // impersonation starts; without this guard the response would
         // push the lead's own entry into the member's displayed list.
+        let mut stopped = Task::none();
         if self.impersonating.is_none() {
             self.apply_booking_to_budgets(None, Some(&entry));
             // Harvest stops any other timer when a new one starts.
             if entry.is_running {
-                self.stop_other_timers();
+                stopped = self.stop_other_timers();
             }
             // The user may have moved to another day while the request was in flight, or back to
             // this one, which then already lists the entry.
@@ -209,16 +210,16 @@ impl EasyHarvest {
         }
         let own_form = self.close_form_of(request);
         let Some(error) = timer_error else {
-            return Task::none();
+            return stopped;
         };
         let text = timer_text(&error);
         let topic = Topic::EntryTimer(request.number);
         self.notices.add(topic, text.clone());
         self.leaving.note_failure(topic, text);
         if own_form && matches!(error, SaveError::Unconfirmed(_)) {
-            return self.reload_day();
+            return Task::batch([stopped, self.reload_day()]);
         }
-        Task::none()
+        stopped
     }
 
     /// Replaces the entry in the day's list and updates the budget bookings, then closes the
@@ -233,19 +234,17 @@ impl EasyHarvest {
             Err(e) => return self.on_save_failed(SaveKind::Update, request, &e),
         };
         self.mark_booked_pages_stale();
-        if self.impersonating.is_none() {
-            let old = self.entries.iter().find(|e| e.id == updated.id).cloned();
-            self.apply_booking_to_budgets(old.as_ref(), Some(&updated));
+        let budgets = if self.impersonating.is_none() {
             if updated.is_running {
                 self.booking.hours_read_at = self.now_stamp;
             }
-            if let Some(slot) = self.entries.iter_mut().find(|e| e.id == updated.id) {
-                *slot = updated;
-            }
-        }
+            self.take_over_entry(&updated)
+        } else {
+            Task::none()
+        };
         self.close_form_of(request);
         self.follow_own_booking(request.date);
-        Task::none()
+        budgets
     }
 
     /// Unlocks the form that sent the request and shows the error in it, or in the banner when

@@ -4,6 +4,7 @@ use super::project_tracking::ManagedData;
 use super::{AccountRequest, EasyHarvest, Message, SplitState, Task};
 use crate::app::Topic;
 use easy_harvest_core::budget_split::{managed_hour_budgets, personal_hour_budgets};
+use easy_harvest_core::time::Date;
 
 /// What came of asking Harvest for the budgets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,6 +50,9 @@ impl EasyHarvest {
                 managed.extend(personal_hour_budgets(&assignments, &managed_ids));
                 self.project_tracking.managed_splits.clear();
                 self.project_tracking.managed = managed;
+                let today = self.now.date();
+                self.project_tracking.managed_month =
+                    Date::month_start(today.year(), today.month());
                 self.prune_project_tracking_layout();
                 self.load_managed_splits()
             }

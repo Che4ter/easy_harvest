@@ -28,6 +28,7 @@ mod billable;
 mod booked_hours;
 mod bookings;
 mod budget_form;
+mod budget_preview;
 mod carryover;
 mod carryover_form;
 mod clock;
@@ -96,6 +97,7 @@ pub(crate) use billable::{BillableMsg, BillablePageState, BillableSummary};
 pub(crate) use booked_hours::BookingState;
 pub(crate) use bookings::{BookingsMsg, BookingsPageState, Period, PersonChoice, Whose};
 pub(crate) use budget_form::BudgetForm;
+pub(crate) use budget_preview::budget_preview;
 use connect::Hosts;
 pub(crate) use connect::{ConnectForm, TOKEN_INPUT_ID};
 pub(crate) use connect::{ConnectMsg, CurrentUserInfo};
@@ -112,10 +114,10 @@ pub(crate) use pensum_follow_up::{CorrectionStep, Group};
 pub(crate) use person::Person;
 pub(crate) use profile::percentage_text;
 pub(crate) use project_choice::{Offered, project_label, project_name};
+pub(crate) use project_tracking::managed_card_title;
 pub(crate) use project_tracking::{
     BudgetSummary, DragState, ProjectTrackingMsg, ProjectTrackingPageState, SplitState,
 };
-pub(crate) use project_tracking::{budget_preview, managed_card_title};
 pub(crate) use report::{full_text, report, without_full_stop};
 pub(crate) use running_timer::RunningSince;
 pub(crate) use schema::TypedNumber;

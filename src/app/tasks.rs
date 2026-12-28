@@ -365,14 +365,8 @@ impl EasyHarvest {
             return Task::none();
         }
 
-        let (from, end) = year_range(year);
-        let today = self.now.date();
-        // Another year in full: bookings planned for next year count against its budgets.
-        let to = if year == today.year() {
-            today.iso()
-        } else {
-            end
-        };
+        // In full: planned bookings count against the budget too.
+        let (from, to) = year_range(year);
 
         // Collect all project IDs from this year's budgets.
         let all_project_ids: std::collections::HashSet<i64> = self

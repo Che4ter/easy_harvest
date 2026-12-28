@@ -132,19 +132,32 @@ impl EasyHarvest {
 
     /// Another timer was started, so Harvest has stopped every other one: the entries keep the hours
     /// they have now, and one of an earlier day has ended too.
-    pub(super) fn stop_other_timers(&mut self) {
-        let mut stopped = self.running_since.take().map(|timer| timer.date);
-        let hours: Vec<_> = self.entries.iter().map(|e| self.live_hours(e)).collect();
-        for (entry, hours) in self.entries.iter_mut().zip(hours) {
-            if entry.is_running {
-                stopped = stopped.or(Date::parse_iso(&entry.spent_date));
+    pub(super) fn stop_other_timers(&mut self) -> Task<Message> {
+        let earlier = self.running_since.take().map(|timer| timer.date);
+        let running = self.entries.iter().filter(|e| e.is_running);
+        let running: Vec<_> = running.map(|e| (e.clone(), self.live_hours(e))).collect();
+        let mut stopped = earlier;
+        for (entry, hours) in running {
+            stopped = stopped.or(Date::parse_iso(&entry.spent_date));
+            let ended = TimeEntry {
+                hours,
+                is_running: false,
+                ..entry.clone()
+            };
+            self.apply_booking_to_budgets(Some(&entry), Some(&ended));
+            if let Some(slot) = self.entries.iter_mut().find(|e| e.id == ended.id) {
+                *slot = ended;
             }
-            entry.hours = hours;
-            entry.is_running = false;
         }
         self.booking.hours_read_at = self.now_stamp;
         if let Some(date) = stopped {
             self.follow_own_booking(date);
+        }
+        // Nobody knows the hours of a timer from an earlier day.
+        if earlier.is_some() {
+            self.reload_budgets()
+        } else {
+            Task::none()
         }
     }
 
