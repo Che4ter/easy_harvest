@@ -130,7 +130,12 @@ fn hours_summary(state: &EasyHarvest) -> Element<'_, Message> {
     };
     let worked_label = text(worked_text).font(font).size(BODY).color(worked_color);
 
-    let (booked_text, color) = booked_label(phase, worked_h, booked, booked_work);
+    let (booked_text, color) = if state.is_day_known() {
+        booked_label(phase, worked_h, booked, booked_work)
+    } else {
+        // The place of the entries says why.
+        (String::new(), TEXT_MUTED)
+    };
     let right_label = field_label(booked_text).color(color);
 
     let labels = row![worked_label, Space::new().width(Length::Fill), right_label,]

@@ -226,7 +226,7 @@ fn hours_label<'a>(state: &EasyHarvest) -> Element<'a, Message> {
     // The same amount EntryMsg::FillRemaining fills in.
     let fill_remaining = state.hours_to_fill();
 
-    if fill_remaining > 0.01 {
+    if state.is_day_known() && fill_remaining > 0.01 {
         let fill_btn: Element<Message> = button(
             field_label(format!("Fill {}", h_mm(fill_remaining)))
                 .size(11)

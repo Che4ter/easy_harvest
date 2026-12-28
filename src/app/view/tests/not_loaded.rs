@@ -8,7 +8,7 @@ use crate::app::harvest_stub::{
 use crate::app::tests::team_member;
 use crate::app::{
     AccountRequest, BillableMsg, EasyHarvest, EntryMsg, Message, NavMsg, Page, Person,
-    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg,
+    ProjectTrackingMsg, StatsMsg, TeamMsg, TimeEntry, VacationMsg, WorkDayMsg,
 };
 use easy_harvest_core::time::Date;
 
@@ -327,4 +327,90 @@ async fn the_answer_of_the_projects_does_not_end_the_wait_of_another_page() {
     let open = Message::Nav(NavMsg::PageChanged(Page::ProjectTracking));
     let wrong = shown_too_early((open, projects), pages).await;
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// Sends messages of the work-day strip.
+fn work_day(app: &mut EasyHarvest, messages: impl IntoIterator<Item = WorkDayMsg>) {
+    for message in messages {
+        drop(app.update(Message::WorkDay(message)));
+    }
+}
+
+/// Without the bookings nobody knows what is left to book: "8:00 to book" and "Fill 8:00" would
+/// have the day booked twice.
+#[tokio::test]
+async fn a_day_that_is_not_loaded_says_nothing_about_what_is_left_to_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), &Page::Day);
+    let times = [
+        WorkDayMsg::EditStart,
+        WorkDayMsg::StartInputChanged("08:00".into()),
+        WorkDayMsg::EndInputChanged("10:00".into()),
+        WorkDayMsg::EditSave,
+    ];
+    work_day(&mut app, times);
+    let tells = |texts: &[String]| {
+        let is_told = |text: &String| text.ends_with(" to book") || text.starts_with("Fill ");
+        texts.iter().filter(|text| is_told(text)).count()
+    };
+    for (answer, told) in [
+        (None, 0),
+        (Some(Err("The lift is stuck.".into())), 0),
+        (Some(Ok(Vec::new())), 2),
+    ] {
+        if let Some(answer) = answer {
+            drop(app.reload_day());
+            let answer = day(&app, answer);
+            drop(app.update(answer));
+        }
+        drop(app.update(entry_msg(EntryMsg::ShowForm)));
+        let texts = shown(&app).await;
+        assert!(says(&texts, "2:00 worked"), "{texts:?}");
+        assert_eq!(tells(&texts), told, "{texts:?}");
+        drop(app.update(entry_msg(EntryMsg::FillRemaining)));
+        let filled = if told == 0 { "" } else { "2:00" };
+        assert_eq!(app.entry_form.as_ref().unwrap().hours_input, filled);
+    }
+}
+
+/// Back on a day before the answer about the one between: its entries are gone, so it is unknown.
+#[test]
+fn a_day_that_is_opened_again_is_not_known_before_its_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), &Page::Day);
+    let loaded = day(&app, Ok(Vec::new()));
+    drop(app.update(loaded));
+    assert!(app.is_day_known());
+    for step in [NavMsg::DatePrev, NavMsg::DateNext] {
+        drop(app.update(Message::Nav(step)));
+        assert!(!app.is_day_known());
+    }
+}
+
+/// The list below the form is there to see whether the entry was saved, so the one from before the
+/// save must not stand in for it.
+#[tokio::test]
+async fn the_list_to_check_shows_only_a_day_that_was_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = opened(dir.path(), &Page::Day);
+    let loaded = day(&app, Ok(Vec::new()));
+    drop(app.update(loaded));
+    drop(app.update(entry_msg(EntryMsg::ShowForm)));
+    app.entry_form.as_mut().unwrap().check_day = true;
+    drop(app.reload_day());
+    let texts = shown(&app).await;
+    assert!(says(&texts, "Loading\u{2026}"), "{texts:?}");
+    assert!(!says(&texts, "No entries"), "{texts:?}");
+
+    let failed = day(&app, Err("The lift is stuck.".into()));
+    drop(app.update(failed));
+    let texts = shown(&app).await;
+    assert!(says(&texts, "Not loaded."), "{texts:?}");
+    assert!(!says(&texts, "No entries"), "{texts:?}");
+
+    drop(app.reload_day());
+    let loaded = day(&app, Ok(Vec::new()));
+    drop(app.update(loaded));
+    let texts = shown(&app).await;
+    assert!(says(&texts, "No entries"), "{texts:?}");
 }

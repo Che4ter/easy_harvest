@@ -16,6 +16,9 @@ pub(super) fn view<'a>(state: &'a EasyHarvest, form: &EntryForm) -> Option<Eleme
         return None;
     }
     let mut list = column![field_label("Booked on this day")].spacing(SMALL_GAP);
+    if let Some(note) = state.check_note() {
+        return Some(list.push(caption(note)).into());
+    }
     if state.entries.is_empty() {
         list = list.push(caption("No entries"));
     }

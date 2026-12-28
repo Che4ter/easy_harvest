@@ -578,6 +578,7 @@ impl EasyHarvest {
         self.maybe_reload_work_day_store();
         self.recompute_expected_hours();
         self.entries.clear();
+        self.day_loaded = None;
         self.entry_form = None;
         self.work_day_edit = WorkDayEditState::default();
         self.load_day(Wait::Shown)

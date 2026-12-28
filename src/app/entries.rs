@@ -254,11 +254,26 @@ impl EasyHarvest {
 
     /// What the day page says in the place of its entries while Harvest has not told them.
     pub(crate) fn day_note(&self) -> Option<&'static str> {
-        let is_missing = self.client.is_some() && self.day_loaded != Some(self.current_date);
         if self.is_loading(&Page::Day) {
             Some("Loading\u{2026}")
         } else {
-            (self.entries.is_empty() && is_missing).then_some("Not loaded.")
+            (self.entries.is_empty() && !self.is_day_known()).then_some("Not loaded.")
+        }
+    }
+
+    /// Whether `entries` are those of the shown day. Without them nobody knows what is left to
+    /// book. An app without a connection has no other entries to wait for.
+    pub(crate) fn is_day_known(&self) -> bool {
+        self.client.is_none() || self.day_loaded == Some(self.current_date)
+    }
+
+    /// What stands in the place of the entries that show whether a booking was saved: those from
+    /// before the save do not count.
+    pub(crate) fn check_note(&self) -> Option<&'static str> {
+        if self.is_running(AccountRequest::Day) {
+            Some("Loading\u{2026}")
+        } else {
+            (!self.is_day_known()).then_some("Not loaded.")
         }
     }
 
@@ -459,7 +474,7 @@ impl EasyHarvest {
 
     /// Fills the hours input with the gap between the work-day timer and the booked hours.
     fn on_fill_remaining(&mut self) -> Task<Message> {
-        if self.entry_form.is_none() {
+        if self.entry_form.is_none() || !self.is_day_known() {
             return Task::none();
         }
         let remaining = self.hours_to_fill();
