@@ -6,6 +6,7 @@ use super::*;
 use crate::app::drawn::{Drawn, Picture, double_click, draw, drawn_on, place, room_on_the_right};
 use crate::app::harvest_stub::{Request, answer_to, finish, run, stub};
 use crate::app::{AccountRequest, EntryMsg, NavMsg, ProjectTrackingMsg, StatsMsg};
+use easy_harvest_core::models::ApprovalStatus;
 use easy_harvest_core::state::overtime_adjustments::OvertimeAdjustment;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget};
 use easy_harvest_core::state::templates::EntryTemplate;
@@ -496,6 +497,25 @@ async fn a_planned_vacation_is_deleted_in_harvest_with_one_request() {
     assert_eq!(sent, ["DELETE /time_entries/2"]);
     let left: Vec<_> = app.vacation.entries.iter().map(|e| e.id).collect();
     assert_eq!(left, [1]);
+}
+
+/// Harvest would delete the submitted one, but the app promises not to change it.
+#[tokio::test]
+async fn a_vacation_that_is_locked_or_submitted_has_no_button() {
+    let dir = old_folder();
+    let mut app = tomorrow(dir.path());
+    assert!(can_delete(&app).await);
+    let status = |app: &mut EasyHarvest, is_locked, status| {
+        for entry in &mut app.vacation.entries {
+            (entry.is_locked, entry.approval_status) = (is_locked, status);
+        }
+    };
+    status(&mut app, true, Some(ApprovalStatus::Approved));
+    assert!(!can_delete(&app).await);
+    status(&mut app, false, Some(ApprovalStatus::Submitted));
+    assert!(!can_delete(&app).await);
+    status(&mut app, false, Some(ApprovalStatus::Unsubmitted));
+    assert!(can_delete(&app).await);
 }
 
 /// Without an answer nobody knows whether it is gone; after a failure it can be tried again.

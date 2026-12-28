@@ -258,7 +258,7 @@ fn a_year() -> Vec<Held> {
 const A_YEAR: [&str; 5] = [
     "31.07.2024 to 05.08.2024: 8.20 h per day, now 6.56 h",
     "07.08.2024: 4.10 h, now 3.28 h",
-    "10.09.2024: 8.20 h, now 6.56 h (locked in Harvest)",
+    "10.09.2024: 8.20 h, now 6.56 h (locked or waiting for approval)",
     "24.12.2024: 4.10 h, now 3.28 h",
     "03.03.2025: 8.20 h, now 6.56 h",
 ];
@@ -608,7 +608,7 @@ async fn bookings_that_changed_since_they_were_listed_are_left_alone() {
     assert_eq!(sent(&log), [patch(1, 6.56)]);
     let expected = [
         "04.03.2025: 4.10 h, now 3.28 h",
-        "05.03.2025: 8.20 h, now 6.56 h (locked in Harvest)",
+        "05.03.2025: 8.20 h, now 6.56 h (locked or waiting for approval)",
         "07.04.2025: 8.20 h, now 6.56 h",
         "05.05.2025: 8.20 h, now 6.56 h",
     ];
@@ -762,7 +762,7 @@ async fn bookings_that_may_be_right_have_their_own_group_and_button() {
             reason: reason.into(),
             bookings: vec![
                 "04.03.2025 to 05.03.2025".into(),
-                "10.03.2025 (locked in Harvest)".into(),
+                "10.03.2025 (locked or waiting for approval)".into(),
             ],
             correct,
         }]
@@ -795,7 +795,7 @@ async fn bookings_that_may_be_right_have_their_own_group_and_button() {
     assert_eq!(sent(&log)[1..], [patch(2, 2.05), patch(3, 2.05)]);
     let locked = (
         HALF_DAY.to_owned(),
-        vec!["10.03.2025 (locked in Harvest)".to_owned()],
+        vec!["10.03.2025 (locked or waiting for approval)".to_owned()],
         None,
     );
     assert_eq!(unsure(&app, OWN), [locked]);
@@ -865,7 +865,7 @@ async fn a_group_corrects_only_its_own_bookings_as_they_were_listed() {
     assert_eq!(sent(&log), [patch(5, 8.2)]);
     let listed = app.pensum_follow_up(OWN).unwrap();
     assert_eq!(listed.unsure.len(), 1);
-    let left = ["05.08.2024", "06.08.2024 (locked in Harvest)"];
+    let left = ["05.08.2024", "06.08.2024 (locked or waiting for approval)"];
     assert_eq!(listed.unsure[0].bookings, left);
 
     let (_, group) = listed.unsure[0].correct.clone().unwrap();
@@ -1179,7 +1179,7 @@ async fn a_locked_booking_is_listed_after_the_next_change_too() {
     let mut app = app(dir.path(), &url);
     changed(&mut app, OWN, "01.02.2025", "80").await;
     edited(&mut app, OWN, d(2025, 2, 1), "60").await;
-    let expected = ["03.03.2025: 8.20 h, now 4.92 h (locked in Harvest)"];
+    let expected = ["03.03.2025: 8.20 h, now 4.92 h (locked or waiting for approval)"];
     assert_eq!(lines(&app, OWN), expected);
 }
 

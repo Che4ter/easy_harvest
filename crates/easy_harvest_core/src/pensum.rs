@@ -226,6 +226,7 @@ pub struct StaleBooking {
     /// The hours in Harvest.
     pub booked: f64,
     pub correct: CorrectHours,
+    /// Locked, or waiting for approval ([`TimeEntry::can_be_changed`]).
     pub is_locked: bool,
 }
 
@@ -328,7 +329,7 @@ pub fn stale_bookings(
                 date,
                 booked: entry.hours,
                 correct: corrected_hours(date, entry.hours, is_full_day(entry), before, after)?,
-                is_locked: entry.is_locked,
+                is_locked: !entry.can_be_changed(),
             })
         })
         .collect();
@@ -341,6 +342,7 @@ mod tests {
 
     use super::CorrectHours::{FullOrHalf, MaybeRight, Sure};
     use super::*;
+    use crate::models::ApprovalStatus;
 
     fn date(month: u32, day: u32) -> Date {
         Date::new(2026, month, day).unwrap()
@@ -805,15 +807,18 @@ mod tests {
         running.is_running = true;
         let mut locked = vacation(3, date(8, 5), 8.2);
         locked.is_locked = true;
+        let mut submitted = vacation(5, date(8, 6), 8.2);
+        submitted.approval_status = Some(ApprovalStatus::Submitted);
         let open = vacation(4, date(8, 4), 8.2);
-        let entries = [other_task, running, locked, open];
+        let entries = [other_task, running, submitted, locked, open];
         let before = [before];
         let found = stale_bookings(&entries, &on_tasks(&[VACATION]), |_| None, &before, &after);
         let found: Vec<_> = found
             .iter()
             .map(|b| (b.entry_id, b.date, b.is_locked))
             .collect();
-        assert_eq!(found, [(4, date(8, 4), false), (3, date(8, 5), true)]);
+        let closed = [(3, date(8, 5), true), (5, date(8, 6), true)];
+        assert_eq!(found, [&[(4, date(8, 4), false)][..], &closed].concat());
         assert!(stale_bookings(&entries, &on_tasks(&[]), |_| None, &before, &after).is_empty());
     }
 }

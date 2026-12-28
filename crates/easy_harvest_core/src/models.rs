@@ -86,6 +86,15 @@ pub struct TimeEntry {
     pub user: UserRef,
 }
 
+impl TimeEntry {
+    /// Whether the app may change or delete it: not when it is locked, and not while it waits for
+    /// approval, although Harvest would still take the change then.
+    #[must_use]
+    pub fn can_be_changed(&self) -> bool {
+        !self.is_locked && self.approval_status != Some(ApprovalStatus::Submitted)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct TimeEntriesResponse {
     pub time_entries: Vec<TimeEntry>,

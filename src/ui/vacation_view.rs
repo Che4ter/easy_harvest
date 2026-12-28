@@ -353,8 +353,10 @@ fn vacation_row<'a>(
         .width(HOURS_WIDTH)
         .align_x(Horizontal::Right);
     // Until Harvest has answered nobody knows whether the entry is gone.
-    let can_delete =
-        is_future && state.impersonating.is_none() && !state.is_deleting_entry(entry.id);
+    let can_delete = is_future
+        && entry.can_be_changed()
+        && state.impersonating.is_none()
+        && !state.is_deleting_entry(entry.id);
     let deletion = can_delete.then(|| {
         Deletion::new(
             state.delete_question(),

@@ -128,7 +128,7 @@ fn entry_timer_button<'a>(entry: &TimeEntry, impersonating: bool) -> Option<Elem
             (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStop(entry.id)))),
         );
         Some(stop.into())
-    } else if !entry.is_locked && entry.approval_status != Some(ApprovalStatus::Submitted) {
+    } else if entry.can_be_changed() {
         let start = small_btn("▶  Start", TEXT_MUTED).on_press_maybe(
             (!impersonating).then_some(Message::Entry(Box::new(EntryMsg::TimerStart(entry.id)))),
         );
@@ -143,9 +143,7 @@ fn entry_actions<'a>(state: &EasyHarvest, entry: &TimeEntry) -> Option<Element<'
     let impersonating = state.impersonating.is_some();
     let can_delete = !impersonating && !state.is_deleting_entry(entry.id);
     let timer_btn = entry_timer_button(entry, impersonating);
-    let locked_or_pending =
-        entry.is_locked || entry.approval_status == Some(ApprovalStatus::Submitted);
-    if locked_or_pending {
+    if !entry.can_be_changed() {
         return None;
     }
     let actions = if state.is_asking_to_delete(Person::Own, ListEntry::DayEntry(entry.id)) {

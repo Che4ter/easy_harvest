@@ -81,7 +81,7 @@ async fn is_as_listed(
             && entry.task.id == booking.task_id
             && entry.spent_date == day
             && entry.hours.total_cmp(&booking.booked).is_eq()
-            && !entry.is_locked
+            && entry.can_be_changed()
             && !entry.is_running
     }))
 }

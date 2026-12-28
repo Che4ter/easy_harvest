@@ -122,7 +122,7 @@ If your pensum changed before you started with this list:
 
 After a pensum change the app lists vacation that is still booked with the old hours. **Correct … bookings in Harvest** gives your own bookings the new hours.
 
-A booking that may be right already, for example 4.1 h after a change from 100 to 50 %, is left out and has its own button. Locked bookings and those of team members are only listed. The list also names manual adjustments and typed carryovers in the affected years, because they may no longer be right.
+A booking that may be right already, for example 4.1 h after a change from 100 to 50 %, is left out and has its own button. Bookings that are locked or waiting for approval, and those of team members, are only listed. The list also names manual adjustments and typed carryovers in the affected years, because they may no longer be right.
 
 ## Vacation days
 

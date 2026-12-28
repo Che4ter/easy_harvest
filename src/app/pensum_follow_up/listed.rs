@@ -195,7 +195,7 @@ impl std::fmt::Display for Run {
             write!(f, ": {booked}{per_day}, now {correct}")?;
         }
         if self.is_locked {
-            f.write_str(" (locked in Harvest)")?;
+            f.write_str(" (locked or waiting for approval)")?;
         }
         Ok(())
     }
