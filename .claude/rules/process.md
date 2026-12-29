@@ -1,0 +1,3 @@
+# Process
+
+- **The size of the change decides the process.** Full way (brainstorming, spec, plan, reviews per task): the order leaves open what the user should see, or the work stores data in a new form, changes who may see or do what, changes a public interface, or spans several areas. Direct way (failing test, change, one review by a fresh agent): everything else, also a small new function whose result the order already says, a fault with a known right result, a text, a dependency or a refactoring in one area; here you may skip the brainstorming and planning skills. Say in one sentence which way you take. If a direct change turns out bigger, stop and switch.
