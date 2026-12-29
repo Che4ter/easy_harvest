@@ -186,9 +186,11 @@ removes these figures, except that of the first year, and gives all years today'
 ## Changes of another computer
 
 The app can stay in the tray for weeks while another computer changes the same folder. On each new
-day, when a page is opened and when the window is shown from the tray, `follow_other_computers`
-(`src/app/pensum/other_computers.rs`) looks at the number of the folder, then takes over the team,
-the adjustments, `employment.json` and the settings, and imports who is new:
+day, when a page is opened, when the window is shown from the tray, before something is deleted and
+before the profile, a carryover or the first work day of a member is saved,
+`follow_other_computers` (`src/app/pensum/other_computers.rs`) looks at the number of the folder,
+then takes over the team, the adjustments, `employment.json` and the settings, and imports who is
+new:
 
 1. What changed follows in memory: the day target, the balances, which are calculated when drawn,
    the profile form (a field in which something else is typed stays, `follow_profile`). A list of

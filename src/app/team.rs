@@ -199,8 +199,10 @@ impl EasyHarvest {
             }
 
             TeamMsg::FirstWorkDaySave(id) => {
+                // A field that nobody has typed in shows, and saves, what other computers wrote.
+                let arrived = self.follow_other_computers_on_page();
                 self.on_team_first_work_day_save(id);
-                Task::none()
+                arrived
             }
 
             TeamMsg::FirstWorkDayDetected(id, result) => {

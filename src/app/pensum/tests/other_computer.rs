@@ -2,6 +2,7 @@
 
 use super::form::{act, fill};
 use super::*;
+use crate::app::tests::known::facts_in;
 use crate::app::{AccountRequest, NavMsg, VacationForm};
 
 const LOST: &str = "The file employment.json cannot be read right now, so changes of another computer do not arrive. The app goes on with what it knows and tries again when you open a page.";
@@ -428,4 +429,21 @@ fn before_the_first_facts_file_nothing_is_missed() {
     assert!(!dir.path().join(FACTS).exists());
     open(&mut app, Page::Vacation);
     assert_eq!(app.notices.text(), None);
+}
+
+/// The field of Sam still shows the day from before, and nobody has typed there.
+#[test]
+fn save_beside_an_untouched_start_day_keeps_the_one_of_another_computer() {
+    let (dir, mut here, mut there) = two_computers();
+    let typed = TeamMsg::FirstWorkDayInputChanged(9, "01.03.2024".into());
+    for msg in [typed, TeamMsg::FirstWorkDaySave(9)] {
+        send(&mut there, Message::Team(msg));
+    }
+    let entered = Some(d(2024, 3, 1));
+    assert_eq!(facts_in(dir.path()).members[&9].first_work_day, entered);
+    assert_ne!(here.first_work_day(SAM), entered, "not read yet");
+
+    send(&mut here, Message::Team(TeamMsg::FirstWorkDaySave(9)));
+    assert_eq!(facts_in(dir.path()).members[&9].first_work_day, entered);
+    assert_eq!(here.first_work_day(SAM), entered);
 }
