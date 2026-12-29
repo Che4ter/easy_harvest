@@ -155,8 +155,8 @@ pub(super) struct VacationBooking {
     pub(super) entries: Vec<NewVacation>,
     pub(super) user_id: i64,
     pub(super) holiday_task_ids: Vec<i64>,
-    /// The user was told about days that are booked already and wants them again.
-    pub(super) allow_double: bool,
+    /// The days the user was told are booked already and wants again.
+    pub(super) told_days: Vec<Date>,
 }
 
 /// Why a range was not booked. The form asks again only for days already booked.
@@ -169,6 +169,9 @@ pub(crate) enum VacationBookingError {
     AlreadyBooked(Vec<Date>),
     #[error("The vacation was not booked: {0}")]
     NotBooked(String),
+    /// Some days were booked and are removed again. A list read in between shows them.
+    #[error("The vacation was not booked: {0}")]
+    TakenBack(String),
     #[error(
         "The vacation was not booked completely: {}. Still booked: {}. Delete these days here or in Harvest, then try again.",
         super::without_full_stop(.reason),
@@ -276,7 +279,8 @@ pub(super) async fn book_all_or_undo(
         .await
         .map_err(|e| VacationBookingError::NotBooked(super::report(&e)))?;
     let double = booking.double_days(&before);
-    if !booking.allow_double && !double.is_empty() {
+    // All of them are named again, also those the user was told: the form keeps the last list only.
+    if double.iter().any(|day| !booking.told_days.contains(day)) {
         return Err(VacationBookingError::AlreadyBooked(double));
     }
 
@@ -304,8 +308,11 @@ pub(super) async fn book_all_or_undo(
             maybe_left.extend(Date::parse_iso(&entry.spent_date));
         }
         let reason = super::report(&e);
-        if maybe_left.is_empty() {
+        if created.is_empty() && maybe_left.is_empty() {
             return Err(VacationBookingError::NotBooked(reason));
+        }
+        if maybe_left.is_empty() {
+            return Err(VacationBookingError::TakenBack(reason));
         }
         let before = before.iter().map(|e| e.id).collect();
         return Err(
@@ -316,7 +323,7 @@ pub(super) async fn book_all_or_undo(
                 Ok(now) => {
                     let days = booking.left_behind(&before, &now);
                     if days.is_empty() {
-                        VacationBookingError::NotBooked(reason)
+                        VacationBookingError::TakenBack(reason)
                     } else {
                         VacationBookingError::Leftovers { reason, days }
                     }
@@ -400,7 +407,7 @@ impl EasyHarvest {
             entries,
             user_id,
             holiday_task_ids: self.settings.holiday_task_ids.clone(),
-            allow_double: std::mem::take(&mut form.allow_double),
+            told_days: std::mem::take(&mut form.told_days),
         };
         self.vacation.booking = true;
         let steps = self.leaving.steps.clone();
@@ -427,11 +434,16 @@ impl EasyHarvest {
             // Days that stayed in Harvest are still there after the next try.
             let is_over = matches!(
                 error,
-                VacationBookingError::NotBooked(_) | VacationBookingError::AlreadyBooked(_)
+                VacationBookingError::NotBooked(_)
+                    | VacationBookingError::TakenBack(_)
+                    | VacationBookingError::AlreadyBooked(_)
             );
             form.failure = is_over.then_some(topic);
             form.error = Some(error.to_string());
-            form.allow_double = matches!(error, VacationBookingError::AlreadyBooked(_));
+            form.told_days = match error {
+                VacationBookingError::AlreadyBooked(days) => days.clone(),
+                _ => Vec::new(),
+            };
         }
         if !is_in_form || self.page != Page::Vacation {
             self.notices.add(topic, error.banner_text());
@@ -445,7 +457,12 @@ impl EasyHarvest {
                 if self.impersonating.is_some() {
                     return Task::none();
                 }
-                self.load_vacation(Wait::Quiet)
+                let day = self.reload_open_day();
+                Task::batch([self.load_vacation(Wait::Quiet), day])
+            }
+            VacationBookingError::TakenBack(_) => {
+                let day = self.reload_open_day();
+                Task::batch([self.reload_open_vacation(), day])
             }
             VacationBookingError::AlreadyBooked(_) | VacationBookingError::NotBooked(_) => {
                 Task::none()

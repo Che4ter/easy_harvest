@@ -29,8 +29,8 @@ pub(crate) struct VacationForm {
     pub selected_task_id: Option<i64>,
     pub error: Option<String>,
     pub submitting: bool,
-    /// The user saw which days are booked already; the next submit books them again.
-    pub allow_double: bool,
+    /// The days the user was told are booked already; the next submit books them again.
+    pub told_days: Vec<Date>,
     /// The line in the banner about the last try, when it failed.
     pub(super) failure: Option<Topic>,
 }
@@ -44,7 +44,7 @@ impl VacationForm {
             selected_task_id: None,
             error: None,
             submitting: false,
-            allow_double: false,
+            told_days: Vec::new(),
             failure: None,
         }
     }
@@ -254,7 +254,7 @@ impl EasyHarvest {
         if let Some(f) = &mut self.vacation.form {
             f.from_input = v;
             f.error = None;
-            f.allow_double = false;
+            f.told_days.clear();
         }
         Task::none()
     }
@@ -263,7 +263,7 @@ impl EasyHarvest {
         if let Some(f) = &mut self.vacation.form {
             f.to_input = v;
             f.error = None;
-            f.allow_double = false;
+            f.told_days.clear();
         }
         Task::none()
     }
@@ -271,7 +271,8 @@ impl EasyHarvest {
     fn on_vacation_day_type_full(&mut self) -> Task<Message> {
         if let Some(f) = &mut self.vacation.form {
             f.full_day = true;
-            f.allow_double = false;
+            f.error = None;
+            f.told_days.clear();
         }
         Task::none()
     }
@@ -279,7 +280,8 @@ impl EasyHarvest {
     fn on_vacation_day_type_half(&mut self) -> Task<Message> {
         if let Some(f) = &mut self.vacation.form {
             f.full_day = false;
-            f.allow_double = false;
+            f.error = None;
+            f.told_days.clear();
         }
         Task::none()
     }
@@ -288,9 +290,27 @@ impl EasyHarvest {
         if let Some(f) = &mut self.vacation.form {
             f.selected_task_id = Some(task_id);
             f.error = None;
-            f.allow_double = false;
+            f.told_days.clear();
         }
         Task::none()
+    }
+
+    /// The vacation task the form books on. The chosen one may be none any more: then it is the only
+    /// one that can be booked, and with several of them the user has to choose again.
+    fn task_to_book(&self) -> Option<i64> {
+        let tasks = &self.settings.holiday_task_ids;
+        let chosen = self.vacation.form.as_ref()?.selected_task_id;
+        if let Some(id) = chosen.filter(|id| tasks.contains(id)) {
+            return Some(id);
+        }
+        let is_open = |id: &i64| select_holiday_project_id(&self.assignments, *id).is_some();
+        let mut open = tasks.iter().copied().filter(is_open);
+        match (open.next(), open.next()) {
+            (Some(only), None) => Some(only),
+            (Some(_), Some(_)) => None,
+            // Booking says what is missing.
+            (None, _) => tasks.first().copied(),
+        }
     }
 
     /// Validates the dates and vacation task, then creates the vacation entries in Harvest.
@@ -298,6 +318,7 @@ impl EasyHarvest {
         let work_hours = self.work_hours(Person::Own);
         let first_work_day = self.first_work_day(Person::Own);
         let facts_notice = self.facts_notice_of(Person::Own);
+        let task_to_book = self.task_to_book();
         let Some(form) = &mut self.vacation.form else {
             return Task::none();
         };
@@ -315,7 +336,8 @@ impl EasyHarvest {
         if let Some((from, to)) = form.range() {
             let rule = DayRule::new(first_work_day, &work_hours, form.full_day);
             // find project_id + task_id from assignments
-            let Some(task_id) = form.selected_task_id else {
+            form.selected_task_id = task_to_book;
+            let Some(task_id) = task_to_book else {
                 form.error = Some("Please select a vacation task.".into());
                 return Task::none();
             };
@@ -392,7 +414,25 @@ impl EasyHarvest {
         if let Some(date) = booked {
             self.follow_own_booking(date);
         }
-        Task::none()
+        self.reload_open_day()
+    }
+
+    /// Asks for the day on the Day page again after vacation was booked or taken back.
+    pub(super) fn reload_open_day(&mut self) -> Task<Message> {
+        if self.page == Page::Day && self.impersonating.is_none() {
+            self.reload_day()
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Asks for the list on the Vacation page again; another page loads it when it is next opened.
+    pub(super) fn reload_open_vacation(&mut self) -> Task<Message> {
+        if self.page == Page::Vacation && self.impersonating.is_none() {
+            self.load_vacation(Wait::Quiet)
+        } else {
+            Task::none()
+        }
     }
 
     /// Sends the delete request to Harvest.
@@ -421,6 +461,7 @@ impl EasyHarvest {
         result: Result<(), SaveError>,
     ) -> Task<Message> {
         let date = self.booking.end_deletion(id, &result);
+        let is_unconfirmed = matches!(result, Err(SaveError::Unconfirmed(_)));
         let look = self.look_at_unconfirmed(&result);
         let what = QuickChange::Deletion;
         if self
@@ -433,7 +474,11 @@ impl EasyHarvest {
         if let Some(date) = date {
             self.follow_own_booking(date);
         }
-        look
+        if is_unconfirmed {
+            Task::batch([look, self.reload_open_vacation()])
+        } else {
+            look
+        }
     }
 
     /// The year's vacation of the shown person.

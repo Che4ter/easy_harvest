@@ -11,7 +11,7 @@ whole-app-in-views 105 0
 ui-in-logic 0 0
 open-modules 0 0
 errors-as-text 6 0
-bool-structs 4 1
+bool-structs 3 1
 bool-functions 7 0
 many-arguments 8 0
 long-functions 2 0

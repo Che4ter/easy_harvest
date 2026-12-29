@@ -237,7 +237,7 @@ fn vacation_form_view<'a>(form: &VacationForm, state: &'a EasyHarvest) -> Elemen
 
     let submit_label = if form.submitting {
         "Adding…"
-    } else if form.allow_double {
+    } else if !form.told_days.is_empty() {
         "Book anyway"
     } else {
         "Add vacation"

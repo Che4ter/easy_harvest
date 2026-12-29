@@ -4,6 +4,8 @@ use super::*;
 use crate::app::drawn::shown;
 use easy_harvest_core::models::{ClientRef, ProjectRef, ProjectTaskAssignment, TaskRef};
 
+mod any_order;
+
 /// Builds a project assignment carrying a single holiday-task assignment with
 /// the given billable flag.
 fn holiday_assignment(

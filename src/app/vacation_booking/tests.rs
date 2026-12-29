@@ -31,7 +31,7 @@ fn two_days() -> VacationBooking {
             .collect(),
         user_id: 1,
         holiday_task_ids: vec![1],
-        allow_double: false,
+        told_days: Vec::new(),
     }
 }
 
@@ -94,7 +94,7 @@ async fn a_refused_day_undoes_the_others() {
     let (url, log) = harvest(refused(), false, 200);
     assert_eq!(
         failure(&url).await,
-        VacationBookingError::NotBooked("API error (422)".into())
+        VacationBookingError::TakenBack("API error (422)".into())
     );
     let undone: Vec<String> = log
         .all()
@@ -141,7 +141,7 @@ async fn a_day_whose_answer_was_lost_is_named_only_if_it_is_there() {
 
     let (url, _) = harvest(NO_ANSWER, false, 200);
     let err = failure(&url).await;
-    assert!(matches!(err, VacationBookingError::NotBooked(_)), "{err:?}");
+    assert!(matches!(err, VacationBookingError::TakenBack(_)), "{err:?}");
 }
 
 #[tokio::test]
@@ -277,7 +277,7 @@ async fn a_booked_day_is_booked_again_only_after_a_second_press() {
     run(&mut app, submit()).await;
     assert_eq!(log.count("POST"), 0);
     let form = app.vacation.form.as_ref().unwrap();
-    assert!(form.allow_double && !form.submitting);
+    assert!(!form.told_days.is_empty() && !form.submitting);
     let error = form.error.clone().unwrap();
     assert!(error.contains("already booked on 02.06.2025"), "{error}");
 
