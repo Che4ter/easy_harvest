@@ -5,7 +5,7 @@ paths:
   - "crates/easy_harvest_update/**"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli cea1dea7806432e3ae69484e221351fb2f4f10ef stacks/rust/modules/http-client.md
+  agent-buenzli 7b462ef34bc901491db8bc0a77f950dae5e593f7 stacks/rust/modules/http-client.md
 -->
 
 <!-- stacks/rust/modules/http-client.md · loads on source files named after HTTP clients and downloads (opt-in) · bounded reads and secrets: rust-security.md -->

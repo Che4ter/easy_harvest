@@ -4,7 +4,7 @@ paths:
   - "docs/**/plans/*.md"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli cea1dea7806432e3ae69484e221351fb2f4f10ef stacks/rust/rules/review.md
+  agent-buenzli 7b462ef34bc901491db8bc0a77f950dae5e593f7 stacks/rust/rules/review.md
 -->
 
 <!-- stacks/rust/rules/review.md · loads on specs and plans; read it before a review (digest line 15) · what no tool reports, and the default lints nobody may switch off -->
@@ -29,6 +29,7 @@ paths:
 ## Errors, numbers and run time
 
 - **RS-09** A loop that polls (`try_recv`, a non-blocking event pump) blocks or sleeps in every pass that found nothing; prefer `recv` or `recv_timeout`.
+- **RS-84** A message, a task or a drag names its item by key, never by its position in a list: the list can change before it is handled. *(test: change the list between sending and handling)*
 - **RS-12** `map_err(|_| …)` drops the cause only when it says nothing more than the new error; else the new error keeps it in `source()`.
 - **RS-13** An `as` between number types stands only where the range is visible in the function or the cut is meant; else `From` or `try_from`. `u64` to `f64` and float to integer have neither, so there the range check comes first.
 - **RS-20** A `Drop` impl does not panic and does not block; clean-up that can fail, block or protect a secret has an explicit method (`close(self) -> Result<…>`).

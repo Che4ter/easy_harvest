@@ -4,7 +4,7 @@ paths:
   - "docs/**/plans/*.md"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli cea1dea7806432e3ae69484e221351fb2f4f10ef core/rules/core-spec.md
+  agent-buenzli 7b462ef34bc901491db8bc0a77f950dae5e593f7 core/rules/core-spec.md
 -->
 
 <!-- core/rules/core-spec.md · loads on specs and plans, delivered also by the spec hook -->
@@ -46,7 +46,7 @@ One row, with all eight columns:
 
 ## Plan and review
 
-- **SPEC-08** The plan maps every Flow of the spec to exactly one task that owns it end to end, with one line `Flow: <flow name> (trace: <test name>; query-count: <test name>)` inside that task's `### Task N:` section, where the query-count part is `query-count: none: <reason>` when no work grows per row. *prevents* a flow that no task owns or that two tasks half-build. *(check: buenzli spec-check --plan)*
+- **SPEC-08** The plan maps every Flow of the spec to exactly one task that owns it end to end, with one line `Flow: <flow name> (trace: <test name>; query-count: <test name>)` inside that task's `### Task N:` section, where the query-count part is `query-count: none: <reason>` when no work grows per row; a flow that another plan builds gets one line outside the tasks instead: `Flow: <flow name> (elsewhere: <plan file>)`, or `(elsewhere: not planned yet: <reason>)` while no plan owns it. *prevents* a flow that no task owns or that two tasks half-build. *(check: buenzli spec-check --plan)*
 - **SPEC-09** `(policy)` The spec is committed without code and reviewed with the rubric of [core/process/spec-review.md](https://github.com/Che4ter/agent-buenzli/blob/main/core/process/spec-review.md) before the plan is written, and "Approved" is written by the owner, never by the authoring agent; the gate refuses a commit that adds or changes a spec together with files outside `docs/**`, `test/fixtures/**` and `**/testdata/**` (the default allow-list, configurable in `buenzli.toml` `[spec]`). *prevents* a spec approved by the agent that wrote it, or reviewed only after the code exists. *(check: buenzli spec-check --staged, opt-in gate)*
 - **SPEC-11** `(policy)` Each task of a plan names its model tier (cheap, mid, strongest) with a short reason, chosen by how hard the task's idiom is, not by its size; its review runs on the strongest tier where a mistake in thinking is expensive (concurrency, saving, merging, file formats, access), else on the mid tier; the model is named on every dispatch of an agent ([core/process/working-with-agents.md](https://github.com/Che4ter/agent-buenzli/blob/main/core/process/working-with-agents.md) section 8). A plan whose tasks are all done in one session without agents says so once. *prevents* mechanical work on the most expensive model, and the hardest layer on too weak a one. *(review: does each task name a tier and a reason that fits?)*
 
