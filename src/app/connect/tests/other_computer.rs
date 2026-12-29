@@ -153,3 +153,122 @@ async fn a_log_out_leaves_the_account_of_another_computer() {
         assert!(!has(&shown(&case.app).await, BANNER));
     }
 }
+
+/// Another computer writes the account 10254 with its web address, before or after the user of
+/// 10255 was shown the accounts to choose from. Then they choose `account`.
+async fn choose_around_a_change_elsewhere(account: i64, is_before: bool) -> Case {
+    let mut case = in_the_settings(accounts(&[SCIENCE, MESA]));
+    let app = &mut case.app;
+    app.client = app.hosts.harvest(&ApiToken::new("old"), "10255").ok();
+    app.settings.harvest_web_address = Some("blackmesa.harvestapp.com".into());
+    app.save_settings().unwrap();
+    let mut there = case.saved();
+    there.account_id = "10254".into();
+    there.harvest_web_address = Some("aperture.harvestapp.com".into());
+    if is_before {
+        easy_harvest_store::settings::save(&there).unwrap();
+    }
+    case.send(ConnectMsg::OtherAccount).await;
+    assert_eq!(case.app.connect.choices.len(), 2);
+    if !is_before {
+        easy_harvest_store::settings::save(&there).unwrap();
+    }
+    case.send(ConnectMsg::Choose(account)).await;
+    assert_eq!(case.app.account_id_in_use(), account.to_string());
+    case
+}
+
+#[tokio::test]
+async fn a_choice_after_a_change_elsewhere_counts_for_all_computers() {
+    let case = choose_around_a_change_elsewhere(10255, true).await;
+    assert_eq!(case.saved().account_id, "10255");
+    assert!(!has(&shown(&case.app).await, BANNER));
+
+    let case = choose_around_a_change_elsewhere(10254, true).await;
+    let address = case.saved().harvest_web_address;
+    assert_eq!(address.as_deref(), Some("aperture.harvestapp.com"));
+}
+
+/// The list can stand there for long, and the user has just said which account it is.
+#[tokio::test]
+async fn a_choice_counts_although_the_account_changed_elsewhere_while_the_list_was_open() {
+    let case = choose_around_a_change_elsewhere(10255, false).await;
+    let texts = shown(&case.app).await;
+    assert!(!has(&texts, BANNER), "{texts:?}");
+    assert_eq!(case.saved().account_id, "10255");
+}
+
+/// The address is the one of the account that both computers use now.
+#[tokio::test]
+async fn a_choice_keeps_the_web_address_that_came_from_elsewhere_while_the_list_was_open() {
+    let case = choose_around_a_change_elsewhere(10254, false).await;
+    let saved = case.saved();
+    assert_eq!(saved.account_id, "10254");
+    let address = saved.harvest_web_address.as_deref();
+    assert_eq!(address, Some("aperture.harvestapp.com"));
+}
+
+/// The banner asks to connect here too, and the lookup is blocked. Whoever only presses "Connect"
+/// again has not typed the old account.
+#[tokio::test]
+async fn without_the_lookup_the_account_of_the_other_computer_is_offered() {
+    let mut case = after_the_other_computer_wrote("10254", NO_ANSWER).await;
+    case.open(Page::Settings).await;
+    case.type_token(TOKEN);
+    case.submit().await;
+    assert!(has(&shown(&case.app).await, "Account ID"));
+    case.submit().await;
+    assert_eq!(case.error(), "");
+    assert_eq!(case.saved().account_id, "10254");
+}
+
+/// The other computer logs out and connects with another account; each time this one reads it.
+#[tokio::test]
+async fn the_field_for_the_id_follows_an_account_that_comes_after_a_log_out_elsewhere() {
+    let mut case = after_the_other_computer_wrote("", nothing()).await;
+    assert_eq!(case.app.connect.account_input, "10255", "it is in use here");
+    let mut there = case.saved();
+    there.account_id = "10254".into();
+    easy_harvest_store::settings::save(&there).unwrap();
+    case.open(Page::Settings).await;
+    assert_eq!(case.app.settings.account_id, "10254");
+    assert_eq!(case.app.connect.account_input, "10254");
+}
+
+#[tokio::test]
+async fn an_id_that_was_typed_stays_when_the_account_changes_elsewhere() {
+    let mut case = before_the_change_is_noticed(nothing());
+    drop(
+        case.app
+            .update(Message::Connect(ConnectMsg::AccountChanged("10256".into()))),
+    );
+    case.open(Page::Day).await;
+    assert_eq!(case.app.settings.account_id, "10254");
+    assert_eq!(case.app.connect.account_input, "10256");
+}
+
+/// Nobody has chosen the account: the app took the one of the settings, which are changed before the
+/// token is accepted. So the other computer keeps its account, and the banner asks.
+#[tokio::test]
+async fn an_account_the_app_took_by_itself_does_not_undo_a_change_elsewhere() {
+    let mut case = in_the_settings(accounts(&[SCIENCE, MESA]));
+    let app = &mut case.app;
+    app.client = app.hosts.harvest(&ApiToken::new("old"), "10255").ok();
+    app.settings.harvest_web_address = Some("blackmesa.harvestapp.com".into());
+    app.save_settings().unwrap();
+    case.type_token(TOKEN);
+    let lookup = case.app.update(Message::Connect(ConnectMsg::Submit));
+    let mut there = case.saved();
+    there.account_id = "10254".into();
+    there.harvest_web_address = Some("aperture.harvestapp.com".into());
+    easy_harvest_store::settings::save(&there).unwrap();
+    finish(&mut case.app, lookup).await;
+
+    assert_eq!(case.app.account_id_in_use(), "10255");
+    let saved = case.saved();
+    assert_eq!(saved.account_id, "10254");
+    let address = saved.harvest_web_address.as_deref();
+    assert_eq!(address, Some("aperture.harvestapp.com"));
+    case.open(Page::Day).await;
+    assert!(has(&shown(&case.app).await, BANNER));
+}

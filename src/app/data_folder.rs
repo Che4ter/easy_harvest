@@ -519,9 +519,7 @@ impl EasyHarvest {
             .clone()
             .unwrap_or_default();
         self.settings_form.web_address_error = None;
-        self.connect
-            .account_input
-            .clone_from(&self.settings.account_id);
+        self.connect.offer_account(&self.settings.account_id);
         if self.settings.account_id.is_empty() {
             self.settings.account_id = account;
             return !self.settings.account_id.is_empty();

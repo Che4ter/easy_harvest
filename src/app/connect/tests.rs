@@ -7,6 +7,7 @@ use crate::app::{NavMsg, Page, SettingsMsg, SetupMsg, SetupStep};
 use easy_harvest_core::state::settings::Settings;
 use easy_harvest_store::token::fake::MemoryStore;
 
+mod again;
 mod change;
 mod other_computer;
 

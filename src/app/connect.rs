@@ -10,7 +10,7 @@ use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::state::cache::CacheOwner;
 use easy_harvest_harvest::accounts::{AccountsClient, HarvestAccount, TokenAccounts};
 use easy_harvest_harvest::client::{HarvestClient, HarvestError};
-use easy_harvest_store::token;
+use easy_harvest_store::token::{self, TokenStoreError};
 
 use super::account::Wait;
 use super::off_thread::Kind;
@@ -46,6 +46,8 @@ pub(crate) struct ConnectForm {
     pub(super) saved_token: ApiToken,
     /// Shown only when the account could not be found from the token.
     pub account_input: String,
+    /// The ID the app put into the field; as long as the field holds it, nobody has typed there.
+    offered_account: String,
     pub needs_account_id: bool,
     /// The accounts to choose from when the token has several.
     pub choices: Vec<HarvestAccount>,
@@ -75,6 +77,7 @@ impl ConnectForm {
     pub(super) fn new(account_id: &str) -> Self {
         Self {
             account_input: account_id.to_owned(),
+            offered_account: account_id.to_owned(),
             ..Self::default()
         }
     }
@@ -92,9 +95,33 @@ impl ConnectForm {
     pub(super) fn start_over(&mut self) {
         self.request += 1;
         self.connecting = false;
+        if self.is_other_token() {
+            // The number may be that of this token, which is not used after all.
+            self.account_count = None;
+        }
         self.asks_which = false;
         self.choices.clear();
         self.error = None;
+    }
+
+    /// Puts the ID of an account into its field.
+    pub(super) fn offer_account(&mut self, id: &str) {
+        id.clone_into(&mut self.account_input);
+        id.clone_into(&mut self.offered_account);
+    }
+
+    /// The settings name the account `id` now, perhaps by another computer: its field follows, unless
+    /// something else is typed there. After a log out elsewhere it keeps the one in use.
+    pub(super) fn follow_account(&mut self, id: &str) {
+        if !id.is_empty() && self.account_input == self.offered_account {
+            self.offer_account(id);
+        }
+    }
+
+    /// Whether the field holds a token other than the saved one.
+    fn is_other_token(&self) -> bool {
+        let token = self.token_input.trimmed();
+        !token.is_empty() && token.expose() != self.saved_token.expose()
     }
 
     /// The token of the field, or why it can be none.
@@ -112,12 +139,10 @@ impl ConnectForm {
     /// Whether the fields hold a token, or the ID of an account, other than the saved ones;
     /// `account` is the saved ID.
     fn is_typed(&self, account: &str) -> bool {
-        let token = self.token_input.trimmed();
-        let is_other_token = !token.is_empty() && token.expose() != self.saved_token.expose();
         // Its field is shown only when it is asked for.
         let id = self.account_input.trim();
         let is_other_id = self.needs_account_id && !id.is_empty() && id != account;
-        is_other_token || is_other_id
+        self.is_other_token() || is_other_id
     }
 
     /// Whether to offer another account. The app asks for the accounts only when it connects, so
@@ -372,7 +397,7 @@ impl EasyHarvest {
         self.connect.start_over();
         self.connect.needs_account_id = false;
         self.connect.asks_which = true;
-        if !self.connect.token_input.is_empty() {
+        if !self.connect.token_input.trimmed().is_empty() {
             return self.look_up_accounts();
         }
         self.connect.connecting = true;
@@ -429,6 +454,7 @@ impl EasyHarvest {
                 return self.connect_error(text);
             }
         };
+        self.connect.needs_account_id = false;
         let asks = self.connect.asks_which;
         // A new token is for the account of the settings, which another computer may have changed.
         let expected = if asks {
@@ -505,21 +531,22 @@ impl EasyHarvest {
             } else {
                 token::save(&*credentials, &token, &dir)
             };
-            saved.map(|()| token)
+            (token, saved)
         };
         // It goes on until the token is saved.
         self.connect.connecting = true;
-        self.off_thread(Kind::CredentialStore, save, |app, saved| {
+        self.off_thread(Kind::CredentialStore, save, |app, (token, saved)| {
             app.connect.connecting = false;
+            // The old file is deleted after the token was saved.
+            if matches!(
+                saved,
+                Ok(()) | Err(TokenStoreError::LegacyFileNotRemoved(..))
+            ) {
+                app.connect.saved_token = token;
+            }
             // On failure the client still uses the token for this session; the notice says so until
             // it is fixed.
-            app.token_notice = match saved {
-                Ok(token) => {
-                    app.connect.saved_token = token;
-                    None
-                }
-                Err(e) => Some(report(&e)),
-            };
+            app.token_notice = saved.err().map(|e| report(&e));
             let told = if app.token_notice.is_some() {
                 app.tell_before_leaving()
             } else {
@@ -530,8 +557,14 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Goes on with the account the user has connected to.
+    /// Goes on with the account the user has connected to. When they chose or typed it, it counts for
+    /// all computers, so the settings are read first: another one may have changed the account
+    /// meanwhile, and the save compares with it. An account the app took by itself leaves such a
+    /// change as it is.
     fn use_connection(&mut self, connected: Connected, client: HarvestClient) -> Task<Message> {
+        if !self.connect.choices.is_empty() || self.connect.needs_account_id {
+            self.take_over_settings();
+        }
         let is_same_person = self.is_same_person(&connected);
         let is_usual_account = self.is_usual_account(&connected);
         let whose = self.figures_for(&connected.owner(), connected.cached.as_ref());
@@ -601,7 +634,7 @@ impl EasyHarvest {
         let names = [user_name, account.name];
         let names: Vec<_> = names.into_iter().filter(|n| !n.is_empty()).collect();
         self.connect.connected_as = (!names.is_empty()).then(|| names.join(", "));
-        self.connect.account_input = account_id;
+        self.connect.offer_account(&account_id);
         self.connect.needs_account_id = false;
         self.connect.choices.clear();
         self.client = Some(client);

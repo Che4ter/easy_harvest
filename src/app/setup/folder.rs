@@ -373,7 +373,7 @@ impl EasyHarvest {
         }
         let account = self.settings.account_id.clone();
         let is_other = !account.is_empty() && account != self.account_id_in_use();
-        self.connect.account_input = account;
+        self.connect.offer_account(&account);
         if self.client.is_none() {
             return self.look_for_folder_account();
         }

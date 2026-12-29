@@ -84,6 +84,7 @@ impl EasyHarvest {
         self.notices.remove(Topic::SettingsSave);
         self.notices.add_problems(corrupt.map(LoadProblem::Corrupt));
         self.follow_web_address(address.as_deref());
+        self.connect.follow_account(&self.settings.account_id);
         self.follow_other_settings(week, was_lead, was_typed);
         Ok(())
     }
@@ -108,6 +109,7 @@ impl EasyHarvest {
             tracing::warn!(error = %e, "could not read the settings again");
         }
         self.follow_web_address(address.as_deref());
+        self.connect.follow_account(&self.settings.account_id);
         self.follow_other_settings(week, was_lead, was_typed);
         read.is_ok()
     }
