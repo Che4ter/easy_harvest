@@ -188,6 +188,37 @@ fn copy_errors_name_the_file_or_the_folder_step() {
     );
 }
 
+#[test]
+fn a_file_that_is_in_the_new_folder_already_is_told_as_such() {
+    let folders = folders();
+    for dir in [&folders.old, &folders.new] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("settings-PC2.json"), "cake").unwrap();
+    }
+    let error = change(&folders, &folders.new.display().to_string())
+        .err()
+        .unwrap();
+    assert!(
+        error.ends_with("settings-PC2.json: a file with this name is already in the new folder"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_folder_with_data_gets_no_conflict_copy() {
+    let folders = folders();
+    std::fs::write(folders.old.join("settings-PC2.json"), "cake").unwrap();
+    std::fs::create_dir_all(&folders.new).unwrap();
+    std::fs::copy(
+        folders.old.join("settings.json"),
+        folders.new.join("settings.json"),
+    )
+    .unwrap();
+    let changed = change(&folders, &folders.new.display().to_string()).unwrap();
+    assert!(matches!(changed, Change::Adopted(_)));
+    assert!(!folders.new.join("settings-PC2.json").exists());
+}
+
 /// The field holds text, so such a folder would become another one with a similar name.
 #[cfg(unix)]
 #[test]

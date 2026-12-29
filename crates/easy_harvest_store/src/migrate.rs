@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::files::FILES;
 use super::io;
 use super::leftovers::is_temp_name;
-use super::{StoreError, schema, taken_back, token};
+use super::{StoreError, conflict_copies, schema, taken_back, token};
 
 const WORK_DAYS: &str = "work_days";
 
@@ -208,8 +208,8 @@ struct Waiting {
 }
 
 impl Copied {
-    /// Copies the data files from `old_dir` to `new_dir` and reads each copy back. Files that do
-    /// not exist in the old location are skipped, and so is `cache/`, which is downloaded again.
+    /// Copies the data files from `old_dir` to `new_dir`, with the copies a sync program has put
+    /// beside them, and reads each copy back. Files that do not exist in the old location are skipped, and so is `cache/`, which is downloaded again.
     ///
     /// They get their names only when all of them are there: a copy that is cut off in the middle
     /// leaves temporary files, which are no data ([`holds_data`]), and not half a folder.
@@ -276,6 +276,16 @@ impl Copied {
                 }
                 Err(e) => errors.push(e),
             },
+            Err(e) => errors.push(e),
+        }
+        // Last, so that a copy that is cut off leaves none of them without its stores.
+        match conflict_copies::beside_stores(old_dir) {
+            Ok(files) => {
+                for file in &files {
+                    let name = file.file_name().unwrap_or_default();
+                    waiting.extend(self.copy_aside(new_dir, file, &new_dir.join(name), errors));
+                }
+            }
             Err(e) => errors.push(e),
         }
         waiting
@@ -438,6 +448,82 @@ mod tests {
             std::fs::read_to_string(new.join("templates.json")).unwrap(),
             "there"
         );
+    }
+
+    #[test]
+    fn copies_of_a_sync_program_go_along_after_the_stores() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        let names = [
+            Path::new("settings.json").to_path_buf(),
+            Path::new(WORK_DAYS).join("2025-01.json"),
+            Path::new(WORK_DAYS).join("2025-01-PC2.json"),
+            Path::new("settings-PC2.json").to_path_buf(),
+        ];
+        for name in &names {
+            write(&old.join(name), &name.display().to_string());
+        }
+        write(&old.join("cake.json"), "of somebody else");
+        let mut errors = Vec::new();
+        let mut copied = create_writable(&new).unwrap();
+        let waiting = copied.copy_all_aside(&old, &new, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let last = waiting.last().map(|file| file.to.clone());
+        assert_eq!(last, Some(new.join("settings-PC2.json")));
+        assert!(copied.undo());
+
+        let _copied = copy_data_files(&old, &new).unwrap();
+        for name in &names {
+            let copy = std::fs::read_to_string(new.join(name)).unwrap();
+            assert_eq!(copy, name.display().to_string());
+        }
+        assert!(!new.join("cake.json").exists());
+    }
+
+    #[test]
+    fn a_conflict_copy_that_is_there_already_stops_the_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("settings.json"), "old");
+        write(&old.join("settings-PC2.json"), "old");
+        write(&new.join("settings-PC2.json"), "there");
+        let errors = copy_data_files(&old, &new).unwrap_err();
+        assert!(
+            matches!(errors.as_slice(), [StoreError::Copy { to, source, .. }]
+                if *to == new.join("settings-PC2.json")
+                    && source.kind() == std::io::ErrorKind::AlreadyExists),
+            "{errors:?}"
+        );
+        let left: Vec<_> = std::fs::read_dir(&new).unwrap().collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+        let there = std::fs::read_to_string(new.join("settings-PC2.json")).unwrap();
+        assert_eq!(there, "there");
+    }
+
+    #[test]
+    fn undo_beside_a_newer_version_removes_the_unnamed_conflict_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("settings-PC2.json"), "old");
+        let mut copied = create_writable(&new).unwrap();
+        let waiting = copied.copy_all_aside(&old, &new, &mut Vec::new());
+        assert_eq!(waiting.len(), 1);
+        write(&new.join(schema::FILE_NAME), r#"{"version":999}"#);
+        assert!(copied.undo());
+        assert!(!waiting[0].copy.exists());
+        assert!(new.join(schema::FILE_NAME).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_with_the_name_of_a_copy_stops_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("settings.json"), "old");
+        std::os::unix::fs::symlink(tmp.path(), old.join("settings-old.json")).unwrap();
+        let _copied = copy_data_files(&old, &new).unwrap();
+        assert!(new.join("settings.json").exists());
+        assert!(!new.join("settings-old.json").exists());
     }
 
     /// FS-01: `exists` says no to a link whose target is missing, and a rename would replace it.

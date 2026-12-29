@@ -14,6 +14,24 @@ pub(crate) const FILES: [&str; 9] = [
     "employment.json",
 ];
 
+/// Whether `stem` is the name of a store without `.json` and with the mark of a copy behind it:
+/// `settings-PC2`, in upper or lower case.
+pub(crate) fn is_marked_store(stem: &str) -> bool {
+    let mut stores = FILES.iter().filter_map(|file| file.strip_suffix(".json"));
+    stores.any(|store| {
+        stem.split_at_checked(store.len())
+            .is_some_and(|(start, mark)| start.eq_ignore_ascii_case(store) && is_mark(mark))
+    })
+}
+
+/// Whether `rest` is what a sync program puts behind a name. Every one of them begins it with a
+/// space or a sign, so `settings2` is another name.
+pub(crate) fn is_mark(rest: &str) -> bool {
+    rest.chars()
+        .next()
+        .is_some_and(|first| !first.is_alphanumeric())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

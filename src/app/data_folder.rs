@@ -260,6 +260,14 @@ fn prepare(
 /// `new_dir`, joined with `/`) or of the failed folder step.
 fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
     let text = super::report(e);
+    let name_in = |path: &Path| {
+        let rel = path.strip_prefix(new_dir).unwrap_or(path);
+        let name: Vec<String> = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        name.join("/")
+    };
     match e {
         StoreError::Write { path, .. } if path == new_dir => {
             format!("create destination directory: {text}")
@@ -267,15 +275,16 @@ fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
         StoreError::Write { path, .. } if *path == new_dir.join("work_days") => {
             format!("work_days/ (mkdir): {text}")
         }
+        StoreError::Copy { to, source, .. } if source.kind() == ErrorKind::AlreadyExists => {
+            format!(
+                "{}: a file with this name is already in the new folder",
+                name_in(to)
+            )
+        }
         StoreError::Copy { to: path, .. }
         | StoreError::Write { path, .. }
         | StoreError::NotCopied { path } => {
-            let rel = path.strip_prefix(new_dir).unwrap_or(path);
-            let name: Vec<String> = rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            format!("{}: {text}", name.join("/"))
+            format!("{}: {text}", name_in(path))
         }
         // The old folder could not be listed.
         _ => text,

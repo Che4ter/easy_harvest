@@ -112,14 +112,99 @@ fn a_name_makes_no_line_of_its_own() {
     assert!(text.contains("settings ? Send your token.json"), "{text}");
 }
 
+/// The user has been told of three of them and has done what the line says.
 #[test]
-fn a_folder_that_cannot_be_listed_changes_nothing() {
+fn closing_silences_only_the_copies_that_were_named() {
     let dir = old_folder();
-    add(dir.path(), "settings-PC2.json");
+    let names = [
+        "employment",
+        "favorites",
+        "settings",
+        "team_settings",
+        "templates",
+    ];
+    for name in names {
+        add(dir.path(), &format!("{name}-PC2.json"));
+    }
     let mut app = started(dir.path());
-    std::fs::write(dir.path().join("work_days"), "a file").unwrap();
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
+    assert_eq!(told(&app), None);
+    open(&mut app, Page::Vacation);
+    let text = told(&app).unwrap();
+    assert!(
+        text.contains("folder: team_settings-PC2.json, templates-PC2.json. A sync"),
+        "{text}"
+    );
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
+    open(&mut app, Page::Day);
+    assert_eq!(told(&app), None);
+}
+
+const MONTH: &str = "work_days/2025-01-PC2.json";
+
+/// Puts a file in place of `work_days/`, which cannot be listed then, or the folder back.
+fn block_months(dir: &Path, is_blocked: bool) {
+    let (months, aside) = (dir.join("work_days"), dir.join("aside"));
+    if is_blocked {
+        std::fs::rename(&months, aside).unwrap();
+        std::fs::write(months, "a file").unwrap();
+    } else {
+        std::fs::remove_file(&months).unwrap();
+        std::fs::rename(aside, months).unwrap();
+    }
+}
+
+#[test]
+fn months_that_cannot_be_listed_keep_their_line_and_hide_no_other_copy() {
+    let dir = old_folder();
+    add(dir.path(), MONTH);
+    let mut app = started(dir.path());
+    let month = told(&app).unwrap();
+    block_months(dir.path(), true);
+    app.follow_conflict_copies();
+    assert_eq!(told(&app), Some(month));
+    add(dir.path(), "settings-PC2.json");
+    app.follow_conflict_copies();
+    let both = told(&app).unwrap();
+    assert!(both.contains("folder: settings-PC2.json, "), "{both}");
+    assert!(both.contains("2025-01-PC2.json. A sync"), "{both}");
+}
+
+#[test]
+fn a_closed_copy_stays_closed_while_its_folder_cannot_be_listed() {
+    let dir = old_folder();
+    add(dir.path(), MONTH);
+    let mut app = started(dir.path());
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
+    block_months(dir.path(), true);
+    add(dir.path(), "settings-PC2.json");
     app.follow_conflict_copies();
     assert_eq!(told(&app).as_deref(), Some(ONE));
+    block_months(dir.path(), false);
+    app.follow_conflict_copies();
+    assert_eq!(told(&app).as_deref(), Some(ONE), "the month stays closed");
+}
+
+#[test]
+fn a_drive_that_is_away_for_a_while_changes_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let (dir, away) = (root.path().join("data"), root.path().join("away"));
+    std::fs::rename(old_folder().path(), &dir).unwrap();
+    add(&dir, MONTH);
+    add(&dir, "settings-PC2.json");
+    let mut app = started(&dir);
+    let both = told(&app).unwrap();
+    std::fs::rename(&dir, &away).unwrap();
+    app.follow_conflict_copies();
+    assert_eq!(told(&app), Some(both));
+    std::fs::rename(&away, &dir).unwrap();
+
+    send(&mut app, Message::NoticeClosed(Notice::Errors));
+    std::fs::rename(&dir, &away).unwrap();
+    app.follow_conflict_copies();
+    std::fs::rename(&away, &dir).unwrap();
+    app.follow_conflict_copies();
+    assert_eq!(told(&app), None);
 }
 
 /// In the setup the banner has the line of the folder before, and nobody has seen it.

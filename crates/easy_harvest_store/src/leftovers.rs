@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::files::FILES;
+use super::files::{FILES, is_marked_store};
 use super::schema;
 use easy_harvest_core::time::Timestamp;
 
@@ -74,8 +74,8 @@ pub fn remove_company_users(data_dir: &Path) {
 }
 
 /// Whether `name` is one the atomic write, the copy of a folder or the check of one makes:
-/// `<store>.<numbers>.tmp`. In `work_days/` also of a backup or of the copy a sync program made of a
-/// month: `2025-01.json.4711-3.tmp`, `2025-01-PC2.4711-3.tmp`.
+/// `<store>.<numbers>.tmp`. Also of a backup or of the copy a sync program made of a store or a month:
+/// `2025-01.json.4711-3.tmp`, `settings-PC2.4711-3.tmp`.
 pub(crate) fn is_temp_name(name: &str) -> bool {
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
     let known = |s: &str| {
@@ -84,6 +84,7 @@ pub(crate) fn is_temp_name(name: &str) -> bool {
             || FILES
                 .iter()
                 .any(|file| file.strip_suffix(".json") == Some(s))
+            || is_marked_store(s)
             || is_of_month(s)
     };
     name.strip_suffix(".tmp")
@@ -115,6 +116,8 @@ mod tests {
         let temp = [
             dir.path().join("settings.0.tmp"),
             dir.path().join("employment.0.tmp"),
+            dir.path().join("settings-PC2.4711-3.tmp"),
+            dir.path().join("team_settings (1).4711-3.tmp"),
             months.join("2025-01.4711-3.tmp"),
             months.join("2025-01-PC2.4711-3.tmp"),
             months.join("2025-01.json.4711-3.tmp"),
@@ -123,6 +126,8 @@ mod tests {
         let kept = [
             dir.path().join("settings.json"),
             dir.path().join("report.1.tmp"),
+            dir.path().join("report-PC2.1.tmp"),
+            dir.path().join("settings2.1.tmp"),
             dir.path().join("2025-cake.1.tmp"),
             dir.path().join("2025-01.cake.tmp"),
         ];

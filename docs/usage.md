@@ -50,7 +50,7 @@ The data folder holds your settings, pensum, vacation days, carryover, favorites
 
 `employment.json` holds what you or your company entered: start day, pensum, vacation days per year, extra vacation days and the carryovers that are fixed figures. No balance is stored. Every computer calculates it from this file and from Harvest.
 
-You can change the folder in **Settings → Data Folder**. The app copies all files to the new folder. If that folder already holds Easy Harvest data, this data is used and nothing is overwritten. The files in the previous folder stay where they are.
+You can change the folder in **Settings → Data Folder**. The app copies its files to the new folder, together with the [copies beside them](#a-copy-beside-a-file). If that folder already holds Easy Harvest data, this data is used and nothing is overwritten. The files in the previous folder stay where they are.
 
 An empty folder is not used while the folder in use cannot be reached, or while `employment.json`, `team_settings.json` or `overtime_adjustments.json` is missing there after the app has read it, because the copy would not be complete. Connect the drive or wait for the sync, then try again.
 
@@ -66,7 +66,7 @@ If two computers change the same file before the folder has synced, OneDrive, Dr
 2. Enter in the app what is only in the copy.
 3. Delete the copy.
 
-The line comes again at the next start as long as the copy is there. A file you have copied yourself, such as `settings-old.json`, is named too. Move it to another folder.
+**×** closes the line for the copies it names, at most three. If there are more, the next ones follow when you open a page. At the next start the line comes again for every copy that is still there. A file you have copied yourself, such as `settings-old.json`, is named too. Move it to another folder.
 
 ### The folder has no settings
 
