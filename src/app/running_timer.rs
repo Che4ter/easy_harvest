@@ -54,7 +54,9 @@ impl EasyHarvest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::TeamMsg;
     use crate::app::harvest_stub::{NOBODY, answer_to, connected};
+    use crate::app::tests::team_member;
     use easy_harvest_core::models::{ClientRef, ProjectRef, TaskRef, UserRef};
 
     fn d(y: i32, m: u32, day: u32) -> Date {
@@ -138,6 +140,20 @@ mod tests {
         app.current_date = app.now.date().add_days(-1).unwrap();
         drop(app.update(loaded()));
         assert_eq!(app.running_since, None, "another date shows no notice");
+    }
+
+    /// The day of the other person may not load at all, and then nobody asks for their timer.
+    #[test]
+    fn the_timer_of_one_person_is_not_shown_on_the_day_of_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = connected(dir.path(), NOBODY);
+        app.team_settings.members = vec![team_member(9, "Wheatley")];
+        for other in [TeamMsg::ImpersonationStart(9), TeamMsg::ImpersonationExit] {
+            app.running_since = running_since(&running("2026-12-16"), d(2026, 12, 17));
+            assert!(app.running_since.is_some());
+            drop(app.update(Message::Team(other)));
+            assert_eq!(app.running_since, None, "{:?}", app.impersonating);
+        }
     }
 
     #[test]

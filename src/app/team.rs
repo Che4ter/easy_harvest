@@ -434,6 +434,7 @@ impl EasyHarvest {
         self.entry_form = None;
         self.close_day_question();
         self.vacation.form = None;
+        self.running_since = None;
         self.entries.clear();
         self.empty_overtime();
         self.empty_vacation();
