@@ -96,6 +96,9 @@ closed lines are kept until the user does something new, and for these causes th
 them out until it has worked once or another cause comes (`note_repeated` and `by_clock` in
 `src/app/banner.rs`).
 
+Opening a page empties the banner. What the midnight split has said during the same message stays,
+because nobody has seen it yet (`clear_banner`).
+
 ## Work off the thread of the window
 
 The credential store may ask the user for a password, and a change of the data folder copies all files.

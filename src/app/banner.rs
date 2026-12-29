@@ -50,9 +50,11 @@ impl EasyHarvest {
         self.notices.forget_all_closed();
     }
 
-    /// Empties the banner before a new page or folder, whose failures are all said.
+    /// Empties the banner before a new page or folder, whose failures are all said. What the split
+    /// at midnight has said during this message stays.
     pub(super) fn clear_banner(&mut self) {
         self.notices.clear();
+        self.notices.append((*self.midnight.unseen).clone());
         self.say_closed_lines_again();
     }
 

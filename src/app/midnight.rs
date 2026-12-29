@@ -28,6 +28,9 @@ pub(crate) struct MidnightState {
     /// The days the last split wrote, the ended one first. The split may have
     /// worked on a month file that was not synced yet, see `recheck_split`.
     split_days: Vec<WorkDay>,
+    /// What the split has said during this message: nobody has seen it yet, so it stays when the
+    /// message empties the banner.
+    pub(super) unseen: Box<Notices>,
     pub(super) month_files: MonthFiles,
 }
 
@@ -59,6 +62,7 @@ impl MidnightState {
             last_seen: today,
             pending: Pending::Nothing,
             split_days: Vec::new(),
+            unseen: Box::default(),
             month_files: MonthFiles::default(),
         }
     }
@@ -383,7 +387,7 @@ impl EasyHarvest {
             SplitRun::Waiting(notices) => {
                 // Tried again with every message, so a line that the user closed stays closed.
                 if self.midnight.pending == Pending::Split {
-                    self.notices.append(notices);
+                    self.say_of_split(notices);
                     self.midnight.pending = Pending::ToldSplit;
                 }
             }
@@ -399,12 +403,19 @@ impl EasyHarvest {
     fn end_split(&mut self, notices: Notices, days: Vec<WorkDay>) {
         let waited = std::mem::replace(&mut self.midnight.pending, Pending::Nothing);
         self.notices.remove(Topic::MidnightWait);
+        let mut said = Notices::default();
         if waited == Pending::SplitOfStart
             && let Some(text) = ended_since(&days)
         {
-            self.notices.add(Topic::Midnight, text);
+            said.add(Topic::Midnight, text);
         }
+        said.append(notices);
         self.midnight.split_days = days;
+        self.say_of_split(said);
+    }
+
+    fn say_of_split(&mut self, notices: Notices) {
+        self.midnight.unseen.append(notices.clone());
         self.notices.append(notices);
     }
 

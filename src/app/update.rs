@@ -3,7 +3,7 @@ use super::{
     AccountRequest, AssignmentsLoad, BookingsMsg, CurrentUserInfo, Date, EasyHarvest, InstallError,
     Message, Page, Task, TypedNumber, UnsubmittedMsg, UpdateState, WorkDayEditState, window,
 };
-use crate::app::Topic;
+use crate::app::{Notices, Topic};
 
 // ── Date picker state ───────────────────────────────────────────────────────
 
@@ -63,6 +63,7 @@ impl EasyHarvest {
         } else {
             self.update_by_clock(message)
         };
+        *self.midnight.unseen = Notices::default();
         let refused = self.follow_refused_save();
         if self.setup.schema.problem().is_some() {
             // The rest saves, or asks Harvest.

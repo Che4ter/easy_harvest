@@ -1,5 +1,6 @@
 use super::*;
-use crate::app::{Clock, WorkDayMsg};
+use crate::app::tests::team_member;
+use crate::app::{Clock, TeamMsg, WorkDayMsg};
 use easy_harvest_core::state::work_day::WorkPhase;
 use easy_harvest_core::time::{Time, UtcOffset};
 use std::path::Path;
@@ -342,6 +343,26 @@ fn a_failed_edit_save_keeps_the_split_banner_of_the_same_message() {
     let text = banner(&app);
     assert!(text.contains("14.01.2025 was never ended"), "{text}");
     assert!(text.contains("Failed to save work day: "), "{text}");
+}
+
+/// Another page and the day of a member empty the banner, but nobody has seen this line yet.
+#[test]
+fn what_the_split_says_stays_when_the_first_click_after_midnight_empties_the_banner() {
+    let open = |page| Message::Nav(NavMsg::PageChanged(page));
+    let view = Message::Team(TeamMsg::ImpersonationStart(9));
+    for first_click in [open(Page::Vacation), view] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = started_jan14(dir.path());
+        app.settings.midnight_split_since = Some(d(2025, 1, 15));
+        app.team_settings.members = vec![team_member(9, "Wheatley")];
+        app.clock = fixed(JAN15_0030);
+        drop(app.update(first_click));
+        let text = banner(&app);
+        assert!(text.contains("14.01.2025 was never ended"), "{text}");
+
+        drop(app.update(open(Page::Day)));
+        assert_eq!(app.notices.text(), None, "seen by then");
+    }
 }
 
 #[test]
