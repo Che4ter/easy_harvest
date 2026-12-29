@@ -154,8 +154,11 @@ fn the_question_about_a_template_closes_when_a_new_one_is_saved() {
     app.page = Page::Settings;
     let asked = PensumMsg::DeleteAsk(Person::Own, ListEntry::Template(0));
     send(&mut app, Message::Pensum(asked));
+    let mut other = open();
+    let asked = PensumMsg::DeleteAsk(Person::Own, ListEntry::Template(0));
+    send(&mut other, Message::Pensum(asked));
     send(
-        &mut open(),
+        &mut other,
         Message::Settings(SettingsMsg::TemplateDelete(0)),
     );
     add(&mut app, "Cake");

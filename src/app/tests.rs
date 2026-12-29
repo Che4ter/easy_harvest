@@ -3227,6 +3227,8 @@ fn overflow_list_rebuilt_after_reorder() {
 fn overflow_list_rebuilt_after_delete() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = template_test_app(dir.path(), 10);
+    let asked = PensumMsg::DeleteAsk(Person::Own, ListEntry::Template(0));
+    drop(app.update(Message::Pensum(asked)));
     drop(app.update(Message::Settings(SettingsMsg::TemplateDelete(0))));
     assert_eq!(overflow_labels(&app), ["T10"]);
 }

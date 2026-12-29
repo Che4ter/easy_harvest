@@ -2,7 +2,8 @@ mod missing;
 
 use crate::app::harvest_stub::{NOBODY, assignment, connected, entry_msg, run};
 use crate::app::{
-    EasyHarvest, EntryMsg, Message, NavMsg, Page, SettingsMsg, TeamMsg, TemplateFormState,
+    EasyHarvest, EntryMsg, ListEntry, Message, NavMsg, Page, PensumMsg, Person, SettingsMsg,
+    TeamMsg, TemplateFormState,
 };
 use easy_harvest_core::state::templates::EntryTemplate;
 
@@ -80,6 +81,39 @@ fn a_template_that_could_not_be_saved_is_not_in_the_list_and_its_form_stays_open
     assert_eq!(app.notices.text(), None);
 }
 
+fn ask_to_delete(app: &mut EasyHarvest, place: usize) {
+    let asked = PensumMsg::DeleteAsk(Person::Own, ListEntry::Template(place));
+    drop(app.update(Message::Pensum(asked)));
+}
+
+/// Two clicks can come from the same picture while the app is busy, and the next template has moved
+/// into the place by then.
+#[test]
+fn a_second_confirm_deletes_no_other_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    with_templates(&mut app, &["Portal", "Cube", "Cake"]);
+    ask_to_delete(&mut app, 0);
+    for _ in 0..2 {
+        send(&mut app, SettingsMsg::TemplateDelete(0));
+        assert_eq!(labels(&app), ["Cube", "Cake"]);
+    }
+}
+
+#[test]
+fn a_second_save_adds_no_second_template() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    send(&mut app, SettingsMsg::TemplateAddOpen);
+    let typed = SettingsMsg::TemplateAddLabelChanged("Test chamber".into());
+    send(&mut app, typed);
+    app.template_form.project = Some((10, 1));
+    for _ in 0..2 {
+        send(&mut app, SettingsMsg::TemplateAddSave);
+        assert_eq!(labels(&app), ["Test chamber"]);
+    }
+}
+
 #[test]
 fn a_list_of_templates_that_could_not_be_saved_stays_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
@@ -92,6 +126,7 @@ fn a_list_of_templates_that_could_not_be_saved_stays_as_it_was() {
         SettingsMsg::TemplateMoveUp(1),
     ] {
         let name = format!("{msg:?}");
+        ask_to_delete(&mut app, 0);
         send(&mut app, msg);
         assert_eq!(labels(&app), ["Portal", "Cube"], "{name}");
         assert!(

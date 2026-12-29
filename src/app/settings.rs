@@ -1,7 +1,7 @@
 use super::carryover_form::BroughtAlong;
 use super::entries::entry_hours;
 use super::profile::{field_text, parse_first_work_day};
-use super::{EasyHarvest, Message, Page, Person, Task, Templates};
+use super::{EasyHarvest, ListEntry, Message, Page, Person, Task, Templates};
 use crate::app::Topic;
 use easy_harvest_core::carryover::YearStart;
 use easy_harvest_core::holidays::{PublicHoliday, swiss_public_holidays};
@@ -488,8 +488,12 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Validates and saves the template; its form closes with the save.
+    /// Validates and saves the template; its form closes with the save, so a second click or Enter
+    /// on the same picture saves nothing.
     fn on_settings_template_add_save(&mut self) -> Task<Message> {
+        if !self.template_form.open {
+            return Task::none();
+        }
         let label = self.template_form.label.trim().to_owned();
         if label.is_empty() {
             self.template_form.error = Some("Please enter a name.".into());
@@ -516,9 +520,11 @@ impl EasyHarvest {
         Task::none()
     }
 
-    /// Deletes the template.
+    /// Deletes the template that was asked about. A second click on the same picture finds the
+    /// question closed: another template can be in this place by then.
     fn on_settings_template_delete(&mut self, idx: usize) -> Task<Message> {
-        if idx < self.templates.entries.len() {
+        let is_asked = self.is_asking_to_delete(Person::Own, ListEntry::Template(idx));
+        if is_asked && idx < self.templates.entries.len() {
             self.change_templates(|templates| drop(templates.entries.remove(idx)));
         }
         Task::none()
