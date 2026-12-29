@@ -1,4 +1,4 @@
-> **Status (2026-12-29):** current — approved (Philipp, 2026-12-29)
+> **Status (2026-12-29):** history — shipped in 5e3d952; design of the warning about conflict copies, approved (Philipp, 2026-12-29)
 Spec review: pass (2026-12-29, three independent rounds against the code)
 
 # Warning about conflict copies: design

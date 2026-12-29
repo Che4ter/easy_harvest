@@ -32,7 +32,6 @@ Every current document is listed here with its Diátaxis type
 | [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for checkpoint 1 |
 | [quality/checkpoint-2.md](quality/checkpoint-2.md) | record | developers, owner | plan 2 checkpoint: numbers against the baseline and checkpoint 1, themes, open questions |
 | [quality/checkpoint-2-measurements.md](quality/checkpoint-2-measurements.md) | record | developers | generated measurements for checkpoint 2 |
-| [superpowers/specs/2026-12-27-conflict-copy-warning-design.md](superpowers/specs/2026-12-27-conflict-copy-warning-design.md) | record | developers | design of the warning about conflict copies of a sync program |
 
 ## History
 
@@ -58,7 +57,8 @@ Older specs and plans (each has a `history` status line):
 [extra vacation days spec](superpowers/specs/2026-12-23-extra-vacation-design.md),
 [first-time setup spec](superpowers/specs/2026-12-23-setup-flow-design.md),
 [carryover from facts spec](superpowers/specs/2026-12-26-carryover-from-facts-design.md),
-[booking faults plan](superpowers/plans/2026-12-28-booking-faults.md).
+[booking faults plan](superpowers/plans/2026-12-28-booking-faults.md),
+[conflict copies spec](superpowers/specs/2026-12-27-conflict-copy-warning-design.md).
 Nothing was moved.
 
 ## Upkeep
