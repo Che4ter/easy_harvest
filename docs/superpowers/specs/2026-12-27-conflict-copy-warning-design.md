@@ -1,4 +1,4 @@
-> **Status (2026-12-29):** current — in review
+> **Status (2026-12-29):** current — approved (Philipp, 2026-12-29)
 Spec review: pass (2026-12-29, three independent rounds against the code)
 
 # Warning about conflict copies: design
