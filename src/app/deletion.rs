@@ -146,9 +146,7 @@ impl EasyHarvest {
         let read = self.follow_other_computers_on_page();
         // Also while the facts cannot be taken over, which ends the line above early.
         self.take_over_settings();
-        let dir = &self.settings.data_dir;
-        note_not_taken_over(self.project_tracking.budgets.take_over(dir));
-        self.recompute_project_tracking_summaries();
-        read
+        let (_, budgets) = self.take_over_budgets();
+        Task::batch([read, budgets])
     }
 }

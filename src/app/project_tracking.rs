@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::managed_budgets::ManagedLoad;
+use super::stores::note_not_taken_over;
 use easy_harvest_core::budget_split::{ManagedBudget, PersonSplit};
 use easy_harvest_core::models::ProjectBudgetReport;
 use easy_harvest_core::state::project_budgets::{BudgetScope, ProjectBudget, ProjectBudgetStore};
@@ -480,6 +481,7 @@ impl EasyHarvest {
     /// Deletes the budget, and closes its form.
     fn on_project_tracking_delete_budget(&mut self, id: u64) -> Task<Message> {
         let year = self.project_tracking.year;
+        let before = self.counted_entries();
         let is_saved =
             self.change_budgets(|budgets| budgets.budgets_for_mut(year).retain(|b| b.id != id));
         self.close_delete_question(Person::Own, ListEntry::Budget(id));
@@ -488,8 +490,7 @@ impl EasyHarvest {
         }
         let form = &mut self.project_tracking.form;
         form.take_if(|form| form.editing_id == Some(id));
-        self.recompute_project_tracking_summaries();
-        Task::none()
+        self.follow_budgets(&before)
     }
 
     fn on_project_tracking_name_changed(&mut self, v: String) -> Task<Message> {
@@ -561,15 +562,14 @@ impl EasyHarvest {
             }
         };
 
-        let before = CountedEntries::of(self.project_tracking.budgets.budgets_for(year));
+        let before = self.counted_entries();
         if !self.change_budgets(|budgets| validated.put_into(budgets, year)) {
             return Task::none();
         }
 
         self.project_tracking.form = None;
 
-        let now = CountedEntries::of(self.project_tracking.budgets.budgets_for(year));
-        if before.hold(&now) {
+        if before.hold(&self.counted_entries()) {
             self.recompute_project_tracking_summaries();
         } else {
             self.invalidate_project_tracking_entries();
@@ -579,6 +579,39 @@ impl EasyHarvest {
 }
 
 impl EasyHarvest {
+    /// What the budgets of the shown year count.
+    fn counted_entries(&self) -> CountedEntries {
+        let year = self.project_tracking.year;
+        CountedEntries::of(self.project_tracking.budgets.budgets_for(year))
+    }
+
+    /// Counts again after a change of the budgets, which can bring in those of another computer.
+    /// `before` is what they counted until then: when that is not enough any more, the entries are
+    /// loaded again, on another page when this one is next opened.
+    fn follow_budgets(&mut self, before: &CountedEntries) -> Task<Message> {
+        if before.hold(&self.counted_entries()) {
+            self.recompute_project_tracking_summaries();
+            return Task::none();
+        }
+        self.invalidate_project_tracking_entries();
+        if self.page == Page::ProjectTracking {
+            return self.load_project_entries();
+        }
+        self.project_tracking.stale = true;
+        Task::none()
+    }
+
+    /// Takes over what another computer changed in the budgets. Returns also whether the file could
+    /// be read.
+    pub(super) fn take_over_budgets(&mut self) -> (bool, Task<Message>) {
+        let before = self.counted_entries();
+        let dir = &self.settings.data_dir;
+        let read = self.project_tracking.budgets.take_over(dir);
+        let is_known = read.is_ok();
+        note_not_taken_over(read);
+        (is_known, self.follow_budgets(&before))
+    }
+
     fn change_budgets(&mut self, change: impl FnOnce(&mut ProjectBudgetStore)) -> bool {
         let line = (Topic::Budgets, "Failed to save budgets");
         self.change_store(
@@ -590,10 +623,13 @@ impl EasyHarvest {
     }
 
     /// Drops layout keys of cards that no longer exist: managed projects plus
-    /// manual budgets of every year (so other years keep their order/hidden).
-    pub(super) fn prune_project_tracking_layout(&mut self) {
+    /// manual budgets of every year (so other years keep their order/hidden). The layout can know
+    /// budgets of another computer that this app has not read, so the budgets are read first, and
+    /// without them no key of one is dropped.
+    pub(super) fn prune_project_tracking_layout(&mut self) -> Task<Message> {
+        let (is_known, follow) = self.take_over_budgets();
         let pt = &mut self.project_tracking;
-        let present: Vec<CardKey> = pt
+        let mut present: Vec<CardKey> = pt
             .managed
             .iter()
             .map(|m| CardKey::Harvest(m.project_id))
@@ -605,7 +641,12 @@ impl EasyHarvest {
                     .map(|b| CardKey::Manual(b.id)),
             )
             .collect();
+        if !is_known {
+            let keys = pt.layout.order.iter().chain(&pt.layout.hidden);
+            present.extend(keys.filter(|key| matches!(key, CardKey::Manual(_))));
+        }
         pt.layout.prune(&present);
+        follow
     }
 
     /// Moves card `key` to visible insertion slot `to` and saves the layout.
@@ -621,12 +662,13 @@ impl EasyHarvest {
         let Some(from) = visible.iter().position(|k| *k == key) else {
             return;
         };
+        // Among the visible ones: a hidden card can lie between the two.
+        if to == from || to == from + 1 {
+            return; // Dropped in place: nothing to save.
+        }
         let Some((full_from, full_to)) = full_list_move(&full, &visible, from, to) else {
             return;
         };
-        if full_to == full_from || full_to == full_from + 1 {
-            return; // Dropped in place: nothing to save.
-        }
         self.update_layout(|layout| layout.move_card(&full, full_from, full_to));
     }
 

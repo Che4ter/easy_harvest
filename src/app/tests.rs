@@ -1,4 +1,5 @@
 pub(in crate::app) mod known;
+mod projects_page;
 
 use super::account::Wait;
 use super::banner::Notice;

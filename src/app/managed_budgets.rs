@@ -53,8 +53,8 @@ impl EasyHarvest {
                 let today = self.now.date();
                 self.project_tracking.managed_month =
                     Date::month_start(today.year(), today.month());
-                self.prune_project_tracking_layout();
-                self.load_managed_splits()
+                let follow = self.prune_project_tracking_layout();
+                Task::batch([follow, self.load_managed_splits()])
             }
             Ok(None) => {
                 self.project_tracking.managed.clear();
