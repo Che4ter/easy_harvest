@@ -78,18 +78,28 @@ pub fn remove_company_users(data_dir: &Path) {
 /// `2025-01.json.4711-3.tmp`, `settings-PC2.4711-3.tmp`.
 pub(crate) fn is_temp_name(name: &str) -> bool {
     let numbers = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    // The process id and the counter. Many a file of somebody else begins like a store, so its
+    // number has to look like one of the app: not `Templates (old).2024.tmp`.
+    let is_own_count = |s: &str| {
+        s.split_once('-').is_some_and(|(id, n)| {
+            [id, n]
+                .iter()
+                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        })
+    };
     let known = |s: &str| {
         numbers(s)
             || matches!(s, "project_assignments" | "company_users" | "write-test")
             || FILES
                 .iter()
                 .any(|file| file.strip_suffix(".json") == Some(s))
-            || is_marked_store(s)
             || is_of_month(s)
     };
     name.strip_suffix(".tmp")
         .and_then(|rest| rest.rsplit_once('.'))
-        .is_some_and(|(store, count)| known(store) && numbers(count))
+        .is_some_and(|(store, count)| {
+            (known(store) && numbers(count)) || (is_marked_store(store) && is_own_count(count))
+        })
 }
 
 /// Whether `name` starts with a month: `2025-01`.
@@ -127,6 +137,9 @@ mod tests {
             dir.path().join("settings.json"),
             dir.path().join("report.1.tmp"),
             dir.path().join("report-PC2.1.tmp"),
+            dir.path().join("report-PC2.4711-3.tmp"),
+            dir.path().join("Templates (old).2024.tmp"),
+            dir.path().join("settings-PC2.4711-.tmp"),
             dir.path().join("settings2.1.tmp"),
             dir.path().join("2025-cake.1.tmp"),
             dir.path().join("2025-01.cake.tmp"),

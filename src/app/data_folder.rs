@@ -286,7 +286,9 @@ fn copy_error_text(new_dir: &Path, e: &StoreError) -> String {
         | StoreError::NotCopied { path } => {
             format!("{}: {text}", name_in(path))
         }
-        // The old folder could not be listed.
+        // Mostly the old folder, which could not be listed: without its path the user would look
+        // for the fault in the new one.
+        StoreError::Read { path, .. } => format!("{}: {text}", path.display()),
         _ => text,
     }
 }

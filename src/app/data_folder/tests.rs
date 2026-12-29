@@ -186,6 +186,14 @@ fn copy_errors_name_the_file_or_the_folder_step() {
         }),
         "work_days/ (mkdir): why"
     );
+    let old = Path::new("old").join("work_days");
+    assert_eq!(
+        text(StoreError::Read {
+            path: old.clone(),
+            source: cause(),
+        }),
+        format!("{}: why", old.display())
+    );
 }
 
 #[test]

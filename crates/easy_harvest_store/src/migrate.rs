@@ -209,7 +209,8 @@ struct Waiting {
 
 impl Copied {
     /// Copies the data files from `old_dir` to `new_dir`, with the copies a sync program has put
-    /// beside them, and reads each copy back. Files that do not exist in the old location are skipped, and so is `cache/`, which is downloaded again.
+    /// beside them, and reads each copy back. Files that do not exist in the old location are
+    /// skipped, and so is `cache/`, which is downloaded again.
     ///
     /// They get their names only when all of them are there: a copy that is cut off in the middle
     /// leaves temporary files, which are no data ([`holds_data`]), and not half a folder.
@@ -501,11 +502,25 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_cannot_be_listed_stops_the_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (gone, new) = (tmp.path().join("gone"), tmp.path().join("new"));
+        let errors = copy_data_files(&gone, &new).unwrap_err();
+        assert!(
+            matches!(errors.as_slice(), [StoreError::Read { path, .. }] if *path == gone),
+            "{errors:?}"
+        );
+        assert!(!new.exists());
+    }
+
+    #[test]
     fn undo_beside_a_newer_version_removes_the_unnamed_conflict_copy() {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
         write(&old.join("settings-PC2.json"), "old");
         let mut copied = create_writable(&new).unwrap();
+        // As `add_data_files` does: `undo` looks there for the number of another version.
+        copied.new_dir = Some(new.clone());
         let waiting = copied.copy_all_aside(&old, &new, &mut Vec::new());
         assert_eq!(waiting.len(), 1);
         write(&new.join(schema::FILE_NAME), r#"{"version":999}"#);
