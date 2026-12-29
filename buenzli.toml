@@ -7,7 +7,9 @@ choice = "playbook"
 format = 1
 
 [modules]
-rust = ["http-client"]
+# Without `async`, which `gui-iced` names too: it forbids every blocking call in `update`, and this
+# app has named exceptions (docs/architecture/runtime.md). rust-ui.md has the own rules for tasks.
+rust = ["http-client", "gui-iced"]
 
 [overrides."rust-http-client.md"]
 paths = [

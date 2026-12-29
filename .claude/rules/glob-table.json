@@ -80,5 +80,9 @@
     "crates/easy_harvest_harvest/**",
     "crates/easy_harvest_http/**",
     "crates/easy_harvest_update/**"
+  ],
+  "rust-gui-iced.md": [
+    "**/src/**/{main,app,application,ui,gui,view,views,screen,screens,page,pages,widget,widgets,theme,subscription}.rs",
+    "**/src/**/{app,ui,gui,view,views,screen,screens,page,pages,widget,widgets}/**/*.rs"
   ]
 }
