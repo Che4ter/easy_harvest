@@ -94,8 +94,9 @@ impl EasyHarvest {
                 if self.settings.harvest_web_address.is_none()
                     && let Some(addr) = normalize_web_address(&base_uri)
                 {
-                    self.settings_form.web_address_input.clone_from(&addr);
                     self.settings.harvest_web_address = Some(addr);
+                    // The user may be typing one.
+                    self.follow_web_address(None);
                     if let Err(SettingsSaveError::Store(e)) = self.save_settings() {
                         tracing::warn!(error = %e, "could not save the Harvest web address");
                     }
