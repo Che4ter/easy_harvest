@@ -1,5 +1,5 @@
 > **Status (2026-12-29):** current — in review
-Spec review: fix-spec (2026-12-29, two independent rounds against the code), findings worked in, third round pending
+Spec review: pass (2026-12-29, three independent rounds against the code)
 
 # Warning about conflict copies: design
 
@@ -101,6 +101,6 @@ With several copies it names the first three and how many more there are.
 1. The copies in the data folder go along when the folder is changed. `docs/usage.md` says so.
 2. × counts only for the copies that were named.
 3. A folder that cannot be listed no longer hides the copies in the other one.
-4. A link to a folder is no copy. With change 1 it would stop a change of the folder.
+4. A link to a folder or to nothing is no copy. With change 1 it would stop a change of the folder.
 5. The clean-up and `undo` know the temporary files of the copies that change 1 takes along.
 6. The error text of a change of the folder says when a file is in the new folder already.
