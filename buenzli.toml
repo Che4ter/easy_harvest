@@ -15,3 +15,7 @@ paths = [
   "crates/easy_harvest_http/**",
   "crates/easy_harvest_update/**",
 ]
+
+[spec]
+choice = "playbook"
+format = 1
