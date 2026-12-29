@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — design of the list of extra vacation days (ADR-0007, amendment 1)
+> **Status (2026-12-29):** history — shipped in 2f7ec76; design of the list of extra vacation days (ADR-0007, amendment 1)
 
 # Extra vacation days: design
 

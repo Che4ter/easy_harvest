@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — design of the test versions (update channel)
+> **Status (2026-12-29):** history — shipped in 79c9c1b; design of the test versions (update channel)
 
 # Test channel for updates — design
 

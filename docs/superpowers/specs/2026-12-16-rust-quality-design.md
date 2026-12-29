@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — design of the Rust quality rebuild, approved by the owner
+> **Status (2026-12-29):** history — shipped in c679d04; design of the Rust quality rebuild, approved by the owner
 
 # Idiomatic, secure, maintainable Rust: easy_harvest as the proving ground for a buenzli Rust stack — Design
 

@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — design of the midnight split (step 1)
+> **Status (2026-12-29):** history — shipped in 9878104; design of the midnight split (step 1)
 
 # Midnight split — design
 

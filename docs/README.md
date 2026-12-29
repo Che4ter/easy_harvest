@@ -32,18 +32,7 @@ Every current document is listed here with its Diátaxis type
 | [quality/checkpoint-1-measurements.md](quality/checkpoint-1-measurements.md) | record | developers | generated measurements for checkpoint 1 |
 | [quality/checkpoint-2.md](quality/checkpoint-2.md) | record | developers, owner | plan 2 checkpoint: numbers against the baseline and checkpoint 1, themes, open questions |
 | [quality/checkpoint-2-measurements.md](quality/checkpoint-2-measurements.md) | record | developers | generated measurements for checkpoint 2 |
-| [superpowers/specs/2026-12-16-rust-quality-design.md](superpowers/specs/2026-12-16-rust-quality-design.md) | record | developers | design of the Rust quality rebuild |
-| [superpowers/specs/2026-12-16-midnight-split-design.md](superpowers/specs/2026-12-16-midnight-split-design.md) | record | developers | design of the midnight split |
-| [superpowers/specs/2026-12-17-crate-split-design.md](superpowers/specs/2026-12-17-crate-split-design.md) | record | developers | design of the crate split (ADR-0006) |
-| [superpowers/specs/2026-12-17-test-channel-design.md](superpowers/specs/2026-12-17-test-channel-design.md) | record | developers | design of the test versions |
-| [superpowers/specs/2026-12-22-pensum-history-design.md](superpowers/specs/2026-12-22-pensum-history-design.md) | record | developers | design of the pensum history and of half vacation days (ADR-0007) |
-| [superpowers/specs/2026-12-23-extra-vacation-design.md](superpowers/specs/2026-12-23-extra-vacation-design.md) | record | developers | design of the list of extra vacation days (ADR-0007, amendment 1) |
-| [superpowers/specs/2026-12-23-setup-flow-design.md](superpowers/specs/2026-12-23-setup-flow-design.md) | record | developers | design of the first-time setup and of the question about the start day |
-| [superpowers/specs/2026-12-26-carryover-from-facts-design.md](superpowers/specs/2026-12-26-carryover-from-facts-design.md) | record | developers | design of `employment.json` and of the calculated carryover (ADR-0008) |
 | [superpowers/specs/2026-12-27-conflict-copy-warning-design.md](superpowers/specs/2026-12-27-conflict-copy-warning-design.md) | record | developers | design of the warning about conflict copies of a sync program |
-| [superpowers/plans/2026-12-28-booking-faults.md](superpowers/plans/2026-12-28-booking-faults.md) | record | developers | plan: faults around bookings, budgets and limits |
-| [superpowers/specs/2026-08-18-team-lead-view-design.md](superpowers/specs/2026-08-18-team-lead-view-design.md) | record | developers | team lead view |
-| [superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md) | record | developers | unsubmitted-weeks warning |
 
 ## History
 
@@ -58,7 +47,18 @@ Older specs and plans (each has a `history` status line):
 [test versions plan](superpowers/plans/2026-12-17-test-channel.md),
 [pensum history plan](superpowers/plans/2026-12-22-pensum-history.md),
 [extra vacation days plan](superpowers/plans/2026-12-23-extra-vacation.md),
-[first-time setup plan](superpowers/plans/2026-12-23-setup-flow.md).
+[first-time setup plan](superpowers/plans/2026-12-23-setup-flow.md),
+[team lead view spec](superpowers/specs/2026-08-18-team-lead-view-design.md),
+[unsubmitted-weeks spec](superpowers/specs/2026-10-05-unsubmitted-weeks-warning-design.md),
+[Rust quality spec](superpowers/specs/2026-12-16-rust-quality-design.md),
+[midnight split spec](superpowers/specs/2026-12-16-midnight-split-design.md),
+[crate split spec](superpowers/specs/2026-12-17-crate-split-design.md),
+[test versions spec](superpowers/specs/2026-12-17-test-channel-design.md),
+[pensum history spec](superpowers/specs/2026-12-22-pensum-history-design.md),
+[extra vacation days spec](superpowers/specs/2026-12-23-extra-vacation-design.md),
+[first-time setup spec](superpowers/specs/2026-12-23-setup-flow-design.md),
+[carryover from facts spec](superpowers/specs/2026-12-26-carryover-from-facts-design.md),
+[booking faults plan](superpowers/plans/2026-12-28-booking-faults.md).
 Nothing was moved.
 
 ## Upkeep

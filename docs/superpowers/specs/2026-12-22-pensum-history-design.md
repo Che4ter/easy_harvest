@@ -1,4 +1,4 @@
-> **Status (2026-12-26):** current — design of the pensum history and of half vacation days (ADR-0007); what it says about the carryover and its file is replaced by [2026-12-26-carryover-from-facts-design.md](2026-12-26-carryover-from-facts-design.md)
+> **Status (2026-12-29):** history — shipped in d301d4b; design of the pensum history and of half vacation days (ADR-0007); what it says about the carryover and its file is replaced by [2026-12-26-carryover-from-facts-design.md](2026-12-26-carryover-from-facts-design.md)
 
 # Pensum history and half vacation days: design
 

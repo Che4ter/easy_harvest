@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — design of the team lead view
+> **Status (2026-12-29):** history — shipped in 7c0d568; design of the team lead view
 
 # Team Lead View Design
 

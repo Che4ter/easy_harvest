@@ -1,4 +1,4 @@
-> **Status (2026-12-23):** current — design of the first-time setup and of the question about the start day (ADR-0007)
+> **Status (2026-12-29):** history — shipped in 286865b; design of the first-time setup and of the question about the start day (ADR-0007)
 
 # First-time setup: design
 

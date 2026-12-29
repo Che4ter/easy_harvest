@@ -1,4 +1,4 @@
-> **Status (2026-12-16):** current — design of the unsubmitted-weeks warning
+> **Status (2026-12-29):** history — shipped in 3017b8e; design of the unsubmitted-weeks warning
 
 # Unsubmitted-weeks warning — design
 
