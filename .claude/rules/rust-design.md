@@ -4,7 +4,7 @@ paths:
   - "docs/**/plans/*.md"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 7b462ef34bc901491db8bc0a77f950dae5e593f7 stacks/rust/rules/design.md
+  agent-buenzli 85f0ce4e174db803b7ec299d98af19d64c3a1e17 stacks/rust/rules/design.md
 -->
 
 <!-- stacks/rust/rules/design.md · loads on specs and plans · the decisions a Rust spec or plan records before code; the code rules they point at load on the code -->

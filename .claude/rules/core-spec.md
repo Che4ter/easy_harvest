@@ -4,7 +4,7 @@ paths:
   - "docs/**/plans/*.md"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 7b462ef34bc901491db8bc0a77f950dae5e593f7 core/rules/core-spec.md
+  agent-buenzli 85f0ce4e174db803b7ec299d98af19d64c3a1e17 core/rules/core-spec.md
 -->
 
 <!-- core/rules/core-spec.md · loads on specs and plans, delivered also by the spec hook -->
@@ -43,6 +43,7 @@ One row, with all eight columns:
 - **SPEC-05** Each mechanism the change needs (dedupe, actor re-check, row lock, upload store, URL or token building, outage state) names the existing module it reuses, or says "none exists" with the search that showed it. *prevents* a second, slightly different copy of a mechanism the code base already has. *(review: does an existing module do the job that the spec does not name?)*
 - **SPEC-06** Every read reachable from a broadcast handler is listed with its bound and with the stack's broadcast-read rule or marker that allows it (Elixir: PUB-06). *prevents* an unbounded query per open screen on every message. *(review: what bounds each read behind a broadcast?)*
 - **SPEC-07** The same job on two screens has one shape: the spec names the screen whose implementation the other shares. *prevents* two screens that do one job in two ways. *(review: does the job on screen B reuse the implementation of screen A?)*
+- **SPEC-12** `(policy)` For each date or time a person types, the spec names the range that is accepted (earliest, latest, longest span) and the one parser all forms use; outside it the form keeps the text and names the date it read. *prevents* year 0206 stored for 2026, and work for every day of a span of centuries. *(test: a year with a swapped digit and a span over the limit are refused)*
 
 ## Plan and review
 
