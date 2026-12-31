@@ -9,7 +9,7 @@ paths:
   - "**/deny.toml"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 85f0ce4e174db803b7ec299d98af19d64c3a1e17 stacks/rust/rules/dependencies.md
+  agent-buenzli 9c151e87f4c13017231d479315372a537f23dfd5 stacks/rust/rules/dependencies.md
 -->
 
 <!-- stacks/rust/rules/dependencies.md · loads on manifests, the lock file, .cargo/, build scripts, clippy.toml, rustfmt.toml and deny.toml -->

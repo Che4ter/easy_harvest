@@ -3,7 +3,7 @@ paths:
   - "**/src/**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 85f0ce4e174db803b7ec299d98af19d64c3a1e17 core/rules/core-structure.md
+  agent-buenzli 9c151e87f4c13017231d479315372a537f23dfd5 core/rules/core-structure.md
 -->
 
 <!-- core/rules/core-structure.md · loads on the code of a stack, where packages and modules grow · the stack's code-layer file holds its form (folders, names, and the complexity tool and threshold where the stack defines one) -->

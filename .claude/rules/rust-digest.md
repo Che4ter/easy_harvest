@@ -1,5 +1,5 @@
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 85f0ce4e174db803b7ec299d98af19d64c3a1e17 stacks/rust/rules/digest.md
+  agent-buenzli 9c151e87f4c13017231d479315372a537f23dfd5 stacks/rust/rules/digest.md
 -->
 
 <!-- stacks/rust/rules/digest.md · always loaded (no paths:) · the rules that matter most; each line cites the ids that hold the detail; lines naming a module apply when the project takes that module -->
