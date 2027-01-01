@@ -499,7 +499,7 @@ impl EasyHarvest {
     fn on_team_first_work_day_detected(&mut self, id: i64, result: &Result<Option<Date>, String>) {
         self.note_outcome(
             Topic::FirstWorkDayDetection(id),
-            "Auto-detect first work day failed",
+            "Could not look up the start day in Harvest",
             result,
         );
         // Somebody who is just hired has booked nothing yet.

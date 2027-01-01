@@ -92,9 +92,14 @@ impl BesideProblem {
             LoadProblem::Corrupt(corrupt) => format!(
                 "The file {name} is damaged. Backup: {corrupt}. Repair the file, or remove it and restart the app."
             ),
-            LoadProblem::Unreadable(e) => {
-                format!("The file {name} could not be read: {e}. Try again once it is available.")
+            // It is there; its text says to update the app.
+            LoadProblem::Unreadable(e @ StoreError::NotUnderstood { .. }) => {
+                format!("The file {name} could not be read: {e}")
             }
+            // Shown on the overtime page too, which has no such button.
+            LoadProblem::Unreadable(e) => format!(
+                "The file {name} could not be read: {e}. Once it is available, press \"Try again\" in Settings \u{2192} Pensum."
+            ),
         };
         Self { file, text }
     }

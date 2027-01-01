@@ -155,12 +155,21 @@ fn a_locked_file_says_what_to_do() {
         std::fs::create_dir(&file).unwrap();
         let app = started(dir.path());
         let problem = app.facts_problem().unwrap();
+        let way_out = ". Once it is available, press \"Try again\" in Settings \u{2192} Pensum.";
         let reads = problem.contains(&format!("The file {name} could not be read: "));
-        assert!(
-            reads && problem.ends_with(". Try again once it is available."),
-            "{problem}"
-        );
+        assert!(reads && problem.ends_with(way_out), "{problem}");
     }
+}
+
+/// It is available, so the button would change nothing.
+#[test]
+fn a_file_of_a_newer_version_does_not_lead_to_try_again() {
+    let dir = old_folder();
+    std::fs::write(dir.path().join("team_settings.json"), "[1]").unwrap();
+    let app = started(dir.path());
+    let problem = app.facts_problem().unwrap();
+    assert!(problem.contains("Update the app"), "{problem}");
+    assert!(!problem.contains("Try again"), "{problem}");
 }
 
 #[test]
