@@ -442,6 +442,8 @@ async fn a_new_person_ends_on_the_day_page_and_is_not_asked_again() {
     assert_tabs(&app, true).await;
 }
 
+const UPDATE_WAITS: &str = "The update is ready. If you restart now, what you have typed is lost.";
+
 /// The restart would take away what is typed on the pages: nothing of it is saved before the end.
 #[tokio::test]
 async fn an_update_waits_until_the_first_setup_is_finished() {
@@ -455,7 +457,7 @@ async fn an_update_waits_until_the_first_setup_is_finished() {
         download(&mut app);
         run(&mut app, Message::WorkDay(WorkDayMsg::Tick)).await;
         assert!(!app.is_installing());
-        assert_shown(&app, "The update is ready.").await;
+        assert_shown(&app, UPDATE_WAITS).await;
         if is_finished {
             for msg in [
                 SetupMsg::FitsMe,
@@ -485,7 +487,7 @@ async fn the_banner_in_the_first_setup_names_no_page() {
     let typed = SettingsMsg::DataDirChanged("/aperture".into());
     run(&mut app, Message::Settings(typed)).await;
     download(&mut app);
-    assert_shown(&app, "The update is ready.").await;
+    assert_shown(&app, UPDATE_WAITS).await;
 }
 
 /// The heart of the matter: a second computer may still be waiting for the files of the first.

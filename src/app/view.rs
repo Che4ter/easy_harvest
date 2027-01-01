@@ -171,7 +171,11 @@ impl EasyHarvest {
     /// What there is to say about a new version, and its button.
     fn update_offer(&self) -> UpdateOffer {
         if self.is_update_ready() {
-            let text = ready_text(self.page_with_form().as_ref(), self.has_unsaved_field());
+            let text = if self.is_setup_open() {
+                READY_AND_TYPED.to_owned()
+            } else {
+                ready_text(self.page_with_form().as_ref(), self.has_unsaved_field())
+            };
             return UpdateOffer {
                 text: Some(text),
                 button: Some(("Restart now", true)),
