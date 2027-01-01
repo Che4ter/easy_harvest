@@ -41,12 +41,15 @@ impl EasyHarvest {
         )
     }
 
-    /// Keeps the notice for a current lookup; a failed one clears it, with no banner.
+    /// Takes over what a current lookup found. After a failed one the notice stays as it was, with no
+    /// banner: nobody knows then whether the timer has ended.
     pub(super) fn on_running_loaded(
         &mut self,
         result: Result<Option<RunningSince>, String>,
     ) -> Task<Message> {
-        self.running_since = result.unwrap_or(None);
+        if let Ok(found) = result {
+            self.running_since = found;
+        }
         Task::none()
     }
 }
@@ -157,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_or_failed_running_results_show_no_notice() {
+    fn only_a_current_answer_of_harvest_changes_the_notice() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = connected(dir.path(), NOBODY);
         let since = RunningSince {
@@ -179,12 +182,17 @@ mod tests {
         drop(app.update(entry(EntryMsg::Loaded(Ok(Vec::new())))));
         let own = found(&app, Ok(Some(since.clone())));
         drop(app.update(own));
-        assert_eq!(app.running_since, Some(since));
+        assert_eq!(app.running_since.as_ref(), Some(&since));
 
         drop(app.update(entry(EntryMsg::Loaded(Ok(Vec::new())))));
         let failed = found(&app, Err("x".into()));
         drop(app.update(failed));
-        assert_eq!(app.running_since, None);
+        assert_eq!(app.running_since, Some(since), "it may still run");
         assert_eq!(app.notices.text(), None, "a failed lookup shows no banner");
+
+        drop(app.update(entry(EntryMsg::Loaded(Ok(Vec::new())))));
+        let none = found(&app, Ok(None));
+        drop(app.update(none));
+        assert_eq!(app.running_since, None, "Harvest knows of none");
     }
 }
