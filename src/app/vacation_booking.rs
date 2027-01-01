@@ -170,8 +170,8 @@ pub(crate) enum VacationBookingError {
     #[error("The vacation was not booked: {0}")]
     NotBooked(String),
     /// Some days were booked and are removed again. A list read in between shows them.
-    #[error("The vacation was not booked: {0}")]
-    TakenBack(String),
+    #[error("The vacation was not booked: {reason}")]
+    TakenBack { reason: String, days: Vec<Date> },
     #[error(
         "The vacation was not booked completely: {}. Still booked: {}. Delete these days here or in Harvest, then try again.",
         super::without_full_stop(.reason),
@@ -311,8 +311,11 @@ pub(super) async fn book_all_or_undo(
         if created.is_empty() && maybe_left.is_empty() {
             return Err(VacationBookingError::NotBooked(reason));
         }
+        let tried = booking.entries.iter().take(created.len() + 1);
+        let tried = tried.filter_map(|new| Date::parse_iso(&new.entry.spent_date));
+        let days: Vec<Date> = tried.collect();
         if maybe_left.is_empty() {
-            return Err(VacationBookingError::TakenBack(reason));
+            return Err(VacationBookingError::TakenBack { reason, days });
         }
         let before = before.iter().map(|e| e.id).collect();
         return Err(
@@ -321,11 +324,11 @@ pub(super) async fn book_all_or_undo(
                 .await
             {
                 Ok(now) => {
-                    let days = booking.left_behind(&before, &now);
-                    if days.is_empty() {
-                        VacationBookingError::TakenBack(reason)
+                    let left = booking.left_behind(&before, &now);
+                    if left.is_empty() {
+                        VacationBookingError::TakenBack { reason, days }
                     } else {
-                        VacationBookingError::Leftovers { reason, days }
+                        VacationBookingError::Leftovers { reason, days: left }
                     }
                 }
                 Err(e) => {
@@ -435,7 +438,7 @@ impl EasyHarvest {
             let is_over = matches!(
                 error,
                 VacationBookingError::NotBooked(_)
-                    | VacationBookingError::TakenBack(_)
+                    | VacationBookingError::TakenBack { .. }
                     | VacationBookingError::AlreadyBooked(_)
             );
             form.failure = is_over.then_some(topic);
@@ -460,7 +463,11 @@ impl EasyHarvest {
                 let day = self.reload_open_day();
                 Task::batch([self.load_vacation(Wait::Quiet), day])
             }
-            VacationBookingError::TakenBack(_) => {
+            VacationBookingError::TakenBack { days, .. } => {
+                let this_year = self.now.date().year();
+                if days.iter().any(|day| day.year() < this_year) {
+                    self.read_past_years_again(Person::Own);
+                }
                 let day = self.reload_open_day();
                 Task::batch([self.reload_open_vacation(), day])
             }

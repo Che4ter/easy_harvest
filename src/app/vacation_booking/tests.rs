@@ -94,7 +94,10 @@ async fn a_refused_day_undoes_the_others() {
     let (url, log) = harvest(refused(), false, 200);
     assert_eq!(
         failure(&url).await,
-        VacationBookingError::TakenBack("API error (422)".into())
+        VacationBookingError::TakenBack {
+            reason: "API error (422)".into(),
+            days: vec![d(DAYS[0]), d(DAYS[1])],
+        }
     );
     let undone: Vec<String> = log
         .all()
@@ -141,7 +144,10 @@ async fn a_day_whose_answer_was_lost_is_named_only_if_it_is_there() {
 
     let (url, _) = harvest(NO_ANSWER, false, 200);
     let err = failure(&url).await;
-    assert!(matches!(err, VacationBookingError::TakenBack(_)), "{err:?}");
+    assert!(
+        matches!(err, VacationBookingError::TakenBack { .. }),
+        "{err:?}"
+    );
 }
 
 #[tokio::test]

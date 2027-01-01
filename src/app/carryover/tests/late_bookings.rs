@@ -3,6 +3,7 @@
 use super::late_files::started;
 use super::*;
 use crate::app::harvest_stub::{Request, assignment, entry_msg};
+use crate::app::vacation_booking::VacationBookingError;
 use crate::app::{EntryMsg, VacationMsg};
 use std::sync::Mutex;
 
@@ -297,6 +298,29 @@ async fn vacation_in_an_older_year_reaches_the_carryovers_after_it() {
     let delete = VacationMsg::DeleteEntry(id);
     run(&mut app, Message::Vacation(delete)).await;
     assert!((before - days_into(&app)).abs() < 1e-6);
+}
+
+/// The past years can be read in the seconds in which some of the days were there.
+#[tokio::test]
+async fn vacation_that_was_taken_back_no_longer_counts_in_an_older_year() {
+    let late = Late::default();
+    let (url, _) = harvest(&late);
+    let (_dir, mut app) = started_in_2026(&url).await;
+    let old = d(OLD.0, OLD.1, OLD.2);
+    late.lock().unwrap().insert(700, (old.iso(), 8.0, 1));
+    app.follow_own_booking(old);
+    let read = app.load_missing_years();
+    finish(&mut app, read).await;
+    assert_hours(&app, Person::Own, 2026, 8.0);
+
+    late.lock().unwrap().clear();
+    let taken_back = VacationBookingError::TakenBack {
+        reason: "The project is archived.".into(),
+        days: vec![old],
+    };
+    let answer = VacationMsg::EntriesCreated(Err(taken_back));
+    run(&mut app, Message::Vacation(answer)).await;
+    assert_hours(&app, Person::Own, 2026, 0.0);
 }
 
 /// The bookings are on their way when a new one is made. That answer may be without it.
