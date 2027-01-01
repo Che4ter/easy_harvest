@@ -4,7 +4,7 @@ paths:
   - "**/src/**/{app,ui,gui,view,views,screen,screens,page,pages,widget,widgets}/**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 0cc6840c268b9de5f4fb49e78d78ad6be87730e9 stacks/rust/modules/gui-iced.md
+  agent-buenzli 27cb675705e9a66d6062b0411f4aee5398858a61 stacks/rust/modules/gui-iced.md
 -->
 
 <!-- stacks/rust/modules/gui-iced.md · loads on source files named after the parts of a user interface (opt-in) · blocking work, late answers, exit: rust-async.md -->
