@@ -322,6 +322,31 @@ async fn typing_goes_on_in_the_card_of_the_same_member() {
     assert_eq!(window.fields(&app), before);
 }
 
+/// The answer to another token comes while somebody types, and a member was removed before.
+#[tokio::test]
+async fn another_account_does_not_move_the_cards_of_the_members() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = settings(dir.path());
+    with_lead(&mut app);
+    let members = &mut app.team_settings.members;
+    members.insert(0, team_member(7, "Chell"));
+    members.push(team_member(11, "GLaDOS"));
+    open(&mut app, Page::Settings);
+    app.team_settings.members.remove(0);
+    let days = |app: &mut EasyHarvest| {
+        let typed = [(9, "9".to_owned()), (11, "11".to_owned())];
+        app.team.first_work_day_inputs.extend(typed);
+    };
+    days(&mut app);
+    let mut window = Typing::new().await;
+    window.click_into(&app, "9");
+    app.forget_loaded();
+    days(&mut app);
+    window.type_letter(&mut app, "7");
+    let typed = &app.team.first_work_day_inputs;
+    assert_eq!((&*typed[&9], &*typed[&11]), ("97", "11"));
+}
+
 #[tokio::test]
 async fn typing_goes_on_when_the_directory_is_there() {
     let dir = || tempfile::tempdir().unwrap();

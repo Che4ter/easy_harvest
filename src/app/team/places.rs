@@ -4,8 +4,18 @@
 //! a row is added at the end (ICED-09). So nobody moves while the app runs, whoever another computer
 //! adds or removes: a date that is being typed would go on in the card of another person.
 
-use super::super::EasyHarvest;
+use super::super::{EasyHarvest, TeamPageState};
 use easy_harvest_core::state::team::TeamMember;
+
+impl TeamPageState {
+    /// The empty page, on which everybody keeps their place.
+    pub(in crate::app) fn for_next_account(&self) -> Self {
+        Self {
+            places: self.places.clone(),
+            ..Self::default()
+        }
+    }
+}
 
 impl EasyHarvest {
     /// Gives the members without a place one behind the others. Called after every message: any one

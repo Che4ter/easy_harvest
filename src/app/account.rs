@@ -5,7 +5,7 @@ use super::past_years::PastYears;
 use super::pensum::Changer;
 use super::{
     BillablePageState, EasyHarvest, EntryMsg, Message, Page, ProjectTrackingPageState, Task,
-    TeamPageState, TemplateFormState, Topic, VacationMsg, VacationPageState, off_thread, setup,
+    TemplateFormState, Topic, VacationMsg, VacationPageState, off_thread, setup,
 };
 use easy_harvest_core::secret::ApiToken;
 use easy_harvest_core::time::Timestamp;
@@ -345,7 +345,7 @@ impl EasyHarvest {
         self.pensum.close_lists();
         self.pensum.follow_ups.clear();
         self.pensum.booked_parts.clear();
-        self.team = TeamPageState::new();
+        self.team = self.team.for_next_account();
         self.forget_preview();
         problems
     }
