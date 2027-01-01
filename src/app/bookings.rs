@@ -2,10 +2,12 @@
 //! gives the user. It only reads. The bookings and the names in them stay in memory.
 
 use super::account::Wait;
+use super::profile::is_plausible_year;
 use super::project_choice::project_name;
 use super::{AssignmentsLoad, EasyHarvest, HarvestClient, Load, Message, Page, Task};
 use easy_harvest_core::bookings::{self, Booking, Filter, Listing};
 use easy_harvest_core::search::Search;
+use easy_harvest_core::state::employment::PLAUSIBLE_YEARS;
 use easy_harvest_core::time::Date;
 use easy_harvest_core::typed;
 use easy_harvest_harvest::client::HarvestError;
@@ -45,6 +47,8 @@ pub(crate) enum PeriodError {
     Date,
     #[error("The first date is after the last one.")]
     Order,
+    #[error("Enter a year from {} to {}.", PLAUSIBLE_YEARS.start(), PLAUSIBLE_YEARS.end())]
+    Year,
 }
 
 /// Projects that could not be loaded for the same reason.
@@ -120,6 +124,7 @@ impl BookingsPageState {
     /// # Errors
     ///
     /// - [`PeriodError::Date`] if a typed date is missing or cannot be read.
+    /// - [`PeriodError::Year`] if the year of one is not plausible.
     /// - [`PeriodError::Order`] if the first date is after the last one.
     pub(crate) fn days(&self, today: Date) -> Result<(Date, Date), PeriodError> {
         let month = |start: Date| Some((start, Date::month_end(start.year(), start.month())?));
@@ -130,6 +135,9 @@ impl BookingsPageState {
             Period::FromTo => typed_date(&self.from_input).zip(typed_date(&self.to_input)),
         };
         let (first, last) = days.ok_or(PeriodError::Date)?;
+        if !is_plausible_year(first) || !is_plausible_year(last) {
+            return Err(PeriodError::Year);
+        }
         if first > last {
             return Err(PeriodError::Order);
         }

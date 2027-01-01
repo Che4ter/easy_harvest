@@ -214,6 +214,10 @@ async fn the_period_decides_the_days_that_are_asked_for() {
         (from(" 15.6.2026 "), None),
         (to("14.06.2026"), None),
         (to("15.06.2026"), Some(("2026-06-15", "2026-06-15"))),
+        // A wrong digit in the year would ask for centuries.
+        (from("15.06.1026"), None),
+        (from("15.06.2026"), Some(("2026-06-15", "2026-06-15"))),
+        (to("15.06.2226"), None),
         (to(""), None),
         (
             BookingsMsg::PeriodChosen(Period::ThisMonth),
@@ -239,6 +243,10 @@ async fn the_period_decides_the_days_that_are_asked_for() {
     act(&mut app, to("01.01.2026")).await;
     let texts = shown(&app).await;
     let text = "The first date is after the last one.";
+    assert!(has(&texts, text), "{texts:?}");
+    act(&mut app, to("31.12.2226")).await;
+    let texts = shown(&app).await;
+    let text = "Enter a year from 1950 to 2100.";
     assert!(has(&texts, text), "{texts:?}");
 }
 
