@@ -503,7 +503,7 @@ mod tests {
         let waiting = copied.copy_all_aside(&old, &new, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         let order: Vec<_> = waiting.iter().map(|file| file.to.clone()).collect();
-        let [.., copy, settings] = &order[..] else {
+        let [.., copy, settings] = &*order else {
             panic!("{order:?}");
         };
         assert_eq!(*copy, new.join("settings-PC2.json"));
