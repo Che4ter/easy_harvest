@@ -17,6 +17,7 @@ use easy_harvest_store::NotTakenOver;
 use std::collections::HashMap;
 
 mod directory;
+mod places;
 mod removed;
 
 pub(super) use directory::DirectoryUser;
@@ -77,6 +78,8 @@ pub(crate) struct TeamPageState {
     pub add_form: TeamMemberForm,
     pub stats: HashMap<i64, TeamMemberStats>,
     pub first_work_day_inputs: HashMap<i64, String>,
+    /// The IDs of the members in the order of their cards, also of those who were removed since.
+    places: Vec<i64>,
     /// `stats` are of another day.
     pub stale: bool,
 

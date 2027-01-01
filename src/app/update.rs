@@ -74,6 +74,7 @@ impl EasyHarvest {
         // Any message can change the settings and the team: a save also takes over what another
         // computer wrote.
         let left = self.leave_removed_member();
+        self.place_new_members();
         self.close_question_without_entry();
         let vacation = self.follow_vacation_scopes();
         let directory = self.follow_directory();

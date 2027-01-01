@@ -297,15 +297,19 @@ async fn typing_goes_on_in_the_card_of_the_same_member() {
     with_lead(&mut app);
     app.team_settings.members.push(team_member(11, "GLaDOS"));
     app.team.first_work_day_inputs.insert(9, TYPED.into());
-    let above = |app: &mut EasyHarvest, is_there: bool| {
-        let members = &mut app.team_settings.members;
-        members.retain(|member| member.harvest_user_id != 7);
-        if is_there {
-            members.insert(0, team_member(7, "Chell"));
-        }
-    };
-    let wrong = typing_goes_on("a member above", &mut app, TYPED, "#7", above).await;
-    all_kept([wrong]);
+    let mut wrong = Vec::new();
+    for (place, name) in ["first", "in the middle", "last"].into_iter().enumerate() {
+        let change = |app: &mut EasyHarvest, is_there: bool| {
+            let members = &mut app.team_settings.members;
+            members.retain(|member| member.harvest_user_id != 7);
+            if is_there {
+                members.insert(place, team_member(7, "Chell"));
+            }
+        };
+        app.team.first_work_day_inputs.insert(9, TYPED.into());
+        wrong.push(typing_goes_on(name, &mut app, TYPED, "#7", change).await);
+    }
+    all_kept(wrong);
 
     // The member themselves goes: what is typed then is for nobody else.
     app.team.first_work_day_inputs.insert(9, TYPED.into());
