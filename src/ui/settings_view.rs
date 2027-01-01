@@ -1,5 +1,5 @@
 use easy_harvest_core::show::{h_mm, month_abbr};
-use iced::widget::{Column, Space, column, container, row, scrollable};
+use iced::widget::{Column, Space, column, container, keyed_column, row, scrollable};
 use iced::{Alignment, Element, Length, Padding};
 
 use super::amount::{days_in_words, days_with_hours};
@@ -363,17 +363,16 @@ fn team_management_section(state: &EasyHarvest) -> Element<'_, Message> {
     ]
     .spacing(SMALL_GAP);
 
-    let member_cards: Vec<Element<Message>> = state
-        .team_settings
-        .members
-        .iter()
-        .map(|m| member_card_view::member_card(state, m))
-        .collect();
-
-    let members_list: Element<Message> = if member_cards.is_empty() {
+    let members = &state.team_settings.members;
+    let members_list: Element<Message> = if members.is_empty() {
         caption("No team members yet.").into()
     } else {
-        column(member_cards).spacing(SECTION_GAP).into()
+        // By person, not by place: another computer may remove somebody while a date is typed here,
+        // which would go on in the card of the next one.
+        let cards = members
+            .iter()
+            .map(|m| (m.harvest_user_id, member_card_view::member_card(state, m)));
+        keyed_column(cards).spacing(SECTION_GAP).into()
     };
 
     let caption_text = if state.harvest_user_is_admin {

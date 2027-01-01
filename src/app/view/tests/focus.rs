@@ -288,6 +288,36 @@ async fn typing_goes_on_when_a_section_of_the_settings_comes_or_moves() {
     all_kept(wrong);
 }
 
+/// Another computer adds and removes members while somebody types a start day.
+#[tokio::test]
+async fn typing_goes_on_in_the_card_of_the_same_member() {
+    const TYPED: &str = "05.01.2026";
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = settings(dir.path());
+    with_lead(&mut app);
+    app.team_settings.members.push(team_member(11, "GLaDOS"));
+    app.team.first_work_day_inputs.insert(9, TYPED.into());
+    let above = |app: &mut EasyHarvest, is_there: bool| {
+        let members = &mut app.team_settings.members;
+        members.retain(|member| member.harvest_user_id != 7);
+        if is_there {
+            members.insert(0, team_member(7, "Chell"));
+        }
+    };
+    let wrong = typing_goes_on("a member above", &mut app, TYPED, "#7", above).await;
+    all_kept([wrong]);
+
+    // The member themselves goes: what is typed then is for nobody else.
+    app.team.first_work_day_inputs.insert(9, TYPED.into());
+    let mut window = Typing::new().await;
+    window.click_into(&app, TYPED);
+    let members = &mut app.team_settings.members;
+    members.retain(|member| member.harvest_user_id != 9);
+    let before = window.fields(&app);
+    window.type_letter(&mut app, "7");
+    assert_eq!(window.fields(&app), before);
+}
+
 #[tokio::test]
 async fn typing_goes_on_when_the_directory_is_there() {
     let dir = || tempfile::tempdir().unwrap();
