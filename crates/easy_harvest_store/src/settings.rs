@@ -9,7 +9,7 @@ use super::io::{CorruptFile, Loaded};
 use super::tracked::{NotTakenOver, Seen, read_changes, write_changes};
 use easy_harvest_core::state::settings::Settings;
 
-const FILE_NAME: &str = "settings.json";
+pub(crate) const FILE_NAME: &str = "settings.json";
 
 fn settings_path(data_dir: &Path) -> PathBuf {
     data_dir.join(FILE_NAME)

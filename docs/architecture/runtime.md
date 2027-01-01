@@ -111,7 +111,9 @@ or saved during the work, also not into a folder that is being copied.
 Quitting waits for the work, and the window says so. Quitting again ends the app at once while the
 credential store is asked, which may never answer. A copy is not cut off. When the system ends the app
 in the middle of one, only temporary files are left: they get their names when all are there, because
-half a folder would be taken for a whole one later. A limit for quitting that runs out meanwhile
+half a folder would be taken for a whole one later. `settings.json` gets its name last: if the system
+ends the app between two names, the folder has no settings, and nobody uses such a folder. A limit for
+quitting that runs out meanwhile
 counts as soon as work follows that can be cut off. Work that fails ends the wish to quit, so that the user sees why. The work
 is on no thread of the blocking pool, because the runtime waits for the end of those. While the app starts, quitting ends it at once. An update is not installed during
 the work. Unit tests run such work at the end of `update`, unless `is_real` is set.

@@ -212,8 +212,9 @@ impl Copied {
     /// beside them, and reads each copy back. Files that do not exist in the old location are
     /// skipped, and so is `cache/`, which is downloaded again.
     ///
-    /// They get their names only when all of them are there: a copy that is cut off in the middle
-    /// leaves temporary files, which are no data ([`holds_data`]), and not half a folder.
+    /// They get their names only when all of them are there, the settings last: a copy that is cut off
+    /// before leaves temporary files, which are no data ([`holds_data`]), and one that is cut off
+    /// between two names a folder without settings, which nobody uses.
     ///
     /// # Errors
     ///
@@ -279,7 +280,7 @@ impl Copied {
             },
             Err(e) => errors.push(e),
         }
-        // Last, so that a copy that is cut off leaves none of them without its stores.
+        // After the stores, so that a copy that is cut off leaves none of them without its store.
         match conflict_copies::beside_stores(old_dir) {
             Ok(files) => {
                 for file in &files {
@@ -289,6 +290,10 @@ impl Copied {
             }
             Err(e) => errors.push(e),
         }
+        // After all others: a folder without settings is not used, so a copy that is cut off between
+        // two names is never taken for a whole one.
+        let settings = new_dir.join(super::settings::FILE_NAME);
+        waiting.sort_by_key(|file| file.to == settings);
         waiting
     }
 
@@ -435,6 +440,34 @@ mod tests {
         assert_eq!(waiting[0].to, new.join(schema::FILE_NAME));
     }
 
+    /// Nobody uses a folder without settings. With them, one that lacks months would pass for whole.
+    #[test]
+    fn a_copy_that_was_cut_off_between_two_names_has_no_settings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        let month = Path::new(WORK_DAYS).join("2025-01.json");
+        for name in FILES {
+            write(&old.join(name), r#"{"version":1}"#);
+        }
+        for name in [&month, Path::new("settings-PC2.json")] {
+            write(&old.join(name), "{}");
+        }
+        let count = FILES.len() + 2;
+        for named in 0..=count {
+            let new = tmp.path().join(named.to_string());
+            let mut errors = Vec::new();
+            let mut copied = create_writable(&new).unwrap();
+            let waiting = copied.copy_all_aside(&old, &new, &mut errors);
+            assert_eq!(waiting.len(), count);
+            for file in waiting.into_iter().take(named) {
+                copied.name(&new, file, &mut errors);
+            }
+            assert!(errors.is_empty(), "{errors:?}");
+            let has_settings = new.join("settings.json").exists();
+            assert_eq!(has_settings, named == count, "{named} of {count}");
+        }
+    }
+
     #[test]
     fn a_failed_copy_overwrites_nothing_and_leaves_nothing() {
         let tmp = tempfile::tempdir().unwrap();
@@ -469,8 +502,12 @@ mod tests {
         let mut copied = create_writable(&new).unwrap();
         let waiting = copied.copy_all_aside(&old, &new, &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
-        let last = waiting.last().map(|file| file.to.clone());
-        assert_eq!(last, Some(new.join("settings-PC2.json")));
+        let order: Vec<_> = waiting.iter().map(|file| file.to.clone()).collect();
+        let [.., copy, settings] = &order[..] else {
+            panic!("{order:?}");
+        };
+        assert_eq!(*copy, new.join("settings-PC2.json"));
+        assert_eq!(*settings, new.join("settings.json"));
         assert!(copied.undo());
 
         let _copied = copy_data_files(&old, &new).unwrap();
