@@ -111,6 +111,28 @@ fn an_end_while_the_split_waits_for_a_file_is_told_and_can_be_made_again() {
     assert_eq!(app.notices.text(), None);
 }
 
+/// The month before is away, but today runs: it has nothing to do with the click.
+#[test]
+fn a_day_that_another_computer_ended_is_shown_although_a_split_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ended(d(2025, 1, 14), (8, 0), (17, 0)));
+    let mut app = EasyHarvest::test_instance(dir.path());
+    let today = d(2025, 2, 10);
+    app.clock = at_utc(d(2025, 2, 9), 8, 0);
+    tick(&mut app);
+    std::fs::remove_file(dir.path().join(JANUARY)).unwrap();
+    app.clock = at_utc(today, 8, 0);
+    show(&mut app, today);
+    send(&mut app, WorkDayMsg::Start);
+    write(dir.path(), ended(today, (8, 0), (11, 0)));
+    app.clock = at_utc(today, 12, 0);
+    send(&mut app, WorkDayMsg::End);
+    let said = banner(&app);
+    assert!(said.contains("changed on another computer"), "{said}");
+    let shown = hh_mm(app.work_day_store.get(today).unwrap());
+    assert_eq!(shown, span("08:00", "11:00"));
+}
+
 /// The split and the click fail for the same reason.
 #[test]
 fn a_month_that_cannot_be_read_is_told_once() {

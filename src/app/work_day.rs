@@ -194,7 +194,7 @@ impl EasyHarvest {
                 change(&mut day, now.time(), offset);
                 month.set(day);
                 self.save_work_month(month, Some((today, kind)));
-            } else if self.midnight.is_split_pending() {
+            } else if day.phase() == WorkPhase::NotStarted && self.midnight.is_split_pending() {
                 self.tell_day_not_saved(Topic::WorkDaySave(today, kind), SPLIT_WAITS.to_owned());
             } else if !is_as_shown {
                 self.show_work_month(month);
