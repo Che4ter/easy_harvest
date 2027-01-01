@@ -280,7 +280,8 @@ impl Copied {
             },
             Err(e) => errors.push(e),
         }
-        // After the stores, so that a copy that is cut off leaves none of them without its store.
+        // After the stores, so that a copy that is cut off leaves none of them without its store, but
+        // for one of the settings, which come last.
         match conflict_copies::beside_stores(old_dir) {
             Ok(files) => {
                 for file in &files {
