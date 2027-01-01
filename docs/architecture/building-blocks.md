@@ -235,4 +235,5 @@ picture (the full list: `scripts/gallery.sh` without arguments), so they need te
 `tests/harvest_user_agent.rs` checks that the Harvest client sends the app version;
 `tests/workflows.rs`, `tests/expect_budget.rs`, `tests/check_budgets.rs`, `tests/structure` and
 `tests/software_renderer.rs` check the source tree, the workflows and the budgets;
+`tests/ci_runs.rs` checks that CI runs every check on each system, leaves tags to the release and lets only main fill its caches;
 `tests/rule_paths.rs` checks that the rules on errors and security load for every crate with I/O.
