@@ -4,7 +4,7 @@ paths:
   - "docs/**/plans/*.md"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 9c151e87f4c13017231d479315372a537f23dfd5 stacks/rust/rules/design.md
+  agent-buenzli 0cc6840c268b9de5f4fb49e78d78ad6be87730e9 stacks/rust/rules/design.md
 -->
 
 <!-- stacks/rust/rules/design.md · loads on specs and plans · the decisions a Rust spec or plan records before code; the code rules they point at load on the code -->
@@ -17,7 +17,7 @@ Each rule names a decision the spec (or, where the spec leaves it open, the plan
 
 ## Files and formats
 
-- **RSDESIGN-01** For each file the program writes, the spec names where it lies, who else may change it (another process: a lock file or one writer; a synced folder: FS-03), and what a missing, corrupt or unreadable one leads to (FS-02); logs and caches lie elsewhere.
+- **RSDESIGN-01** For each file the program writes, the spec names where it lies, who else may change it (another process: a lock file or one writer; a synced folder: FS-03), and what a missing, corrupt or unreadable one leads to (FS-02); for files that only count together also how a reader tells a whole set from a mixed one, since a cut between two renames leaves both kinds: the files get new names and the one renamed into place last names them, or a folder is renamed as a whole; logs and caches lie elsewhere.
 - **RSDESIGN-02** A program that replaces itself: the spec names the signature check against a built-in public key, the refusal of a version not greater than its own, the size limit, and how the old program stays until the new one has run once. *(test: bad signature, older version, oversized body)*
 - **RSDESIGN-05** For each persisted format the spec says whether versions read each other's files; if so, the file carries a version, new fields get `#[serde(default)]`, and an older program keeps unknown fields (a `#[serde(flatten)]` map in each struct) or refuses to save. *(test: one fixture per version; an older reader saves a newer file and nothing is lost)*
 
@@ -43,7 +43,7 @@ Each rule names a decision the spec (or, where the spec leaves it open, the plan
 ## Seams, async and servers
 
 - **RSDESIGN-13** The spec names the test seam for time, random numbers, files, network and child processes (a parameter; then a concrete type, an enum, a narrow trait, `dyn` last) and any `test-util` feature.
-- **RSDESIGN-14** For async code the spec names the runtime and its flavour, the owner of every spawned task and how it ends, and the shutdown signal, order and deadline.
+- **RSDESIGN-14** For async code the spec names the runtime and its flavour, the owner of every spawned task and how it ends, the shutdown signal, order and deadline, and for each kind of work whether quitting may cut it off.
 - **RSDESIGN-15** For async or server code the spec gives each channel's capacity and what a sender does when it is full, the limit on concurrent work, the timeout of every inbound and outbound call, and the shared state with its lock.
 
 ## Release profile and command line

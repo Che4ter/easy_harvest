@@ -3,7 +3,7 @@ paths:
   - "**/src/**/*.rs"
 ---
 <!-- GENERATED v1 by core/scripts/fetch-rules; do not edit. Edit the playbook, or override paths in buenzli.toml. Sources, in order:
-  agent-buenzli 9c151e87f4c13017231d479315372a537f23dfd5 stacks/rust/rules/errors.md
+  agent-buenzli 0cc6840c268b9de5f4fb49e78d78ad6be87730e9 stacks/rust/rules/errors.md
 -->
 
 <!-- stacks/rust/rules/errors.md · loads on every Rust file below src/ · test assertions on errors: rust-testing.md -->
@@ -12,7 +12,7 @@ paths:
 
 ## Handling results
 
-- **RSERR-01** `(policy)` Never turn an error into a value that looks like data (`.unwrap_or_default()`, `Err(_) => Vec::new()`, a stored `0`), apart from RSERR-02: return it, or keep the failure visible as a state of its own; a documented fallback that is no data (a thread count) may stand.
+- **RSERR-01** `(policy)` Never turn an error into a value that looks like data (`.unwrap_or_default()`, `Err(_) => Vec::new()`, a stored `0`), apart from RSERR-02: return it, or keep it visible as a state of its own; a documented fallback that is no data (a thread count) may stand.
 - **RSERR-02** When a persisted file is first loaded, only `ErrorKind::NotFound` means "nothing saved yet" (FS-02, FS-03); no `Path::exists()` before the read (`false` on any error), no `.ok()`, no `Err(_)` for all. *(test: an unreadable file)*
 - **RSERR-03** Handle or return every `Result`; discard one only as `let _ = …` under `#[expect(clippy::let_underscore_must_use, reason = "…")]`, never as `_ = f()`, `drop(f())` or a bare `.ok();`. *(check: clippy let_underscore_must_use, unused_result_ok; not `drop`)*
 - **RSERR-04** A finished call is not a success: `Command::output()` and `status()` are `Ok` when the program failed, an HTTP `send()` on status 500. Check the exit status or call `error_for_status()` first. *(test: a failing program)*
