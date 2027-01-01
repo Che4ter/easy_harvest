@@ -225,6 +225,28 @@ fn a_moved_change_names_every_period_that_changes() {
     );
 }
 
+/// It sounds as if the change that is there did nothing.
+#[test]
+fn a_form_that_still_shows_its_row_says_nothing_about_the_days() {
+    let dir = old_folder();
+    let mut app = started(dir.path());
+    let date = d(2024, 9, 1);
+    plan(&mut app, Person::Own, date, 60.0);
+    for row in [Row::Start, Row::From(date)] {
+        act(&mut app, PensumMsg::EditOpen(Person::Own, row));
+        let shown = app
+            .pensum_form(Person::Own)
+            .unwrap()
+            .percentage_input
+            .clone();
+        assert_eq!(effect(&app), None, "{row:?}");
+        act(&mut app, PensumMsg::PercentageChanged("50".into()));
+        assert!(effect(&app).is_some(), "{row:?}");
+        act(&mut app, PensumMsg::PercentageChanged(shown));
+        assert_eq!(effect(&app), None, "{row:?}");
+    }
+}
+
 #[test]
 fn the_days_before_the_first_work_day_do_not_count() {
     let dir = old_folder();
@@ -311,7 +333,7 @@ fn a_date_before_the_first_work_day_names_the_row_that_decides_it() {
         assert_eq!(
             error(&app, Person::Own).unwrap(),
             format!(
-                "The date must be after the first work day. For the pensum from the first day on, edit \"{row}\"."
+                "The date must be after the start day. For the pensum from the first day on, edit \"{row}\"."
             )
         );
     }
@@ -324,7 +346,7 @@ fn a_wrong_input_is_refused_with_its_text() {
     plan(&mut app, Person::Own, d(2024, 7, 1), 60.0);
     let before = state_of(dir.path());
     let year = "Write the year with four digits, for example 01.07.2026";
-    let start = "The date must be after the first work day. For the pensum from the first day on, edit \"since start\".";
+    let start = "The date must be after the start day. For the pensum from the first day on, edit \"since start\".";
     let pensum = "Invalid pensum (1\u{2013}100)";
     for (date, percent, text) in [
         ("", "50", "Invalid date \u{2014} use DD.MM.YYYY"),

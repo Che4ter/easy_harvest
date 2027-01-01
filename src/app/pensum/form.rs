@@ -35,7 +35,7 @@ pub(crate) enum PensumFormError {
     Year,
     /// With the row that decides the first work day.
     #[error(
-        "The date must be after the first work day. For the pensum from the first day on, edit \"{0}\"."
+        "The date must be after the start day. For the pensum from the first day on, edit \"{0}\"."
     )]
     BeforeFirstWorkDay(Row),
     #[error("There is already a change on this date. Edit that one.")]
@@ -492,7 +492,8 @@ impl EasyHarvest {
         }
     }
 
-    /// What the open form does to the days; `None` when none is open and while an input is wrong.
+    /// What the open form does to the days; `None` when none is open, while an input is wrong, and
+    /// while it still shows the edited row as it is.
     pub(crate) fn pensum_effect(&self) -> Option<PensumEffect> {
         let Some(PensumEdit::Form(form)) = &self.pensum.edit else {
             return None;
@@ -502,6 +503,9 @@ impl EasyHarvest {
         let (row, percentage) = form.checked(&before, first_work_day).ok()?;
         let mut after = before.clone();
         form.apply(&mut after, row, percentage);
+        if form.edited == Some((row, percentage)) && after == before {
+            return None;
+        }
         self.effect_of(
             form.who,
             &after,

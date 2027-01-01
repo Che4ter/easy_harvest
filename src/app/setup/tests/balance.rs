@@ -47,7 +47,7 @@ async fn the_page_asks_when_somebody_started_and_then_for_what_is_needed() {
     // Without an answer the button does nothing.
     send(&mut app, SetupMsg::Next).await;
     assert_eq!(app.setup.step, Some(SetupStep::Start));
-    assert_not_shown(&app, "Your first work day").await;
+    assert_not_shown(&app, "Your start day").await;
     assert_not_shown(&app, "Overtime").await;
 
     send(&mut app, SetupMsg::Since(Since::Before)).await;
@@ -74,7 +74,7 @@ async fn the_page_asks_when_somebody_started_and_then_for_what_is_needed() {
     send(&mut app, SetupMsg::Since(Since::ThisYear)).await;
     assert_not_shown(&app, "Enter the days, or 0.").await;
     assert_not_shown(&app, "Overtime").await;
-    assert_shown(&app, "Your first work day").await;
+    assert_shown(&app, "Your start day").await;
     let text = "Overtime and your vacation days count from this day. Vacation booked earlier in that year is deducted too.";
     assert_shown(&app, text).await;
     send(&mut app, SetupMsg::StartDayChanged("31.12.2025".into())).await;
@@ -135,7 +135,7 @@ async fn what_is_wrong_is_said_below_its_field() {
                 SetupMsg::StartDayChanged("soon".into()),
             ],
             "Enter the day like 01.07.2026.",
-            "Your first work day",
+            "Your start day",
         ),
     ] {
         for msg in typed {

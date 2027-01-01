@@ -182,7 +182,7 @@ fn a_change_before_the_first_work_day_can_be_edited_but_not_moved_there() {
     act(&mut app, PensumMsg::EditOpen(Person::Own, row));
     act(&mut app, PensumMsg::DateChanged("01.07.2023".into()));
     act(&mut app, PensumMsg::Save);
-    assert!(error(&app, Person::Own).unwrap().contains("first work day"));
+    assert!(error(&app, Person::Own).unwrap().contains("start day"));
     fill(&mut app, "01.06.2023", "70");
     act(&mut app, PensumMsg::Save);
     assert_eq!(

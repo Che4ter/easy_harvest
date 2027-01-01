@@ -39,7 +39,7 @@ pub(super) enum ExtraVacationError {
     Note,
     #[error("Enter the year with four digits, for example 2027.")]
     Year,
-    #[error("{0} is before the year of the first work day, so the days would not count.")]
+    #[error("{0} is before the year of the start day, so the days would not count.")]
     BeforeFirstWorkDay(i32),
     /// Only for a past year: the days of this one and of later ones count anyway.
     #[error(
@@ -328,7 +328,7 @@ mod tests {
             (Year, "Enter the year with four digits, for example 2027."),
             (
                 BeforeFirstWorkDay(2023),
-                "2023 is before the year of the first work day, so the days would not count.",
+                "2023 is before the year of the start day, so the days would not count.",
             ),
             (
                 NoFirstWorkDay,

@@ -27,7 +27,7 @@ pub(super) enum VacationEntriesError {
     FromAfterTo,
     #[error("No workdays in selected range (weekends and holidays excluded).")]
     NoWorkdays,
-    #[error("The selected range lies before your first work day ({}).", .first_work_day.swiss())]
+    #[error("The selected range lies before your start day ({}).", .first_work_day.swiss())]
     BeforeFirstWorkDay { first_work_day: Date },
 }
 

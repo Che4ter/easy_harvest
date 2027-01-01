@@ -132,7 +132,7 @@ fn left(state: &EasyHarvest) -> Element<'_, Message> {
 
 fn first_day(state: &EasyHarvest) -> Element<'_, Message> {
     column![
-        field(state, StartField::Day, "Your first work day", None),
+        field(state, StartField::Day, "Your start day", None),
         caption(
             "Overtime and your vacation days count from this day. Vacation booked earlier in that year is deducted too.",
         ),

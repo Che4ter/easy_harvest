@@ -35,8 +35,7 @@ fn days_of_a_coming_year_are_in_their_list_and_nowhere_else() {
 
 #[test]
 fn a_year_in_which_the_days_would_not_count_is_refused() {
-    let before_the_first =
-        "2023 is before the year of the first work day, so the days would not count.";
+    let before_the_first = "2023 is before the year of the start day, so the days would not count.";
     let without_one = "Enter the day under \u{201c}Counts from\u{201d} on this person's card first. Without it nothing is carried over from a past year.";
     let four_digits = "Enter the year with four digits, for example 2027.";
     for (has_first, year, text) in [

@@ -145,6 +145,25 @@ fn a_member_whose_removal_was_not_saved_comes_back_with_all_changes() {
 }
 
 #[test]
+fn a_locked_file_says_what_to_do() {
+    for name in ["team_settings.json", "overtime_adjustments.json"] {
+        let dir = old_folder();
+        let file = dir.path().join(name);
+        if file.exists() {
+            std::fs::remove_file(&file).unwrap();
+        }
+        std::fs::create_dir(&file).unwrap();
+        let app = started(dir.path());
+        let problem = app.facts_problem().unwrap();
+        let reads = problem.contains(&format!("The file {name} could not be read: "));
+        assert!(
+            reads && problem.ends_with(". Try again once it is available."),
+            "{problem}"
+        );
+    }
+}
+
+#[test]
 fn a_member_who_could_not_be_added_has_no_entry() {
     let dir = old_folder();
     std::fs::remove_file(dir.path().join("team_settings.json")).unwrap();

@@ -307,21 +307,40 @@ fn not_found_text(e: &HarvestError) -> String {
     )
 }
 
-/// Why Harvest does not let the user in. Which status it sends for a wrong account ID is not
-/// known, so each refusal has the same text.
+/// Whether Harvest does not let the user in. Which status it sends for a wrong account ID is not
+/// known.
+const fn is_refused(e: &HarvestError) -> bool {
+    matches!(
+        e,
+        HarvestError::Unauthorized
+            | HarvestError::InvalidHeader(_)
+            | HarvestError::Api { status: 403 | 404 }
+    )
+}
+
+/// Why Harvest does not let the user in. Each refusal has the same text.
 fn refused_text(e: &HarvestError, is_id_typed: bool) -> String {
     let text = report(e);
-    match e {
-        HarvestError::Unauthorized
-        | HarvestError::InvalidHeader(_)
-        | HarvestError::Api { status: 403 | 404 } => {
-            if is_id_typed {
-                format!("{REFUSED} Check the token and the account ID.")
-            } else {
-                REFUSED.to_owned()
-            }
-        }
-        _ => text,
+    if !is_refused(e) {
+        text
+    } else if is_id_typed {
+        format!("{REFUSED} Check the token and the account ID.")
+    } else {
+        REFUSED.to_owned()
+    }
+}
+
+/// Why the profile of somebody who is connected could not be loaded. The account stands in the
+/// settings that all computers share, the token does not, so after a start it can be for another one.
+pub(super) fn profile_failure(e: &HarvestError) -> String {
+    let text = report(e);
+    if is_refused(e) {
+        let cause = without_full_stop(&text);
+        format!(
+            "{cause}. If the Harvest account was changed on another computer, connect here too."
+        )
+    } else {
+        text
     }
 }
 

@@ -659,7 +659,7 @@ fn a_range_before_the_first_work_day_says_so() {
     drop(app.update(submit()));
     assert_eq!(
         app.vacation.form.as_ref().unwrap().error.as_deref(),
-        Some("The selected range lies before your first work day (04.06.2026).")
+        Some("The selected range lies before your start day (04.06.2026).")
     );
     assert_eq!(log.count("POST"), 0);
 }

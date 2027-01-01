@@ -84,7 +84,7 @@ impl EasyHarvest {
                         is_admin: u.is_administrator(),
                         name: super::connect::full_name(&u),
                     })
-                    .map_err(|e| super::report(&e))
+                    .map_err(|e| super::connect::profile_failure(&e))
             },
             Message::CurrentUserLoaded,
         )

@@ -59,6 +59,19 @@ fn the_profile_and_the_company_list_say_it_too() {
     assert_eq!(app.team.directory_error.as_deref(), Some(NOT_REACHED));
 }
 
+/// The account stands in the common settings, the token does not.
+#[test]
+fn a_token_that_is_refused_for_the_account_names_the_other_computer() {
+    for (status, is_refused) in [(401, true), (403, true), (404, true), (503, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, _) = stub(move |_, _| (status, "{}".into()));
+        let (app, _) = after(dir.path(), &url, Page::Day, Message::LoadProfile);
+        let banner = app.notices.text().unwrap();
+        let hint = " If the Harvest account was changed on another computer, connect here too.";
+        assert_eq!(banner.ends_with(hint), is_refused, "{banner}");
+    }
+}
+
 #[test]
 fn an_error_of_harvest_is_told_by_its_status() {
     for (status, text) in [
