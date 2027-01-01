@@ -85,6 +85,45 @@ fn a_split_waits_for_a_month_file_that_is_away() {
     assert_eq!(app.notices.text(), None);
 }
 
+/// Today looks as if it had not begun, so there would be nothing to end. From the menu of the tray
+/// icon nobody would notice.
+#[test]
+fn an_end_while_the_split_waits_for_a_file_is_told_and_can_be_made_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = EasyHarvest::test_instance(dir.path());
+    app.clock = at_utc(d(2025, 1, 31), 21, 0);
+    send(&mut app, WorkDayMsg::Start);
+    let january = dir.path().join(JANUARY);
+    let away = std::fs::read(&january).unwrap();
+    std::fs::remove_file(&january).unwrap();
+    app.clock = at_utc(d(2025, 2, 1), 0, 30);
+    send(&mut app, WorkDayMsg::End);
+    let said = banner(&app);
+    assert!(said.starts_with("Nothing was saved: "), "{said}");
+    assert!(!said.contains("on another computer"), "{said}");
+
+    std::fs::write(&january, away).unwrap();
+    app.clock = at_utc(d(2025, 2, 1), 0, 32);
+    send(&mut app, WorkDayMsg::End);
+    let today = disk(dir.path(), d(2025, 2, 1));
+    let ended = hh_mm(today.get(d(2025, 2, 1)).unwrap());
+    assert_eq!(ended, span("00:00", "00:32"));
+    assert_eq!(app.notices.text(), None);
+}
+
+/// The split and the click fail for the same reason.
+#[test]
+fn a_month_that_cannot_be_read_is_told_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = started_jan14(dir.path());
+    std::fs::remove_file(dir.path().join(JANUARY)).unwrap();
+    std::fs::create_dir(dir.path().join(JANUARY)).unwrap();
+    app.clock = fixed(JAN15_0030);
+    send(&mut app, WorkDayMsg::Start);
+    let said = banner(&app);
+    assert_eq!(said.matches("Failed to save work day").count(), 1, "{said}");
+}
+
 /// Nothing was split, so an edit of some day is not in the way of a change from the tray.
 #[test]
 fn an_edit_stays_open_while_the_split_waits_for_a_file() {

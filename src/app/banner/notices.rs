@@ -356,12 +356,21 @@ impl Notices {
         self.text_where(|_| true)
     }
 
-    /// [`Self::text`] of the lines that `is_shown` names. Facts that were not saved twice for the same
-    /// reason, once for the user and once for the app, are one line.
+    /// [`Self::text`] of the lines that `is_shown` names. What was not saved twice for the same
+    /// reason, once for the user and once for the app, is one line: the facts, and a work day for
+    /// which the split at midnight waits too.
     pub(crate) fn text_where(&self, is_shown: impl Fn(Topic) -> bool) -> Option<String> {
         let is_facts_save = |line: &Line| matches!(line.topic, Topic::FactsSave { .. });
+        let is_told_by_user = |line: &Line| {
+            let mut same = self.lines.iter().filter(|other| other.text == line.text);
+            line.topic == Topic::MidnightWait
+                && same.any(|other| matches!(other.topic, Topic::WorkDaySave(..)))
+        };
         let mut shown = Vec::new();
         for line in self.lines.iter().filter(|line| is_shown(line.topic)) {
+            if is_told_by_user(line) {
+                continue;
+            }
             if !is_facts_save(line) || !shown.contains(&line.text.as_str()) {
                 shown.push(&line.text);
             }

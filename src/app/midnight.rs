@@ -67,6 +67,11 @@ impl MidnightState {
         }
     }
 
+    /// Whether a split is still to run.
+    pub(super) fn is_split_pending(&self) -> bool {
+        self.pending != Pending::Nothing
+    }
+
     /// Forgets what was read and written: the folder is another one, with data of its own.
     pub(super) fn forget_files(&mut self) {
         self.split_days.clear();

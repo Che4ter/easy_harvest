@@ -27,6 +27,10 @@ pub(crate) enum WorkDayMsg {
     EditSave,
 }
 
+/// The banner line for a change of today that does not fit because the day before, which still
+/// runs, could not be split yet.
+const SPLIT_WAITS: &str = "Nothing was saved: the work day that runs since before midnight cannot be read at the moment, its file may still be syncing. Try again in a minute.";
+
 impl EasyHarvest {
     pub(super) fn update_work_day(&mut self, msg: WorkDayMsg) -> Task<Message> {
         match msg {
@@ -166,7 +170,8 @@ impl EasyHarvest {
     /// since it was shown and the transition no longer `fits` its phase,
     /// nothing is saved: the view shows the record and the banner says so. So
     /// a start from there is never replaced. A transition that does not fit
-    /// the shown record does nothing. A save error is added to the
+    /// the shown record does nothing, unless the split still waits for a
+    /// file: then the banner says so. A save error is added to the
     /// error banner; the tray phase is synced afterwards.
     ///
     /// Synchronous in `update`: named exception to RSUI-08 (midnight-split spec),
@@ -189,6 +194,8 @@ impl EasyHarvest {
                 change(&mut day, now.time(), offset);
                 month.set(day);
                 self.save_work_month(month, Some((today, kind)));
+            } else if self.midnight.is_split_pending() {
+                self.tell_day_not_saved(Topic::WorkDaySave(today, kind), SPLIT_WAITS.to_owned());
             } else if !is_as_shown {
                 self.show_work_month(month);
                 self.tell_day_not_saved(
